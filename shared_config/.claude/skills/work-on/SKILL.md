@@ -13,8 +13,8 @@ description: >
   still reproduce"), which validates, reports, comments on the ticket and stops.
   `--no-assess` skips validation and `--fast` skips validation and the review, so never answer a
   staleness or worth-fixing question with either one.
-  `--review-limit X` caps how many iterations the review loop may run, and `--no-assess` defaults
-  that cap to 2. `--full` tells the review loop not to ask whether to stop early.
+  `--review-limit X` caps how many iterations the review loop may run. `--full` tells the review
+  loop not to ask whether to stop early.
   Do not use it for a ticket the user only wants read or summarized, and do not use it to fix an
   existing PR (that is fix-pr).
 ---
@@ -114,9 +114,7 @@ then does the opposite of what was asked. Compare whole tokens, longest first.
 **The run never picks a flag on its own.** Every flag removes a control, and which controls a ticket
 can afford to lose is the user's judgement rather than this skill's. A long validation phase is not
 a reason to reach for one. Neither is a ticket that looks obviously true, because looking obviously
-true is exactly what a stale ticket does. The one number this skill supplies unasked is
-`--no-assess`'s default review limit, and the bullet below says why that default is the flag's own
-choice rather than a fourth flag the run reached for.
+true is exactly what a stale ticket does.
 
 ### Modifier flags
 
@@ -139,27 +137,15 @@ choice rather than a fourth flag the run reached for.
 - **`--full` tells Step 8 not to ask whether to stop early.** It takes no value. `review-and-fix`
   normally stops to ask when its own fixes dominate the findings or when iterations stop producing
   logic changes. Under `--full` it logs those signals and keeps going, so the loop ends only on one
-  of its stop rows, on `--review-limit`, or on an interrupt. It changes no cap. `--no-assess --full`
-  still stops at 2 iterations, and `--no-assess --full --review-limit 0` is the uncapped, unasked
-  run. The flag is passed straight down, like `--review-limit`, and like that flag it is neither a
-  flag run nor in the Pipeline table's `Cut by` column.
+  of its stop rows, on `--review-limit`, or on an interrupt. It changes no cap. The flag is passed
+  straight down, like `--review-limit`, and like that flag it is neither a flag run nor in the
+  Pipeline table's `Cut by` column.
 
 `--fast` implies `--no-assess`. Passing both is not an error and gets no warning, because `--fast` is a
 superset of it and the wider skip wins.
 
-**`--no-assess` sets `--review-limit 2` unless the user gave a value.** That mode already skips the
-validation phase, so the ticket Step 6 builds against was never checked, and an uncapped review on
-an unvalidated ticket is the worst place to spend a dozen iterations polishing. The user's value
-wins in either direction when they gave one. `--no-assess --review-limit 5` caps at 5, and
-`--no-assess --review-limit 0` runs with no limit at all, because a 0 somebody typed is a choice and
-not an absence. So the parse has to keep "absent" and "0" apart rather than collapsing both to a
-falsy value. An unflagged run and a `--review-limit`-only run are unchanged, and neither gets a cap
-it did not ask for.
-
-**Say the default out loud.** The Step 8 announce names the cap and names `--no-assess` as what
-chose it, so the user can override it next time. A cap nobody was told about looks like a review
-that lost interest, and the whole point of disclosing a flag's cost is that the cost is visible
-while it is being paid.
+**No mode sets a review cap.** `--no-assess` reviews uncapped, like an unflagged run. The only cap
+is one the user typed with `--review-limit`.
 
 **"A flag run" in this file means `--no-assess` or `--fast`.** The phrase was coined for the two flags that
 cut the validation phase and it keeps that meaning everywhere it appears. `--assess` cuts the opposite
@@ -227,13 +213,12 @@ Option (a) already is "post the validation trail and stop". Under `--assess` tha
 every verdict, so when the verdict is dead the two describe the same write. Post it once. Do not offer
 option (a) as a choice on this path, since the choice it offers has already been made by the flag.
 
-**Announce the mode before Step 0 does anything.** Name the flag, the steps it cuts, and the two
+**Announce the mode before Step 0 does anything.** Name the flag, the steps it cuts, and its
 costs under "What the flags cost" below. Keep it short, but do not compress it into one line at the
 expense of the costs, since those are the whole point of announcing. On `--no-assess` and `--fast` the user
 is about to watch a run that asks nothing and writes to Jira anyway, and this is what tells them that
-is the flag working rather than the validation phase failing silently, and on `--no-assess` it also
-carries the review cap, since that is the second of that flag's two costs. A cap the user set
-themselves is announced here too, and Step 8 announces it again where it takes effect. On
+is the flag working rather than the validation phase failing silently. A cap the user set
+with `--review-limit` is announced here too, and Step 8 announces it again where it takes effect. On
 `--assess` say that no code will be written, so nobody waits for a PR that is never coming.
 
 **The duplicate-link note under "What Step 1 keeps" is a second, later disclosure, not part of this
@@ -337,9 +322,6 @@ Say this in the announcement, and do not soften it later.
   reproduces, whether a merged commit already fixed it, whether an open PR is already doing the work,
   or whether another ticket has carved the scope out from under it. Those are the four ways a ticket
   is dead and a `--no-assess` run detects none of them. It will work a dead ticket all the way to a PR.
-  **Its review is capped at 2 passes too, so it also ships code the review may not have finished
-  with.** That is a second cost and it belongs in the announcement beside the first. Name the number
-  and say the user can raise it with `--review-limit`, or lift it entirely with `--review-limit 0`.
 - **`--review-limit` costs whatever the passes it cut would have found.** The loop stops while it is
   still finding things, which is the one ending `review-and-fix` otherwise does not have. Its
   Remaining Issues section is where any unfixed findings are, so point the reader at it rather than
@@ -385,7 +367,7 @@ whole product.
 
 ```
 /work-on WMP-837                                # full pipeline
-/work-on WMP-837 --no-assess                    # no validation phase. review-and-fix runs, capped at 2
+/work-on WMP-837 --no-assess                    # no validation phase. review-and-fix runs uncapped
 /work-on WMP-837 --fast                         # no validation phase and no review-and-fix
 /work-on WMP-837 --assess                       # validate, report, comment, stop. No code, no PR
 /work-on --assess WMP-837                       # flags in any position
@@ -394,12 +376,11 @@ whole product.
 /work-on WMP-837 --review-limit 3               # full pipeline, Step 8 stops after 3 iterations at most
 /work-on WMP-837 --review-limit=3               # same thing
 /work-on WMP-837 --review-limit 0               # full pipeline, no cap. Same as omitting the flag
-/work-on WMP-837 --no-assess --review-limit 5   # the user's 5 replaces the default 2
-/work-on WMP-837 --no-assess --review-limit 0   # no cap, because the user asked for none
+/work-on WMP-837 --no-assess --review-limit 5   # no validation phase, Step 8 stops after 5 iterations at most
 /work-on WMP-837 --fast --review-limit 3        # nothing to cap, stop and say so
 /work-on WMP-837 --full                         # full pipeline, Step 8 never asks to stop early
 /work-on WMP-837 --ab-model sonnet              # Step 8 iteration 1 also runs every role on Sonnet
-/work-on WMP-837 --no-assess --full             # still capped at 2, just no asks
+/work-on WMP-837 --no-assess --full             # no validation phase, uncapped, no asks
 /work-on WMP-837 --assess --full                # no review to run, stop and say so
 ```
 
@@ -1716,8 +1697,7 @@ them before starting the review loop rather than sweeping their work into a revi
 ## Step 8: review-and-fix, all the way
 
 **Skipped entirely by `--fast` and by `--assess`. Runs under `--no-assess` with one carve-out named
-below, and capped at 2 iterations there unless the user set `--review-limit` themselves.** On
-`--fast` no reviewer runs, `Iterations` reports the flag rather than a count, and
+below.** On `--fast` no reviewer runs, `Iterations` reports the flag rather than a count, and
 Step 9 still opens the PR. On `--assess` there is no diff to review, since Step 6 wrote nothing,
 and Step 9 does not run either. See "Argument".
 
@@ -1732,17 +1712,15 @@ opposite directions. `--fast` removing this step, and `--review-limit` bounding 
 before the run started and are both disclosed in the report. Shortening the review from inside is
 this run quietly getting less than it asked for, and that is the thing the sentence above forbids.
 So there is no middle setting the run may pick for itself, and every number that reaches
-`review-and-fix` is one the user typed or one `--no-assess` chose and the announce named.
+`review-and-fix` is one the user typed.
 
 **Pass the cap down when there is one.** Invoke `review-and-fix` with `--review-limit <X>`, where
-`<X>` is the user's value or `--no-assess`'s default of 2, per "Argument". Pass nothing when there is
+`<X>` is the user's value, per "Argument". Pass nothing when there is
 no cap. That skill owns the cap, stops on it, and reports the ending, so do not count iterations here
 and do not stop the loop from outside. Pass `--full` and `--ab-model <model>` too when the user gave them, and name them in the
 announce line below.
 
-**Announce the cap before invoking, and say where the number came from.** One line naming the
-number, and naming `--no-assess` when the default supplied it. The user cannot override a default
-they were never shown.
+**Announce the cap before invoking, when there is one.** One line naming the number.
 
 Three things to get right when invoking it:
 
@@ -2076,7 +2054,7 @@ Jira write    verified | could not read it back to verify | failed | nothing to 
 TODOs (<n>)
   - <artifact> <locator>  <the line's text>  -> <what would resolve it>
 Validation    <what it changed about the ticket> | <the verdict, on --assess> | skipped (<flag>)
-Iterations    <n> review-and-fix passes [capped at <X>[, default for --no-assess]] | 0 | skipped (--fast) | not reached (--assess)
+Iterations    <n> review-and-fix passes [capped at <X>] | 0 | skipped (--fast) | not reached (--assess)
 Stash         restored | still stashed at <sha> | none
 ```
 
@@ -2101,10 +2079,7 @@ and it always appears with the sentinel in the `PR` field. `skipped (--fast)` is
 removed, and it appears with a real PR URL. The last two are both zero passes and they mean opposite
 things about whether the run did what was asked.
 
-**The cap note is part of the count, and it says where the number came from.** Add `capped at <X>`
-when a cap was in force, and add `, default for --no-assess` on top of that when the flag supplied
-the number rather than the user. A cap the user chose and a cap the mode chose for them are
-different facts, and only the second one tells them there is a default to override. Add the note
+**The cap note is part of the count.** Add `capped at <X>` when the user set a cap. Add the note
 whether or not the cap is what stopped the loop, since a run that finished early under a cap and a
 run that had no cap at all are not the same run. Whether the cap did the stopping is
 `review-and-fix`'s own report to make, on its Outcome line, and this line does not restate it.

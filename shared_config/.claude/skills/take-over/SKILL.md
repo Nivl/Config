@@ -43,8 +43,8 @@ it means there, with one difference:
 `--no-assess` and `--fast` skip `work-on`'s Steps 2 to 4 as there. Phase B's check still runs on
 those paths, against the ticket as filed, because it is the guard against the failure above.
 
-The review is uncapped by default, as on a plain `work-on` run. `--no-assess` still defaults the
-cap to 2, and the user's `--review-limit` wins either way.
+The review is uncapped by default, as on a plain `work-on` run, and under `--no-assess` too. The
+user's `--review-limit` caps it.
 
 ## Step 0: Preflight and PR lookup
 

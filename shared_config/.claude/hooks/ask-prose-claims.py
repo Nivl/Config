@@ -16,6 +16,10 @@
 #      across five review-and-fix runs were that shape. Case and underscores
 #      are normalised so `payment_status` matches `paymentStatus`.
 #   4. An added comment block in a code file longer than eight lines.
+#   5. A ticket key (two to six capitals, a dash, digits) in a code comment, or in a comment line
+#      of a JSONC file like rush's common-versions.json. A TODO or FIXME line
+#      is skipped, since naming the ticket that tracks it is its purpose.
+#      Markdown and the commit message are not read for this.
 #
 # Prose means a line in a markdown or text file, or a line whose first
 # non-space characters are the comment marker for the file's extension. Code
@@ -100,6 +104,12 @@ POINTER = re.compile(
 )
 
 MAX_HITS = 10
+
+# The excluded prefixes are standards and doc numbers that share the shape,
+# such as SHA-256, UTF-16, ISO-8601 and ADR-0043.
+TICKET = re.compile(r"\b(?!(?:UTC|GMT|ISO|SHA|UTF|RFC|TLS|CVE|ADR)-)[A-Z]{2,6}-\d{2,6}\b")
+TODO_LINE = re.compile(r"^\s*(?://|/\*|\*|#|--)?\s*(?:TODO|FIXME)\b")
+JSONC_EXTS = {".json", ".jsonc"}
 
 
 def _tokens(cmd):
@@ -373,7 +383,7 @@ def main() -> None:
         return
     roots = [top, cwd]
 
-    quant, ptrs, idents, blocks, glyphs = [], [], [], [], []
+    quant, ptrs, idents, blocks, glyphs, tickets = [], [], [], [], [], []
     code_cache = {}
     fence_cache = {}
     run_path, run_start, run_len = None, 0, 0
@@ -396,6 +406,11 @@ def main() -> None:
         else:
             close_block()
             run_path, run_start, run_len = None, 0, 0
+        jsonc_comment = (os.path.splitext(path)[1].lower() in JSONC_EXTS
+                         and text.lstrip().startswith(("//", "/*", "*")))
+        if ((prose and is_code_file) or jsonc_comment) and not TODO_LINE.match(text):
+            for m in TICKET.finditer(text):
+                tickets.append(f"{path}:{ln}: `{m.group(0)}` is a ticket key in a comment")
         if not prose:
             continue
         for w in _quantifier_hits(text):
@@ -424,22 +439,24 @@ def main() -> None:
         for g in _unicode_hits(line):
             glyphs.append(f"commit message line {i}: {g}")
 
-    if not quant and not ptrs and not idents and not blocks and not glyphs:
+    if not quant and not ptrs and not idents and not blocks and not glyphs and not tickets:
         return
 
-    hits = quant + ptrs + idents + blocks + glyphs
+    hits = quant + ptrs + idents + blocks + glyphs + tickets
     shown = hits[:MAX_HITS]
     more = len(hits) - len(shown)
     reason = (
         "Staged prose or the commit message carries "
         f"{len(quant)} unnamed quantifier(s), {len(ptrs)} unresolved pointer(s), "
         f"{len(idents)} comment symbol(s) the file's code does not name, {len(blocks)} "
-        f"over-long comment block(s), and {len(glyphs)} non-ASCII punctuation mark(s) "
+        f"over-long comment block(s), {len(glyphs)} non-ASCII punctuation mark(s), and "
+        f"{len(tickets)} ticket key(s) in comments "
         "(AGENTS.md, Claims in authored prose, Code comments and Plain ASCII):\n  "
         + "\n  ".join(shown)
         + (f"\n  ... and {more} more" if more > 0 else "")
         + "\nFor each: name the set or drop the word, fix the pointer, point at a symbol this file "
-        "names or delete the claim, cut the block, or type the ASCII shown, then re-stage and commit. "
+        "names or delete the claim, cut the block, type the ASCII shown, or drop the ticket key "
+        "and keep the reason it stood for, then re-stage and commit. "
         "If every hit is a carve-out (an instruction, a claim about the function in front of you, "
         "an aside about people, or literal content), say which carve-out each one is and rerun the "
         "commit prefixed with PROSE_CLAIMS_OK=1, which puts the override in front of the user."

@@ -190,6 +190,33 @@ assert_eq "silent_glyph_in_code" "silent" "$(decision 'git commit -m x')"
 unstage_all
 assert_eq "deny_glyph_in_message" "deny" "$(decision 'git commit -m "fix: a → b"')"
 
+# ---- Ticket keys in comments ----
+stage src/a.ts '// retry once for the cancel path (GRO-16779)'
+assert_eq "deny_ticket_ts_comment" "deny" "$(decision 'git commit -m x')"
+assert_contains "reason_ticket" "\`GRO-16779\` is a ticket key in a comment" "$(reason 'git commit -m x')"
+unstage_all
+printf '{\n  /**\n   * Pinned for the dahlia bump, GRO-16779.\n   */\n  "a": 1\n}\n' > src/versions.json
+git add src/versions.json
+assert_eq "deny_ticket_jsonc_comment" "deny" "$(decision 'git commit -m x')"
+unstage_all
+printf '{\n  "key": "GRO-16779"\n}\n' > src/data.json
+git add src/data.json
+assert_eq "silent_ticket_json_value" "silent" "$(decision 'git commit -m x')"
+unstage_all
+stage src/a.ts '// TODO: ADV-3661 drops this once the migration lands'
+assert_eq "silent_ticket_todo" "silent" "$(decision 'git commit -m x')"
+unstage_all
+stage src/a.ts '// hashed with SHA-256 and dated in ISO-8601, see ADR-0043'
+assert_eq "silent_ticket_lookalikes" "silent" "$(decision 'git commit -m x')"
+unstage_all
+stage src/a.ts "const key = 'GRO-16779'"
+assert_eq "silent_ticket_in_code" "silent" "$(decision 'git commit -m x')"
+unstage_all
+stage docs/notes.md 'Shipped under GRO-16779.'
+assert_eq "silent_ticket_markdown" "silent" "$(decision 'git commit -m x')"
+unstage_all
+assert_eq "silent_ticket_message" "silent" "$(decision 'git commit -m "fix(GRO-16779): a thing"')"
+
 cd /
 rm -rf "$FIX"
 echo "ask-prose-claims.py: all tests passed"

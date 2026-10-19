@@ -29,7 +29,7 @@ CANDIDATES = [
     ("cast_as_type", re.compile(r"(?<![\w.])as\s+(?:any|[A-Z][\w.<>\[\]]*)\b(?!\s*from)"), "prod", True),
     ("double_cast", re.compile(r"\bas\s+unknown\s+as\b"), "prod", True),
     ("non_null_bang", re.compile(r"[\w\)\]]!(?=[.\[\),;\s]|$)(?!=)"), "prod", True),
-    ("ticket_in_comment", re.compile(r"\b(?!UTC|GMT|ISO|SHA|UTF|RFC|TLS|CVE)[A-Z]{2,6}-\d{2,6}\b"), "all", False),
+    ("ticket_in_comment", re.compile(r"^(?!\s*(?://|/\*|\*|#|--)?\s*(?:TODO|FIXME)\b).*\b(?!(?:UTC|GMT|ISO|SHA|UTF|RFC|TLS|CVE|ADR)-)[A-Z]{2,6}-\d{2,6}\b"), "all", False),
 ]
 CODE_EXT = re.compile(r"\.(?:ts|tsx|js|jsx|mjs|cjs|py|go|rb|java|kt)$")
 

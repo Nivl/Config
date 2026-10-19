@@ -46,6 +46,13 @@ The first sweep, 2026-09-23, over 948 findings and 300 api commits:
 | Cast or `!` | 5 | 11% of production commits | no |
 | `as unknown as` in production | 0 | 2.3% | yes, on AGENTS.md's rule |
 
+Added 2026-10-19, from the stripe-endive run's G1, with TODO and FIXME lines and `ADR-` numbers
+left out:
+
+| Check | Findings it would have caught | Fires on master commits | Built |
+|---|---|---|---|
+| Ticket key in a code or JSONC comment | 1 | 0% of 300 api, 0.3% of 300 web (a real violation) | yes, in the prose hook |
+
 829 of the 948 needed judgement, so checks trim the edges of the review and do not replace it.
 
 ## After building or changing a check

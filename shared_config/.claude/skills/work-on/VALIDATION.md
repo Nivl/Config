@@ -633,7 +633,10 @@ stretching weak evidence to fit.
 
 Include the claims that are load-bearing and boring, like which service owns the code, whether a
 named function exists, and whether a referenced dashboard or job is real. Those are where stale
-tickets break, and nobody checks them.`,
+tickets break, and nobody checks them.
+
+Tag each claim with the ticket template heading it sits under, in the section field. Use none when
+the ticket has no such heading.`,
   },
 ]
 
@@ -653,6 +656,7 @@ const FINDING_ITEM = {
       description: 'True if the valid/invalid verdict changes depending on this being right.',
     },
     reasoning: { type: 'string' },
+    section: { enum: ['ELI5', 'Problem', 'Stats', 'Reproduction Steps', 'Expected Behavior', 'Root Cause', 'Proposed Fix', 'Testing', 'Related Code', 'none'], description: 'The ticket template heading this claim sits under, or none when the ticket has no such heading.' },
   },
 }
 

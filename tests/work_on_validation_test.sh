@@ -552,4 +552,8 @@ if [[ "$SKILL_THREE" == "0" || "$VALIDATION_THREE" == "0" ]]; then
 fi
 echo "companion_count_agrees=ok"
 
+# The optional section tag stays out of required, so other lenses and non-template tickets are unaffected.
+assert_contains "section_field" "section: { enum: ['ELI5'" "$(cat "$WORK/script.js")"
+assert_contains "required_unchanged" "required: ['claim', 'status', 'locator', 'verdict_critical', 'reasoning']" "$(cat "$WORK/script.js")"
+
 echo "work_on_validation_test: ok"

@@ -126,7 +126,8 @@ workflow, follows the same rule the `TAKEOVER` block gives the lenses. So do the
 in Steps 3, 4 and 5 wherever `work-on` says HEAD or the tree at HEAD, such as Step 4's "reproduces
 at HEAD" and its `file:line` at HEAD. Judge the ticket against
 `origin/<default>` with `git show origin/<default>:<path>`, and never treat the branch's commits
-as evidence the ticket is satisfied.
+as evidence the ticket is satisfied. The inline path also tags each claim with the ticket template
+heading it sits under, the same way the claim-audit lens does with its `section` field.
 
 **Step 4.** A dead verdict, for any reason, touches no part of the PR. No comment, no close, no
 edit. The ending names `<PR>` and `<AUTHOR>` and recommends what to do with the PR, and the user

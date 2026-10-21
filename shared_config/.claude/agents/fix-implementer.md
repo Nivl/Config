@@ -37,5 +37,4 @@ fix is worth:
   where a permission prompt may reach nobody. Never prefix a commit with `PROSE_CLAIMS_OK=1`,
   `CASE_LIST_OK=1` or `CODE_CHECKS_OK=1`. A hook deny whose hits are all carve-outs keeps its fix:
   leave the group staged, return it `state=staged`, and stop the batch (IMPLEMENTER.md, top).
-- After the batch you stop. The orchestrator runs the pre-commit check and may resume you with its
-  hits, which you land as one follow-up commit, or with the next batch.
+- After the batch you stop. The orchestrator may resume you with the next batch.

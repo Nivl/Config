@@ -120,7 +120,6 @@ Iteration N:
 - [ ] Per finding: blame checked (`self-inflicted iter=` line with the blamed sha when it hits, then a `rootcause iter=` line before any approach), `reopened` line when the fix changes a run commit's behaviour and a second reopen of the locus asked rather than fixed, `prose-locus` line before a self-inflicted prose fix and that fix a deletion or a pointer only, `outside-branch` line and no edit when the fix is in a file the branch had not changed (call sites excepted), approach settled
 - [ ] Per packet of at most six groups: `<PRE_BATCH>` recorded, packet sent to `fix-implementer` (launched for the iteration's first, `SendMessage` after), tree left alone until it returns, each `blocked` group acted on, `implementer iter=` line appended
 - [ ] Per class group, written by the implementer and checked at sub-step 5: `cases` lines before any logic edit (`invariant=` and every exit in `reaches=` when the edit touches paired state), `quantifier-scan` and `negative-control` lines before the commit, one commit holding one class, its `commit iter=` line in the sub-step 7 shape (class is logic|test|prose only, origin its own field, `findings=` the group's members)
-- [ ] Per batch: when it holds a `class=logic` commit, `fix-precommit-check` run over `<PRE_BATCH>..HEAD`, hits sent to the implementer and landed as one follow-up commit with `origin=precommit`, `precommit iter=` line appended; otherwise the `skipped=no-logic` line appended and no check launched
 - [ ] Per batch, sub-step 5: commit lines read back, each class spot-checked against the diff's files and corrected in place when wrong, a commit with no line given one, accumulators set
 - [ ] t2 appended, then the stamps: line
 - [ ] One `usage kind=` line per role agent confirmed in the log (the hook appends them); usage.jq run by hand only if short
@@ -588,8 +587,7 @@ commits an iteration.
    hit means an earlier commit of this same run wrote the line now being reported, so increment
    `self_inflicted_count`, note it on the finding, and append
    `self-inflicted iter=<N> finding=<id> blamed=<sha>` to the run log, one line per blamed run
-   commit. The sha is what joins this finding to the `precommit` line that passed that commit,
-   which is how the Final Report counts the pre-commit check's misses. Do this BEFORE the fix,
+   commit. Do this BEFORE the fix,
    because afterwards blame shows the fix instead. Skip it when `run_commits` is empty, which is
    every finding in iteration 1.
 
@@ -683,9 +681,8 @@ commits an iteration.
    that same exception. For anything else, do not edit. List the finding under Remaining Issues as
    a follow-up and append `outside-branch iter=<N> finding=<id> file=<path> action=followup`. When
    the finding is critical or major, ask instead, with "Leave it as a follow-up (Recommended)" as
-   the first option, and log `action=asked` plus the `user-decision` line. The rule covers
-   pre-commit hits in sub-step 4 the same way. Measured on GRO-18007: the branch changed two
-   controllers, a pre-commit hit in iteration 2 led into the shared `libraries/promises` helper,
+   the first option, and log `action=asked` plus the `user-decision` line. Measured on GRO-18007:
+   the branch changed two controllers, a pre-commit hit in iteration 2 led into the shared `libraries/promises` helper,
    iterations 3 to 8 each redesigned that helper's error message on a role 8 or role 11 finding, and
    iteration 8 restored it to master. Six of nine iterations went to a file the ticket never touched.
 
@@ -695,12 +692,21 @@ commits an iteration.
    cover a sentence, and the run that motivated the prose rule rewrote five sentences four to six
    times each without a single `reopened` line, because none of the rewrites changed behaviour.
 
+   **The packet carries that rule, so settle it here.** `nth=` is 1 or 2 and nothing higher. A
+   finding on a sentence that already had two is `nth=2` again. The approach for an `nth=2`
+   finding is `delete the sentence`, and for `nth=1` it is a deletion or a pointer to a symbol the
+   file's code names. Never settle a rewrite, a narrowing or an added line for either one, and
+   never offer one as an option when you ask the user about that locus. GRO-19198 packet-settled
+   an `@throws` line at `nth=2`, a pointer at a made-up `nth=3`, and a narrowing at `nth=2`, and
+   the implementer followed each packet. Those three commits drew 3 of that run's 11
+   self-inflicted findings.
+
 3. **Hand the groups to `fix-implementer`.** Record `git rev-parse --short HEAD` as `<PRE_BATCH>`
    for this batch, then send the packet. The iteration's first packet launches the agent by
    `subagent_type: fix-implementer` with no `model` and no `effort`, so it runs at this session's
    tier, and its id from the launch result is recorded. Later packets in the same iteration go to
    that id with `SendMessage`, and the next iteration launches a fresh one, so its stamp carries
-   the new `tag`. One packet holds at most six groups, which is one pre-commit batch, and `batch=`
+   the new `tag`. One packet holds at most six groups, and `batch=`
    counts up within the iteration. The agent runs in the background. Wait for its notification,
    and do not edit the tree or run anything that writes the run log while it runs, because it is
    the only writer. The packet:
@@ -749,7 +755,7 @@ commits an iteration.
      `not-fixed iter=<N> finding=<id> reason=user-declined-override` for its findings.
 
    The implementer then carries on with the same packet's groups it had not started, under the
-   same `<PRE_BATCH>` and `batch=`, so sub-step 4 checks the whole batch when it returns complete.
+   same `<PRE_BATCH>` and `batch=`.
    Blocked groups regrouped after a new approach or a user answer, with `no-test-ok` where the
    user chose that, go in the next packet. Append
    `implementer iter=<N> batch=<b> groups=<n> committed=<n> blocked=<n> staged=<n>` for each
@@ -762,52 +768,7 @@ commits an iteration.
    groups it already committed. Write only the rest here per IMPLEMENTER.md, appending the same
    lines, and log `implementer iter=<N> batch=<b> state=missing`.
 
-4. **When the implementer returns a batch, run the pre-commit check over it, when the batch holds
-   a `class=logic` commit.** `<PRE_BATCH>` is the sha sub-step 3 recorded before the packet. A
-   batch whose `commit iter=` lines are
-   all `class=prose` or `class=test` is not checked. Append
-   `precommit iter=<N> batch=<b> findings=<committed ids> skipped=no-logic` and go on. Measured on
-   the two runs where the check read prose-only batches, 65 of 65 self-inflicted findings in the
-   next iteration sat on commits it had passed, and its follow-up commits were the blamed commit
-   for 23 of one run's 56 self-inflicted findings, twice as the source of that iteration's majors.
-   On a prose batch the check is a third writer on the same sentences, and the roles read its
-   output next iteration as they read yours. Its hits on logic batches in the same runs were real
-   (a warn on a rejected-payload arm, a locale-aware binding check), so it stays for those. For a
-   batch with a logic commit, launch `fix-precommit-check`, the stamp first:
-
-   ```
-   <!-- fix-precommit tag=iter<N> batch=<b> findings=<committed ids> target=<TARGET_ARG> -->
-
-   Commits being checked: <PRE_BATCH>..HEAD, one per class group: <sha: ids title, ...>
-   Case lists for the logic commits: <the cases lines from the run log, verbatim>
-   Files changed: <git diff --stat <PRE_BATCH>..HEAD>
-
-   Run `git diff <PRE_BATCH>..HEAD` in this checkout and check it per your instructions. Name the
-   commit each hit belongs to. Return the COVERAGE blocks and PRECOMMIT_HITS as specified.
-   ```
-
-   Wait for its task notification. A hit whose fix is in a file outside the branch follows the
-   outside-branch rule in sub-step 2. Send each other hit that is a defect to the same implementer
-   with `SendMessage`, and it lands them as one follow-up commit whose message names the commits it
-   corrects (IMPLEMENTER.md section 6). Give it the commit line's fields: `origin=precommit`,
-   `findings=<the ids whose commits it corrected>`, a title, and `roles=` from the hits' buckets,
-   since it closes no finding of its own. Bucket 1 adds roles 1 and 5, bucket 2 adds roles 2 and 8,
-   bucket 3 adds role 9, bucket 4 adds role 1. Those are the lenses that would have raised the same
-   defects next iteration. Amending the originals is forbidden. Then append
-   `precommit iter=<N> batch=<b> findings=<committed ids> model=<model pinned in its agent file> hits=<n> fixed=<n> left=<n> uncovered=<n>`
-   with each left hit's reason on the next line. `uncovered` counts the COVERAGE lines marked
-   uncovered, and is 0 when the check returned no COVERAGE block. `model` is the agent file's pin, not a usage
-   line, because the usage line for an Agent-tool launch arrives on the next workflow return or at
-   the Final Report, and the Final Report reads the actual model from there. If the check returns
-   nothing or output that does not parse, the line is `model=none hits=? fixed=0 left=0 uncovered=? state=missing`.
-   It is a check, not a gate.
-
-   Why a separate agent, and why per six commits: across five runs, thirty of sixty-nine fix
-   commits were fixes to the run's own earlier fixes, and every one had passed lint, tests and the
-   staged-diff checks. A reader who did not write the diff catches what the writer cannot, and a
-   launch per commit would cost a round trip through this context each time. The price of the
-   batch is that a caught defect sits in history for a few commits before the follow-up corrects
-   it. Its tier is pinned in its agent file and measured by the Final Report's Precommit block.
+4. Reserved.
 
 5. **Read the batch's commit lines back.** `rg 'commit iter=<N> ' <run_log_path>` and, for each
    new line, run the accumulator bullets of sub-step 7 from its fields. Check each line's `class`
@@ -820,7 +781,7 @@ commits an iteration.
 
 6. Reserved.
 
-7. **Record what the commit was**, once per commit, the follow-up commit included, for Step 3's
+7. **Record what the commit was**, once per commit, for Step 3's
    next-active-set decision and its commit table. The implementer writes the commit line
    (IMPLEMENTER.md section 5), and this orchestrator runs the accumulator bullets from it in
    sub-step 5. The classification bullet and the line shape are the implementer's instructions.
@@ -903,16 +864,14 @@ commits an iteration.
      commit it made itself, in the fallback or under sub-step 5:
 
      ```
-     commit iter=<N> sha=<short sha> class=<logic|test|prose> origin=<self-inflicted|branch|precommit> findings=<ids> category=<...> roles=<...> raised_by=<...> title="<title>"
+     commit iter=<N> sha=<short sha> class=<logic|test|prose> origin=<self-inflicted|branch> findings=<ids> category=<...> roles=<...> raised_by=<...> title="<title>"
      ```
 
      `class` takes one of the three values above and nothing else. It is what rows 4 and 5 read,
      and one run wrote `class=self-inflicted` and `class=new-from-branch` on twelve commits, which
      left the classifier's input unreadable for those. Whether the fix targets the run's own earlier
      commits is `origin`, a separate field. It is `branch` when any finding the commit closes did
-     not count toward `self_inflicted_count`, `self-inflicted` when every one of them did, and
-     `precommit` for the follow-up commit that lands the pre-commit check's hits, whose `findings=`
-     names the findings whose commits it corrected. A
+     not count toward `self_inflicted_count`, and `self-inflicted` when every one of them did. A
      commit that touches the branch's own work at all is branch work, whatever else it tidies.
      `findings` names the merged ids the commit closed. Add `actionable_unique=<id>:<sub_agent>:<conf>` once per closed finding the rule above
      applies to, comma-separated when there are several. Not later in

@@ -205,7 +205,7 @@ def main() -> None:
         # words are the ones the measured chains were about. A bare "claim" is
         # ordinary prose too often, so it counts as paired only beside a release.
         def paired(r):
-            if re.search(r"\b(release|unlock|rollback|acquire|transaction|retry|lock)(s|ed|ing|es)?\b", r, re.I):
+            if re.search(r"\b(release|unlock|rollback|acquire|transaction|retr(?:y|ies|ied|ying)|lock)(s|ed|ing|es)?\b", r, re.I):
                 return True
             return False
         # The field has to sit outside any quoted value, or "invariant=" quoted

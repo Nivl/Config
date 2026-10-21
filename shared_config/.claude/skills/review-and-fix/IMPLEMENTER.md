@@ -5,7 +5,6 @@ sub-steps 1 and 2 for every finding, so the packet says whether each is self-inf
 its settled approach, and it sorted the findings into class groups. What follows is the red test,
 the edit, the seven staged-diff checks, the commit, and its run-log line, for one group, one commit.
 Where this file says "the finding", read the group's findings. Work the packet's groups in order.
-The orchestrator runs the pre-commit check over each batch after you return (SKILL.md sub-step 4).
 
 **Questions go back, not to the user.** You have no tool to ask one, and you run in the background,
 where a permission prompt may reach nobody. Where a section below says a case needs a decision,
@@ -85,8 +84,7 @@ Why: across the logged runs, the self-inflicted logic fixes were the neighbour t
 not name. A guard added for the tax and not the total. An id logged under the other provider's
 key. A resolved plan dropped on the no-total path. The fix handled the case the finding named,
 and the next iteration's roles found the case beside it, at $80 an iteration. The list is the
-enumeration those fixes skipped, made explicit before the edit and handed to the pre-commit check
-so it reads the neighbours too. A `prose` or `test` group writes no case list.
+enumeration those fixes skipped, made explicit before the edit. A `prose` or `test` group writes no case list.
 
 The `require-case-list` hook enforces this at `git commit`. Inside a run, a commit whose staged
 diff changes a code line is denied when the run log has no `cases iter=<N> ... reaches=` line for
@@ -155,7 +153,10 @@ Follow all project coding standards:
    once under review and found wrong. The allowed edits are two: delete the sentence, or replace
    it with a pointer to a symbol this file's code names (`See <symbol>`, or the docstring on it).
    No third wording. The packet's `prose-locus nth=` says which finding on that sentence this is.
-   At `nth=2` the only edit is deletion, the pointer form included. Before the edit, append
+   At `nth=2` the only edit is deletion, the pointer form included. A packet that settles
+   anything else for a self-inflicted prose finding, or an `nth=` other than 1 or 2, is wrong
+   whoever settled it. Return that group `blocked` with `fact="prose-locus rule"` and the
+   approach as the packet gave it. Before the edit, append
    `prose-locus iter=<N> finding=<id> locus=<file:range> nth=<1|2> action=<deleted|pointer>`.
    Measured on the run that motivated this: 56 self-inflicted findings over eight iterations,
    every one prose, and the rootcause lines for them read "replaced one collaborator claim with
@@ -277,13 +278,10 @@ finding's `category`, `roles`, `raised_by`, `origin` and any `actionable_unique`
 the class you got differs from the group's class in the packet, add `class_expected=<packet class>`
 to the line.
 
-## 6. The follow-up and the return
+## 6. The return
 
-When the orchestrator resumes you with pre-commit hits, fix each one it marked a defect, run
-sections 3 to 5 on the result, and land them as one follow-up commit whose message names the
-commits it corrects. Its commit line carries `origin=precommit`, the `findings=` and `roles=` the
-orchestrator gave, and the title it gave. When it resumes you with another batch, start again at
-the first group of that packet.
+When the orchestrator resumes you with another batch, start again at the first group of that
+packet.
 
 Return one line per group, then one line for the batch:
 

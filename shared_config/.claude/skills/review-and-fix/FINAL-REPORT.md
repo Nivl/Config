@@ -79,10 +79,9 @@ short block:
 roles        48 agents  1,990 turns  $236.80  (opus-5)   floor
 gh-style      6 agents    318 turns   $41.70  (opus-5)   floor
 scorer        6 agents     54 turns    $2.52  (sonnet-5) floor
-precommit     7 agents     70 turns    $9.80  (opus-5)   floor
 implementer   6 agents    380 turns   $14.60  (opus-5)   floor
 orchestrator  1 session    410 turns   $88.40  (opus-5)
-total        74           3,222 turns  $393.82  over 6 iterations
+total        67           3,152 turns  $384.02  over 6 iterations
 most expensive: inst1:role7 iter2, 89 turns, $10.10
 ```
 
@@ -122,33 +121,6 @@ The table is the run's own answer to whether later iterations are still finding 
 found, or are down to `minor` and `suggestion` on the run's own commits. Read it beside
 `self_inflicted_count` in the iteration summaries. A run whose iterations all lack the `severity`
 line reports `severity: not recorded` instead. Omit the section only for a row 0 abort.
-
-### Precommit check
-What the `fix-precommit-check` agent caught and what it let through, from the `precommit`,
-`self-inflicted` and `commit` lines plus its `usage` lines:
-
-```
-checks 31   hits 19   fixed 17   left 2   uncovered 6   cost $14.30 (sonnet-5)
-misses 4 of 12 self-inflicted findings blamed to a checked commit:
-  iter3 Q5  bucket 2  blamed 8776aed7a8 (iter2, precommit hits=0)
-  iter4 R3  bucket 3  blamed c623f9d7a0 (iter3, precommit hits=1 fixed=1)
-  ...
-```
-
-A miss is a `self-inflicted` line whose `blamed=` sha is a commit the agent checked. The join is
-`blamed=<sha>` to the `commit iter=` line naming that sha, then that commit's finding id to the
-`precommit` line in the same iteration whose `findings=` list contains it. One check runs per batch
-and its line carries every committed id in the batch, so a commit is checked when its id is in that
-list. A commit with `origin=precommit` is the check's own follow-up and is never a miss. Count a miss whether that check said `hits=0` or reported hits the fix did not include, and say
-which. The model in this block comes from the `usage kind=fix-precommit` lines, not from the
-`precommit` line's pin, so a pin that drifted from what ran is visible here. The
-bucket is the agent's own numbering (1 comments, 2 logging and locks, 3 tests, 4 scope), read from
-the finding's category. Findings blamed to iteration-1 commits made before the first check are not
-misses and are not counted in the denominator. A `precommit` line with `skipped=no-logic` is not a
-check, so its commits are unchecked and a finding blamed to one is not a miss either. Add
-`skipped <n> prose/test batches` to the first line when any were. `uncovered` sums the
-`precommit` lines' field, and a line without it counts as 0. Misses per bucket over three or four runs are the
-tier decision the agent file names. Omit the section when no check ran.
 
 ### A/B (only with --ab-model)
 Iteration 1's two instances, each the same roles on the same diff, compared from the `attribution`,

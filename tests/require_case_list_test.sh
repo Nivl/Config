@@ -102,6 +102,10 @@ printf '# run log\nscored iter=1 by=scorer\nscored iter=2 by=scorer\nscored iter
 assert_eq "silent_prose_claim" "silent" "$(decision 'git commit -m x')"
 printf '# run log\nscored iter=1 by=scorer\nscored iter=2 by=scorer\nscored iter=3 by=scorer\nt0 iter=2 x\ncases iter=2 findings=C reaches="claim on the paid arm; release on the normal return, invariant=x in passing"\n' > "$LOG"
 assert_eq "deny_invariant_inside_reaches_text" "deny" "$(decision 'git commit -m x')"
+printf '# run log\nscored iter=1 by=scorer\nscored iter=2 by=scorer\nscored iter=3 by=scorer\nt0 iter=2 x\ncases iter=2 findings=C reaches="the job retries after a timeout; the total field"\n' > "$LOG"
+assert_eq "deny_paired_retries" "deny" "$(decision 'git commit -m x')"
+printf '# run log\nscored iter=1 by=scorer\nscored iter=2 by=scorer\nscored iter=3 by=scorer\nt0 iter=2 x\ncases iter=2 findings=C reaches="a webhook retried by Stripe; the total field"\n' > "$LOG"
+assert_eq "deny_paired_retried" "deny" "$(decision 'git commit -m x')"
 unstage_all
 
 # ---- A deleted logic file is a code change ----

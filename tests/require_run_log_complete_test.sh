@@ -127,6 +127,23 @@ assert_contains "reason_stamp_after_last_turn" "2026-09-26T08:10:44Z" "$(treason
 complete_log
 sd 'stamps: iter=1 t0=a t_fix=b t1=c t2=d' 'stamps: iter=1 t0=2026-09-26T05:41:12Z t_fix=2026-09-26T05:44:31Z t1=2026-09-26T05:43:07Z t2=2026-09-26T06:05:44Z' "$LOG"
 assert_eq "silent_real_stamps" "" "$(treason "$RM" | sd '^null$' '')"
+# ---- Stamps checked against the times the session's own date calls printed ----
+{
+  printf '%s\n' '{"type":"assistant","timestamp":"2026-09-26T05:41:10Z","message":{"content":[{"type":"tool_use","id":"d1","name":"Bash","input":{"command":"date -u +%FT%TZ"}}]}}'
+  printf '%s\n' '{"type":"user","timestamp":"2026-09-26T05:41:12Z","message":{"content":[{"type":"tool_result","tool_use_id":"d1","content":"2026-09-26T05:41:12Z"}]}}'
+  printf '%s\n' '{"type":"assistant","timestamp":"2026-09-26T05:44:30Z","message":{"content":[{"type":"tool_use","id":"d2","name":"Bash","input":{"command":"date -u +%FT%TZ"}}]}}'
+  printf '%s\n' '{"type":"user","timestamp":"2026-09-26T05:44:31Z","message":{"content":[{"type":"tool_result","tool_use_id":"d2","content":[{"type":"text","text":"2026-09-26T05:44:31Z"}]}]}}'
+  printf '%s\n' '{"type":"assistant","timestamp":"2026-09-26T06:31:51Z","message":{"content":[{"type":"tool_use","id":"e1","name":"Bash","input":{"command":"echo 2026-09-26T05:50:00Z"}}]}}'
+  printf '%s\n' '{"type":"user","timestamp":"2026-09-26T06:31:51Z","message":{"content":[{"type":"tool_result","tool_use_id":"e1","content":"2026-09-26T05:50:00Z"}]}}'
+} > "$TR"
+complete_log
+sd 'stamps: iter=1 t0=a t_fix=b t1=c t2=d' 'stamps: iter=1 t0=2026-09-26T05:41:12Z t_fix=2026-09-26T05:44:31Z' "$LOG"
+assert_eq "silent_stamps_match_date_output" "" "$(treason "$RM" | sd '^null$' '')"
+complete_log
+sd 'stamps: iter=1 t0=a t_fix=b t1=c t2=d' 'stamps: iter=1 t0=2026-09-26T05:41:12Z t_fix=2026-09-26T05:50:00Z' "$LOG"
+assert_contains "reason_stamp_not_from_date" "wrote before any tool printed them: 2026-09-26T05:50:00Z" "$(treason "$RM")"
+printf '%s\n' '{"type":"assistant","timestamp":"2026-09-26T06:31:51.276Z","message":{}}' > "$TR"
+
 complete_log
 sd 'stamps: iter=1 t0=a t_fix=b t1=c t2=d' 'stamps: iter=1 t0=a t_fix=2026-09-26T05:44:00Z(est) t1=c t2=d' "$LOG"
 assert_contains "reason_stamp_marked_est" "marked as estimates" "$(reason "$RM")"
@@ -138,6 +155,14 @@ sd '^stamps: iter=2 .*$' '' "$LOG"
 printf 'stamps: iter=2 t0=a t_fix=b t1=c t2=d\n### Iteration 2 summary\nlate\n' >> "$LOG"
 assert_contains "reason_stamps_after_report" "\`stamps: iter=2\` sits after the Final Report" "$(reason "$RM")"
 assert_contains "reason_summary_after_report" "\`### Iteration 2 summary\` block sits after the Final Report" "$(reason "$RM")"
+
+# A resumed run's earlier report does not hide the iterations after it.
+complete_log
+sd '^## Iteration 2$' "## Review and Fix Report
+### Outcome
+stopped, resumed below
+## Iteration 2" "$LOG"
+assert_eq "silent_two_reports" "silent" "$(decision "$RM")"
 
 printf '# review-and-fix run log\nREVIEW_UNAVAILABLE_NO_FANOUT: no Agent tool\n' > "$LOG"
 assert_eq "silent_row0_abort" "silent" "$(decision "$RM")"

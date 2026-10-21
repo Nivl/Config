@@ -79,9 +79,39 @@ def _last_turn(transcript):
     return max(stamps) if stamps else None
 
 
+ISO_SECOND = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d")
+RECORD_TIME = re.compile(r'"timestamp":"[^"]*"')
+
+
+def _typed_times(transcript):
+    # Times the model wrote before the session received them. A stamp copied
+    # from `date` or from a workflow's result shows up first in a tool result or
+    # a notification. A typed one shows up first in the model's own output. Each
+    # record's own timestamp field is dropped, or it would vouch for any second.
+    received, typed = set(), set()
+    try:
+        with open(transcript, errors="replace") as fh:
+            for line in fh:
+                times = ISO_SECOND.findall(RECORD_TIME.sub("", line))
+                if not times:
+                    continue
+                try:
+                    kind = json.loads(line).get("type")
+                except ValueError:
+                    continue
+                if kind == "assistant":
+                    typed.update(t for t in times if t not in received)
+                else:
+                    received.update(times)
+    except OSError:
+        return set()
+    return typed
+
+
 def _stamp_problems(text, transcript):
     # Stamps are read from the clock. A typed stamp shows as a run whose every
-    # stamp sits on the minute, or as a time after the session's last turn.
+    # stamp sits on the minute, an `est` marker, a time the model wrote before
+    # any tool printed it, or a time after the session's last turn.
     lines = re.findall(r"^stamps: .*$", text, re.M)
     times = STAMP_TIME.findall(" ".join(lines))
     out = []
@@ -94,6 +124,11 @@ def _stamp_problems(text, transcript):
     if len(times) >= 4 and all(sec == "00" for _, sec in times):
         out.append("every `stamps:` time is on the minute, which a typed stamp looks like. Take each "
                    "stamp from `date -u +%Y-%m-%dT%H:%M:%SZ` when it happens")
+    typed_first = _typed_times(transcript) if transcript else set()
+    typed = sorted({t for t, _ in times if t[:19] in typed_first})
+    if typed:
+        out.append(f"stamps this session wrote before any tool printed them: {', '.join(typed[:3])}. "
+                   "Take each stamp from a bare `date -u +%FT%TZ` and copy its output")
     last = _last_turn(transcript) if transcript else None
     if last:
         late = sorted({t for t, _ in times if t[:19] > last})
@@ -109,8 +144,10 @@ def _missing(text, transcript=None):
     cur = _current_iter(text)
     out = []
     # Per-iteration records count only above the Final Report. One run appended
-    # four iterations' summaries and stamps after it to pass this gate.
-    head = re.search(r"^## Review and Fix Report", text, re.M)
+    # four iterations' summaries and stamps after it to pass this gate. The last
+    # report heading is the Final Report, since a resumed run can hold two.
+    heads = list(re.finditer(r"^## Review and Fix Report", text, re.M))
+    head = heads[-1] if heads else None
     body = text[:head.start()] if head else text
 
     def need_line(pattern, label):
@@ -146,10 +183,10 @@ def _missing(text, transcript=None):
             need.append(f"`usage kind=review-roles ... tag=iter{i}` lines")
         if need:
             out.append(f"iteration {i}: " + ", ".join(need))
-    if not re.search(r"^## Review and Fix Report", text, re.M):
+    if not head:
         out.append("the Final Report (`## Review and Fix Report`)")
     else:
-        report = text[re.search(r"^## Review and Fix Report", text, re.M).start():]
+        report = text[head.start():]
         gone = [s for s in REPORT_SECTIONS if not re.search(rf"^{re.escape(s)}\b", report, re.M)]
         if gone:
             out.append("Final Report sections " + ", ".join(f"`{s}`" for s in gone))

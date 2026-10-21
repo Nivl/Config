@@ -286,7 +286,8 @@ function keygen() {
   print $(cat /dev/urandom | LC_ALL=C tr -dc 'a-zA-Z0-9' | fold -w "$size" | head -n 1)
 }
 
-function _should_copy_wt_ignored_path() {
+# No leading underscore on the wt helpers. Claude Code's shell snapshot drops _-prefixed functions, so wt would fail in agent shells.
+function wt_should_copy_ignored_path() {
   local path="${1%/}"
 
   case "$path" in
@@ -410,7 +411,7 @@ function wt() {
 
       [ -n "$relative_path" ] || continue
 
-      if ! _should_copy_wt_ignored_path "$relative_path"; then
+      if ! wt_should_copy_ignored_path "$relative_path"; then
         continue
       fi
 
@@ -429,7 +430,7 @@ function wt() {
   echo "Ready to work."
 }
 
-function _confirm_wt_done_delete() {
+function wt_confirm_done_delete() {
   local answer
 
   while true; do
@@ -451,7 +452,7 @@ function _confirm_wt_done_delete() {
   done
 }
 
-function _cleanup_wt_worktree_dirs() {
+function wt_cleanup_worktree_dirs() {
   local worktree_path="$1"
   local branch_name="$2"
   local current_path="$worktree_path"
@@ -516,7 +517,7 @@ function wt_done() {
 
   local -a remove_args
   if $has_uncommitted || $has_unpushed; then
-    _confirm_wt_done_delete || return 1
+    wt_confirm_done_delete || return 1
     remove_args=(--force)
   else
     remove_args=()
@@ -525,7 +526,7 @@ function wt_done() {
   cd "$redirect_target" || return 1
   git --git-dir="$common_dir" worktree remove "${remove_args[@]}" "$project_dir" || return 1
   git --git-dir="$common_dir" branch -D "$branch_name" || return 1
-  _cleanup_wt_worktree_dirs "$project_dir" "$branch_name"
+  wt_cleanup_worktree_dirs "$project_dir" "$branch_name"
 
   echo "Deleted worktree '$project_dir' and branch '$branch_name'."
 }

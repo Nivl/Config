@@ -156,7 +156,7 @@ When you add a new env-backed config knob: define the flag in the subcommand's `
 - `config.zshrc` — marker-based dispatch helpers + utility functions. When adding a new "this means different things in different repo types" helper, follow the existing style (test for marker files, then dispatch):
   - **Project dispatchers**: `run`, `add`, `install`, `lint` — pick behavior from markers (`yarn.lock`, `pnpm-lock.yaml`, `go.mod`, `manage.py`, …).
   - **`cl`** — clone any repo into `$REPOS_ROOT/<host>/<org>/<repo>` regardless of where you are.
-  - **Worktree family**: `wt <branch>` creates `$WORKTREES_ROOT/<repo>/<branch>` and copies a curated set of gitignored files (env files, SDK caches, …) into it; `wt_done` cleans up; `wt_exit` returns to the main checkout. Internal helpers: `_should_copy_wt_ignored_path`, `_confirm_wt_done_delete`, `_cleanup_wt_worktree_dirs`.
+  - **Worktree family**: `wt <branch>` creates `$WORKTREES_ROOT/<repo>/<branch>` and copies a curated set of gitignored files (env files, SDK caches, …) into it; `wt_done` cleans up; `wt_exit` returns to the main checkout. Internal helpers: `wt_should_copy_ignored_path`, `wt_confirm_done_delete`, `wt_cleanup_worktree_dirs`.
   - **Other utilities**: `rec`, `findport`, `erase`, `code`, `is-go-repo`, `keygen`.
 
 ## Tests & CI

@@ -117,7 +117,7 @@ Iteration N:
 - [ ] Every launched reviewer reported or resolved, none still RUNNING
 - [ ] t_fix appended
 - [ ] Step 3 ask: when a trigger fires, `AskUserQuestion` with the four facts, or under `<FULL>` an `ask-suppressed iter=` line and no question
-- [ ] Per finding: blame checked (`self-inflicted iter=` line with the blamed sha when it hits, then a `rootcause iter=` line before any approach), `reopened` line when the fix changes a run commit's behaviour and a second reopen of the locus asked rather than fixed, `prose-locus` line before a self-inflicted prose fix and that fix a deletion or a pointer only, `outside-branch` line and no edit when the fix is in a file the branch had not changed (call sites excepted), approach settled
+- [ ] Per finding: blame checked (`self-inflicted iter=` line with the blamed sha when it hits, then a `rootcause iter=` line before any approach), `reopened` line before the packet when the fix changes a run commit's behaviour and a second reopen of the locus asked rather than fixed, `prose-locus` line before a self-inflicted prose fix and that fix a deletion or a pointer only, `outside-branch` line and no edit when the fix is in a file the branch had not changed (call sites excepted), approach settled
 - [ ] Per packet of at most six groups: `<PRE_BATCH>` recorded, packet sent to `fix-implementer` (launched for the iteration's first, `SendMessage` after), tree left alone until it returns, each `blocked` group acted on, `implementer iter=` line appended
 - [ ] Per class group, written by the implementer and checked at sub-step 5: `cases` lines before any logic edit (`invariant=` and every exit in `reaches=` when the edit touches paired state), `quantifier-scan` and `negative-control` lines before the commit, one commit holding one class, its `commit iter=` line in the sub-step 7 shape (class is logic|test|prose only, origin its own field, `findings=` the group's members)
 - [ ] Per batch, sub-step 5: commit lines read back, each class spot-checked against the diff's files and corrected in place when wrong, a commit with no line given one, accumulators set
@@ -656,12 +656,17 @@ commits an iteration.
    this finding self-inflicted and the fix you are about to write changes the behaviour that
    blamed commit introduced at the same locus, rather than a defect in how it was written, that is
    a reopen. Append `reopened iter=<N> finding=<id> locus=<file:range> prior=<sha> fact=<the new
-   fact>` before editing. A behaviour change is one the blamed commit's own test would have to
+   fact>` before editing, which means before the packet goes to the fix-implementer. The hook can
+   only read what the log already holds, and GRO-19251 logged its second reopen after the commit
+   it should have stopped. A behaviour change is one the blamed commit's own test would have to
    change to pass. Fixing an unreleased lock, a wrong log level, or a stale comment in that commit
    is not a reopen. Replacing its retry with a release, or its release with a report, is.
 
    **The second reopen of the same locus goes to the user, not to the tree.** Grep the run log for
-   `reopened` lines with the same `locus`. If one exists, do not edit. Put both decisions, the
+   `reopened` lines with the same `locus`, and read the earlier ones in the same file too. Code an
+   earlier reopen moved into a new function is still its locus, so write the earlier line's
+   `locus` on yours. In GRO-19251 `updateSubs` became `reassignB2bSubscriptions` between two
+   reopens, and an exact match missed it. If one exists, do not edit. Put both decisions, the
    fact each claimed, and the finding in front of the user with `AskUserQuestion`, and record their
    answer as `user-decision iter=<N> locus=<file:range> chose=<...>`. Measured on one ten-iteration
    run, the fix phase changed its mind about one delivery's retry semantics three times, in

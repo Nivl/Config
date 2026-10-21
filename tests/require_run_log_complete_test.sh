@@ -127,6 +127,17 @@ assert_contains "reason_stamp_after_last_turn" "2026-09-26T08:10:44Z" "$(treason
 complete_log
 sd 'stamps: iter=1 t0=a t_fix=b t1=c t2=d' 'stamps: iter=1 t0=2026-09-26T05:41:12Z t_fix=2026-09-26T05:44:31Z t1=2026-09-26T05:43:07Z t2=2026-09-26T06:05:44Z' "$LOG"
 assert_eq "silent_real_stamps" "" "$(treason "$RM" | sd '^null$' '')"
+complete_log
+sd 'stamps: iter=1 t0=a t_fix=b t1=c t2=d' 'stamps: iter=1 t0=a t_fix=2026-09-26T05:44:00Z(est) t1=c t2=d' "$LOG"
+assert_contains "reason_stamp_marked_est" "marked as estimates" "$(reason "$RM")"
+
+# ---- Per-iteration records written after the Final Report do not count ----
+complete_log
+sd '^### Iteration 2 summary$' '' "$LOG"
+sd '^stamps: iter=2 .*$' '' "$LOG"
+printf 'stamps: iter=2 t0=a t_fix=b t1=c t2=d\n### Iteration 2 summary\nlate\n' >> "$LOG"
+assert_contains "reason_stamps_after_report" "\`stamps: iter=2\` sits after the Final Report" "$(reason "$RM")"
+assert_contains "reason_summary_after_report" "\`### Iteration 2 summary\` block sits after the Final Report" "$(reason "$RM")"
 
 printf '# review-and-fix run log\nREVIEW_UNAVAILABLE_NO_FANOUT: no Agent tool\n' > "$LOG"
 assert_eq "silent_row0_abort" "silent" "$(decision "$RM")"

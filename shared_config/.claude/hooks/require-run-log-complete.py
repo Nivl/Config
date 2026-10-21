@@ -7,7 +7,8 @@
 # Deleting that marker is the Final Report's last act, so it is the one moment
 # the whole log can be checked. Per iteration: a `stamps:` line, a `severity`
 # line, a scoring record when the iteration kept or dropped anything, a
-# `usage kind=review-roles` line, and the `### Iteration <N> summary` block.
+# `usage kind=review-roles` line, and the `### Iteration <N> summary` block,
+# with the stamps line and the summary above the Final Report.
 # Then the Final Report's heading and its Coverage, Spend, Severity and Outcome
 # sections. The deny lists what is missing, so the orchestrator fills it in and
 # deletes again. A run that aborted on row 0 is exempt, since it reviewed
@@ -81,8 +82,15 @@ def _last_turn(transcript):
 def _stamp_problems(text, transcript):
     # Stamps are read from the clock. A typed stamp shows as a run whose every
     # stamp sits on the minute, or as a time after the session's last turn.
-    times = STAMP_TIME.findall(" ".join(re.findall(r"^stamps: .*$", text, re.M)))
+    lines = re.findall(r"^stamps: .*$", text, re.M)
+    times = STAMP_TIME.findall(" ".join(lines))
     out = []
+    # A guessed stamp is marked `(est)` or `est=...`. Rejecting only the marker
+    # keeps a real stamp that lands on :00 passing.
+    guessed = [ln for ln in lines if re.search(r"\best\b", ln)]
+    if guessed:
+        out.append(f"`stamps:` lines marked as estimates: {guessed[0][:80]}. Take each stamp from "
+                   "`date -u +%Y-%m-%dT%H:%M:%SZ` when it happens, or leave the field out")
     if len(times) >= 4 and all(sec == "00" for _, sec in times):
         out.append("every `stamps:` time is on the minute, which a typed stamp looks like. Take each "
                    "stamp from `date -u +%Y-%m-%dT%H:%M:%SZ` when it happens")
@@ -100,6 +108,17 @@ def _missing(text, transcript=None):
         return []
     cur = _current_iter(text)
     out = []
+    # Per-iteration records count only above the Final Report. One run appended
+    # four iterations' summaries and stamps after it to pass this gate.
+    head = re.search(r"^## Review and Fix Report", text, re.M)
+    body = text[:head.start()] if head else text
+
+    def need_line(pattern, label):
+        if re.search(pattern, body, re.M):
+            return None
+        if re.search(pattern, text, re.M):
+            return f"{label} sits after the Final Report, so move it above `## Review and Fix Report`"
+        return label
     if not re.search(r"^orchestrator model=\S+", text, re.M):
         out.append("the `orchestrator model=<id>` line from Step 0")
     out += _stamp_problems(text, transcript)
@@ -107,9 +126,10 @@ def _missing(text, transcript=None):
         out.append("no iteration marker at all (t0 iter=N, ## Iteration N or stamps: iter=N)")
         cur = 0
     for i in range(1, cur + 1):
-        need = []
-        if not re.search(rf"^stamps: iter={i}\b", text, re.M):
-            need.append(f"`stamps: iter={i}`")
+        need = [n for n in (
+            need_line(rf"^stamps: iter={i}\b", f"`stamps: iter={i}`"),
+            need_line(rf"^#+ Iteration {i} summary", f"the `### Iteration {i} summary` block"),
+        ) if n]
         sev = re.search(rf"^severity iter={i} kept:.*$", text, re.M)
         if not sev:
             need.append(f"`severity iter={i} kept: ... | dropped: ... | fixed: ...`")
@@ -124,8 +144,6 @@ def _missing(text, transcript=None):
         if not re.search(rf"^usage kind=review-roles\b.*\btag=iter{i}\b", text, re.M) and not re.search(
                 rf"^roles iter={i} none\b", text, re.M):
             need.append(f"`usage kind=review-roles ... tag=iter{i}` lines")
-        if not re.search(rf"^#+ Iteration {i} summary", text, re.M):
-            need.append(f"the `### Iteration {i} summary` block")
         if need:
             out.append(f"iteration {i}: " + ", ".join(need))
     if not re.search(r"^## Review and Fix Report", text, re.M):

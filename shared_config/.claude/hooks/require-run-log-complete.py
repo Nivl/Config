@@ -87,9 +87,9 @@ def _stamp_problems(text, transcript):
     out = []
     # A guessed stamp is marked `(est)` or `est=...`. Rejecting only the marker
     # keeps a real stamp that lands on :00 passing.
-    guessed = [ln for ln in lines if re.search(r"\best\b", ln)]
+    guessed = [m.group(0) for ln in lines for m in re.finditer(r"\S*\best\b\S*", ln)]
     if guessed:
-        out.append(f"`stamps:` lines marked as estimates: {guessed[0][:80]}. Take each stamp from "
+        out.append(f"`stamps:` fields marked as estimates: {', '.join(guessed[:3])}. Take each stamp from "
                    "`date -u +%Y-%m-%dT%H:%M:%SZ` when it happens, or leave the field out")
     if len(times) >= 4 and all(sec == "00" for _, sec in times):
         out.append("every `stamps:` time is on the minute, which a typed stamp looks like. Take each "

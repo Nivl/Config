@@ -19,7 +19,7 @@ The prose comes from `writing-work-docs`. What follows is the shape that prose h
 
 ## Principles (read before drafting anything)
 
-1. **Title is simple.** One line, prefer < 70 chars. State the change, not the justification.
+1. **Title is simple.** One line, at most 63 chars. State the change, not the justification.
    ✅ "Add SQS queue for invoice generation". ❌ "feat(billing): refactor the invoice subsystem to
    enable asynchronous PDF rendering via SQS".
 2. **Description is short.** The default format is a `Goal` line, an OPTIONAL `how` line, and
@@ -152,7 +152,7 @@ are written against identical facts.
 **Invoke `writing-work-docs`** and give it the Step 2 context plus these constraints. A PR title is
 one line of prose and it is the part most people read, so it gets the same treatment as the body.
 
-- Single line, prefer < 70 chars, hard max 100.
+- Single line, at most 63 chars. Count them before moving on, and cut words until it fits.
 - Imperative voice. "Add X", "Fix Y", "Refactor Z". Not "Adding X", not "I added X", not
   past-tense "Added X".
 - State the change at user or system level, not the implementation detail.
@@ -324,7 +324,7 @@ the exact error. Do not retry blindly.
 
 ## Constraints
 
-- **Title under 70 chars when possible**, hard max 100.
+- **Title at most 63 chars.** Hard limit.
 - **Description short.** Default format = a `Goal` line, an OPTIONAL `how` line, and a
   non-exhaustive `Changes` list (<= 7 bullets). Tiny/obvious PRs: one line, no headers
   (Principle 5).

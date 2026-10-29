@@ -109,6 +109,19 @@ sd '^scored iter=1 .*$' '' "$LOG"
 assert_eq "silent_fixed_only_needs_no_scoring" "0" "$(reason "$RM" | grep -c 'scoring record' || true)"
 
 complete_log
+sd 'kept: critical=0 major=1 minor=0' 'kept: critical=0 major=1 minor=2' "$LOG"
+assert_contains "reason_kept_not_fixed" "iteration 1: 2 kept finding(s) neither fixed nor on a" "$(reason "$RM")"
+printf 'not-fixed iter=1 finding=A reason="out of scope"\nnot-fixed iter=1 finding=B reason="user chose to leave it"\n' >> "$LOG"
+assert_contains "reason_not_fixed_after_report" "(2 such line(s) sit after the Final Report" "$(reason "$RM")"
+complete_log
+sd 'kept: critical=0 major=1 minor=0' 'kept: critical=0 major=1 minor=2' "$LOG"
+sd '(?m)^## Review and Fix Report' 'not-fixed iter=1 finding=A reason="out of scope"
+not-fixed iter=1 finding=B reason="user chose to leave it"
+
+## Review and Fix Report' "$LOG"
+assert_eq "silent_kept_with_not_fixed" "silent" "$(decision "$RM")"
+
+complete_log
 sd '^orchestrator model=.*$' '' "$LOG"
 assert_contains "reason_names_orchestrator_line" "orchestrator model=<id>" "$(reason "$RM")"
 
@@ -166,6 +179,15 @@ assert_eq "silent_two_reports" "silent" "$(decision "$RM")"
 
 printf '# review-and-fix run log\nREVIEW_UNAVAILABLE_NO_FANOUT: no Agent tool\n' > "$LOG"
 assert_eq "silent_row0_abort" "silent" "$(decision "$RM")"
+
+printf '# review-and-fix run log\nuser-decision iter=0 locus=session chose=restart-fresh\n' > "$LOG"
+assert_eq "silent_user_stop_before_iter1" "silent" "$(decision "$RM")"
+
+printf '# review-and-fix run log\nuser-decision iter=0 locus=session chose=restart-fresh\nt0 iter=1 2026-10-26T03:55:00Z\n' > "$LOG"
+assert_eq "deny_user_stop_after_iter1_started" "deny" "$(decision "$RM")"
+
+printf '# review-and-fix run log\nuser-decision iter=0 locus=session chose=restart-fresh\nt0=2026-10-26T03:55:00Z\n' > "$LOG"
+assert_eq "deny_user_stop_after_bare_t0" "deny" "$(decision "$RM")"
 
 rm -f "$MARKER"
 assert_eq "silent_no_marker" "silent" "$(decision "$RM")"

@@ -84,7 +84,17 @@ RECORD_TIME = re.compile(r'"timestamp":"[^"]*"')
 
 
 def _typed_times(transcript):
-    # Times the model wrote before the session received them. A stamp copied
+    # In a sub-agent's transcript a stamp the orchestrator typed arrives in the
+    # prompt and reads as received, so the session's own transcript is read too.
+    typed = _typed_in(transcript)
+    session = re.match(r"(.*)/subagents/", transcript)
+    if session:
+        typed |= _typed_in(session.group(1) + ".jsonl")
+    return typed
+
+
+def _typed_in(transcript):
+    # Times the model wrote before the transcript received them. A stamp copied
     # from `date` or from a workflow's result shows up first in a tool result or
     # a notification. A typed one shows up first in the model's own output. Each
     # record's own timestamp field is dropped, or it would vouch for any second.
@@ -142,6 +152,11 @@ def _missing(text, transcript=None):
     if "REVIEW_UNAVAILABLE_NO_FANOUT" in text:
         return []
     cur = _current_iter(text)
+    # A user stop before iteration 1 has nothing to report, like the row 0 abort.
+    # Any t0 line means iteration 1 started, since _current_iter does not count
+    # a bare `t0=` that no stamps line precedes.
+    if cur is None and re.search(r"^user-decision iter=0\b", text, re.M) and not re.search(r"^t0\b", text, re.M):
+        return []
     out = []
     # Per-iteration records count only above the Final Report. One run appended
     # four iterations' summaries and stamps after it to pass this gate. The last
@@ -178,6 +193,22 @@ def _missing(text, transcript=None):
             rf"^usage kind=review-scorer\b.*\btag=iter{i}\b", text, re.M)
         if found_any and not scored:
             need.append(f"a scoring record (`scored iter={i} by=...` or the scorer's usage line)")
+        # A kept finding is either fixed or named on a `not-fixed` line, so one
+        # that is neither went missing between the scorer and the commits.
+        # The last severity line counts, since some runs write one before the
+        # fixes and rewrite it after.
+        # Both count only above the Final Report, like the stamps and summaries.
+        last_sev = (re.findall(rf"^severity iter={i} kept:.*$", body, re.M) or [""])[-1]
+        if "| fixed:" in last_sev:
+            kept = sum(int(n) for n in SEVERITY_NUMS.findall(last_sev.split("kept:", 1)[1].split("|", 1)[0]))
+            fixed = sum(int(n) for n in SEVERITY_NUMS.findall(last_sev.split("| fixed:", 1)[1]))
+            unfixed = len(re.findall(rf"^not-fixed iter={i}\b", body, re.M))
+            if kept > fixed + unfixed:
+                late = len(re.findall(rf"^not-fixed iter={i}\b", text, re.M)) - unfixed
+                where = (f" ({late} such line(s) sit after the Final Report, so move them above "
+                         f"`## Review and Fix Report`)") if late else ""
+                need.append(f"{kept - fixed - unfixed} kept finding(s) neither fixed nor on a "
+                            f"`not-fixed iter={i} finding=<id> reason=\"...\"` line{where}")
         if not re.search(rf"^usage kind=review-roles\b.*\btag=iter{i}\b", text, re.M) and not re.search(
                 rf"^roles iter={i} none\b", text, re.M):
             need.append(f"`usage kind=review-roles ... tag=iter{i}` lines")

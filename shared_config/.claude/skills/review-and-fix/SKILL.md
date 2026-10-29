@@ -50,8 +50,7 @@ Not a heredoc. A heredoc is several statements to the `deny-multi-command` hook 
 single quotes around each line, since the lines carry double-quoted values. A line that holds a
 single quote gets `'\''` in its place.
 
-The natural batches are these, whichever of this orchestrator and the `fix-implementer` is
-writing that line (Step 2 sub-step 3 says which). Before a group's edit: its `self-inflicted`,
+The natural batches are these. Before a group's edit: its `self-inflicted`,
 `rootcause`, `reopened`, `prose-locus`, `outside-branch` and `cases` lines. After the staged-diff checks and
 before the commit: its `quantifier-scan` and `negative-control` lines, which IMPLEMENTER.md
 section 3 requires before the commit lands. After the commit: its `commit` line. At the end of
@@ -67,8 +66,7 @@ lines at the first two and a wait on the user can end the session.
 
 ## Working-tree side-effect policy
 
-**Only the fix phase's writer touches the working tree.** That is the `fix-implementer` while it
-runs (Step 2 sub-step 3), and this orchestrator otherwise, never both at once. Forbidden inside
+**Only this orchestrator touches the working tree, in the fix phase.** Forbidden inside
 every reviewer, scorer and checker sub-agent: `git checkout -- <path>`, `git checkout .`,
 `git restore`, `git reset --hard`, `git clean`, `rm`, `git push`, and any edit, creation, or
 deletion of a file.
@@ -117,10 +115,9 @@ Iteration N:
 - [ ] Every launched reviewer reported or resolved, none still RUNNING
 - [ ] t_fix appended
 - [ ] Step 3 ask: when a trigger fires, `AskUserQuestion` with the four facts, or under `<FULL>` an `ask-suppressed iter=` line and no question
-- [ ] Per finding: blame checked (`self-inflicted iter=` line with the blamed sha when it hits, then a `rootcause iter=` line before any approach), `reopened` line before the packet when the fix changes a run commit's behaviour and a second reopen of the locus asked rather than fixed, `prose-locus` line before a self-inflicted prose fix and that fix a deletion or a pointer only, `outside-branch` line and no edit when the fix is in a file the branch had not changed (call sites excepted), approach settled
-- [ ] Per packet of at most six groups: `<PRE_BATCH>` recorded, packet sent to `fix-implementer` (launched for the iteration's first, `SendMessage` after), tree left alone until it returns, each `blocked` group acted on, `implementer iter=` line appended
-- [ ] Per class group, written by the implementer and checked at sub-step 5: `cases` lines before any logic edit (`invariant=` and every exit in `reaches=` when the edit touches paired state), `quantifier-scan` and `negative-control` lines before the commit, one commit holding one class, its `commit iter=` line in the sub-step 7 shape (class is logic|test|prose only, origin its own field, `findings=` the group's members)
-- [ ] Per batch, sub-step 5: commit lines read back, each class spot-checked against the diff's files and corrected in place when wrong, a commit with no line given one, accumulators set
+- [ ] Per finding: blame checked (`self-inflicted iter=` line with the blamed sha when it hits, then a `rootcause iter=` line before any approach), `reopened` line before the edit when the fix changes a run commit's behaviour and a second reopen of the locus asked rather than fixed, `prose-locus` line before a self-inflicted prose fix and that fix a deletion or a pointer only, `outside-branch` line and no edit when the fix is in a file the branch had not changed (call sites excepted), approach settled
+- [ ] `<PRE_BATCH>` recorded, then per class group, written here per IMPLEMENTER.md with the arms of each added branch tested and checked at sub-step 5: `cases` lines before any logic edit (`invariant=` and every exit in `reaches=` when the edit touches paired state), `quantifier-scan` and `negative-control` lines before the commit, one commit holding one class, its `commit iter=` line in the sub-step 7 shape (class is logic|test|prose only, origin its own field, `findings=` the group's members)
+- [ ] After the last group, sub-step 5: commit lines read back, each class spot-checked against the diff's files and corrected in place when wrong, a commit with no line given one, accumulators set
 - [ ] t2 appended, then the stamps: line
 - [ ] One `usage kind=` line per role agent confirmed in the log (the hook appends them); usage.jq run by hand only if short
 - [ ] One `attribution iter=` line per instance appended, after merge and threshold
@@ -546,19 +543,11 @@ dismissed in a prior iteration), and any finding of any category recorded in
 `skipped_findings` (examined, but no test was possible, see sub-step 3). Do not re-prompt for
 either. Both are carried to the Final Report.
 
-### For each finding, sub-steps 1 and 2. Then sub-step 3 hands the groups over, and sub-steps 4 and 5 run per batch.
+### For each finding, sub-steps 1 and 2. Then sub-step 3 writes the groups, and sub-step 5 reads them back.
 
-The judgement is made here and the fixes are written by a `fix-implementer` sub-agent. This
-orchestrator does sub-steps 1 and 2, every question to the user, and the grouping, then sends the
-groups as a packet (sub-step 3). The implementer runs [IMPLEMENTER.md](IMPLEMENTER.md) for each group
-from a fresh context, at this session's own model and effort. The reason is what this context costs
-by the fix phase. GRO-19165 and GRO-18979 began their reviews at 545K and 573K tokens, carried over
-from `take-over`'s earlier steps, and GRO-19165's fix phases were $31 of its orchestrator's $43,
-because each turn re-read that context. The September 2026 trial of this hand-off ran Opus at low
-under a Fable orchestrator, and its self-inflicted findings rose, which measured a cheaper writer.
-This one runs at the orchestrator's tier. The same measurement decides it again. It compares the
-run log's `self-inflicted` lines against the runs before, and the implementer's usage lines
-against the orchestrator's fix-phase spend.
+This orchestrator does sub-steps 1 and 2, every question to the user, and the grouping, then
+writes each group per [IMPLEMENTER.md](IMPLEMENTER.md) in sub-step 3. Sub-step 3 says why the
+writing is not handed to a sub-agent.
 
 **Commits are grouped by class, not one per finding.** Run sub-steps 1 and 2 for every finding
 first. Then sort the findings whose approach is settled into groups: every `prose` fix in one
@@ -656,7 +645,7 @@ commits an iteration.
    this finding self-inflicted and the fix you are about to write changes the behaviour that
    blamed commit introduced at the same locus, rather than a defect in how it was written, that is
    a reopen. Append `reopened iter=<N> finding=<id> locus=<file:range> prior=<sha> fact=<the new
-   fact>` before editing, which means before the packet goes to the fix-implementer. The hook can
+   fact>` before editing, which means before sub-step 3 starts the group. The hook can
    only read what the log already holds, and GRO-19251 logged its second reopen after the commit
    it should have stopped. A behaviour change is one the blamed commit's own test would have to
    change to pass. Fixing an unreleased lock, a wrong log level, or a stale comment in that commit
@@ -697,99 +686,53 @@ commits an iteration.
    cover a sentence, and the run that motivated the prose rule rewrote five sentences four to six
    times each without a single `reopened` line, because none of the rewrites changed behaviour.
 
-   **The packet carries that rule, so settle it here.** `nth=` is 1 or 2 and nothing higher. A
+   **Settle that rule here.** `nth=` is 1 or 2 and nothing higher. A
    finding on a sentence that already had two is `nth=2` again. The approach for an `nth=2`
    finding is `delete the sentence`, and for `nth=1` it is a deletion or a pointer to a symbol the
    file's code names. Never settle a rewrite, a narrowing or an added line for either one, and
    never offer one as an option when you ask the user about that locus. GRO-19198 packet-settled
    an `@throws` line at `nth=2`, a pointer at a made-up `nth=3`, and a narrowing at `nth=2`, and
-   the implementer followed each packet. Those three commits drew 3 of that run's 11
+   each was written as settled. Those three commits drew 3 of that run's 11
    self-inflicted findings.
 
-3. **Hand the groups to `fix-implementer`.** Record `git rev-parse --short HEAD` as `<PRE_BATCH>`
-   for this batch, then send the packet. The iteration's first packet launches the agent by
-   `subagent_type: fix-implementer` with no `model` and no `effort`, so it runs at this session's
-   tier, and its id from the launch result is recorded. Later packets in the same iteration go to
-   that id with `SendMessage`, and the next iteration launches a fresh one, so its stamp carries
-   the new `tag`. One packet holds at most six groups, and `batch=`
-   counts up within the iteration. The agent runs in the background. Wait for its notification,
-   and do not edit the tree or run anything that writes the run log while it runs, because it is
-   the only writer. The packet:
+3. **Write each group per [IMPLEMENTER.md](IMPLEMENTER.md), here.** Record
+   `git rev-parse --short HEAD` as `<PRE_BATCH>`, then work the groups in order, one commit each.
+   IMPLEMENTER.md holds the red test, the edit, the seven staged-diff checks and the commit, and it
+   appends the `cases`, `quantifier-scan`, `negative-control`, `prose-locus` and `commit iter=`
+   lines as each step happens. When it stops a group on a fact, act on the fact before that group's
+   edit lands. Untestable goes to the user with `AskUserQuestion`, fix without a test or skip, and a
+   skip lands in `skipped_findings` keyed by `file` plus `title`. A fact that defeats the approach
+   chosen in sub-step 2 reopens it, once. Say the fact in one line and choose again. A file outside
+   the branch follows the outside-branch rule in sub-step 2. A hook deny whose hits are all
+   carve-outs is committed with that hook's prefix per IMPLEMENTER.md's top. The carve-outs are the
+   four in AGENTS.md "Claims in authored prose" for the prose hook, and a doc that records history
+   or a test whose point is that nothing is called for the code hook.
 
-   ```
-   <!-- fix-implementer tag=iter<N> batch=<b> target=<TARGET_ARG> -->
-
-   Run log: <run_log_path>. Iteration: <N>. Repo: <absolute path>, cd there first.
-   Branch files: git diff --name-only <RANGE_BASE>...<HEAD sha from the log header>
-   Tests and lint: <the commands for the sub-project, when you know them>
-   Commit trailer: <the attribution line this session's commits end with, or none>
-
-   ## Group <g>: class=<prose|test|logic> findings=<ids>
-   - <id> "<title, verbatim>" <file>:<line_range> severity=<...> category=<...> roles=<...>
-     raised_by=<...> origin=<branch|self-inflicted> [actionable_unique=<id>:<sub_agent>:<conf>]
-     [blamed=<sha> rootcause="<...>"] [prose-locus nth=<1|2>] [no-test-ok]
-     behavior=<yes: the input and the wrong output | no>
-     approach: <the settled fix, where, and what it must not change>
-     may touch: <files>
-     binding decisions: <user-decision lines for this locus, verbatim, or none>
-     finding text: <description and suggested_fix as merged>
-   ```
-
-   The implementer runs [IMPLEMENTER.md](IMPLEMENTER.md) per group, appends the `cases`,
-   `quantifier-scan`, `negative-control`, `prose-locus` and `commit iter=` lines itself, and
-   returns one line per group. For each `blocked` group, act on its fact here. Untestable goes to
-   the user with `AskUserQuestion`, fix without a test or skip, and a skip lands in
-   `skipped_findings` keyed by `file` plus `title`. A fact that defeats the approach chosen in
-   sub-step 2 reopens it, once. Say the fact in one line and choose again. A file outside the
-   branch follows the outside-branch rule in sub-step 2.
-
-   A `state=staged` group is an `ask-prose-claims` or `check-staged-code` deny whose hits the
-   implementer named as carve-outs. Its fix is still staged and the batch stopped there, because
-   the override prefix needs the user. The return carries each hit verbatim with its carve-out.
-   Check each one against `git diff --cached` and the carve-outs, which are the four in AGENTS.md
-   "Claims in authored prose" for the prose hook, and a doc that records history or a test whose
-   point is that nothing is called for the code hook. Then answer the implementer with
-   `SendMessage`, one of three ways.
-   - The carve-outs hold. Commit it here as `<PREFIX>=1 git commit -F <msg file>`, with the prefix
-     of each hook in the return's `hooks=` and no other, since the other hooks still check the
-     commit. Leave the message file as written. The commit goes in front of the user. When they
-     approve, append its `commit iter=` line per sub-step 7 from the packet's fields and the
-     returned `class=`, and answer `committed`.
-   - A hit is a real claim. Answer `rewrite` with the hit.
-   - The user declines the prompt. Answer `drop`, and log
-     `not-fixed iter=<N> finding=<id> reason=user-declined-override` for its findings.
-
-   The implementer then carries on with the same packet's groups it had not started, under the
-   same `<PRE_BATCH>` and `batch=`.
-   Blocked groups regrouped after a new approach or a user answer, with `no-test-ok` where the
-   user chose that, go in the next packet. Append
-   `implementer iter=<N> batch=<b> groups=<n> committed=<n> blocked=<n> staged=<n>` for each
-   return.
-
-   **When the implementer cannot run** (the agent type does not resolve, or it returns nothing
-   after one `SendMessage` nudge), stop it with `TaskStop`. Commit or undo a group it left staged
-   first, since the next `git add -A` would sweep it in. Then read
-   `git log --oneline <PRE_BATCH>..HEAD` and the run log's `commit iter=<N>` lines to see which
-   groups it already committed. Write only the rest here per IMPLEMENTER.md, appending the same
-   lines, and log `implementer iter=<N> batch=<b> state=missing`.
+   **Why the writing stays in this context.** From 2026-10-18 to 2026-10-29 a `fix-implementer`
+   sub-agent at this session's tier wrote the fixes from a packet, to stop each fix-phase turn
+   re-reading a context that began the review at 545K tokens on GRO-19165. Self-inflicted findings
+   per iteration after the first went from 1.81 in the Opus 5.5 runs before it to 2.71 over the 91
+   such iterations from 2026-10-22 to 2026-10-29. The September 2026 trial of the same hand-off,
+   with a cheaper writer, ended the same way. The cost is the one GRO-19165 measured, $31 of a $43
+   orchestrator in its fix phases.
 
 4. Reserved.
 
-5. **Read the batch's commit lines back.** `rg 'commit iter=<N> ' <run_log_path>` and, for each
+5. **Read the iteration's commit lines back, after the last group.** `rg 'commit iter=<N> ' <run_log_path>` and, for each
    new line, run the accumulator bullets of sub-step 7 from its fields. Check each line's `class`
    against `git show --stat --format= <sha>`, which is enough to catch a test or logic file in a
    commit marked `prose`. When the class is wrong, correct that line in place with
    `sd -F 'sha=<sha> class=<logged>' 'sha=<sha> class=<corrected> class_was=<logged>' <run_log_path>`,
    so every reader of the line sees the corrected class, and set the accumulators from it. A
    commit in `<PRE_BATCH>..HEAD` with no `commit iter=` line gets one written here from its diff
-   per sub-step 7. Then go back to sub-step 3 for the next packet, if groups remain.
+   per sub-step 7.
 
 6. Reserved.
 
 7. **Record what the commit was**, once per commit, for Step 3's
-   next-active-set decision and its commit table. The implementer writes the commit line
-   (IMPLEMENTER.md section 5), and this orchestrator runs the accumulator bullets from it in
-   sub-step 5. The classification bullet and the line shape are the implementer's instructions.
+   next-active-set decision and its commit table. IMPLEMENTER.md section 5 writes the commit line
+   from the classification bullet and the line shape below, and sub-step 5 runs the accumulator
+   bullets from it.
    The bullets below collect the fields. The commit line at the end of this sub-step is the one
    place they are written to the run log, as a single line per commit.
    - Set `any_commit = true`.
@@ -864,9 +807,8 @@ commits an iteration.
      the order, so a commit that cleanly matches an earlier class is not a tie. Why up is the safe
      direction: [RATIONALE.md](RATIONALE.md).
 
-     **Append the commit line to the run log now, as the commit lands, in this exact shape.** The
-     implementer writes it (IMPLEMENTER.md section 5). This orchestrator writes it only for a
-     commit it made itself, in the fallback or under sub-step 5:
+     **Append the commit line to the run log now, as the commit lands, in this exact shape.** IMPLEMENTER.md
+     section 5 writes it, and sub-step 5 writes it for a commit that has none:
 
      ```
      commit iter=<N> sha=<short sha> class=<logic|test|prose> origin=<self-inflicted|branch> findings=<ids> category=<...> roles=<...> raised_by=<...> title="<title>"
@@ -889,8 +831,7 @@ commits an iteration.
      must survive, as in `commits=9 logic=5 test=3 prose=1`. The counts are enough for rows 4 and 5
      and enough for the stop gate in Step 3. Emitting nothing for an iteration is what is banned.
 
-8. After the bookkeeping, go back to sub-step 3 with a fresh `<PRE_BATCH>` for the next packet,
-   or stamp `t2` below when the groups are done.
+8. After the bookkeeping, stamp `t2` below.
 
 **Stamp `t2` when the fix phase ends**, after the last finding is processed, appending it on its own
 line as you take it. `t2` minus `t_fix` is the iteration's fixing time. An iteration whose findings

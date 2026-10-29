@@ -29,15 +29,17 @@
 # prose files, test files, or comment lines needs no case list, since those
 # groups write none. The check is per iteration and not per commit, so the
 # pre-commit follow-up commit passes on the list the iteration already wrote.
-# Two checks read more than code lines. Any commit, prose and test ones
-# included, needs the iteration's findings scored first, and a code commit on a
-# second reopen of a locus needs the user's decision for that locus.
+# Three checks read more than code lines. Any commit, prose and test ones
+# included, needs the iteration's findings scored first and a `t_fix` stamp
+# taken from the clock, and a code commit on a second reopen of a locus needs
+# the user's decision for that locus.
 #
 # The override is a CASE_LIST_OK=1 prefix, which passes here and, like
 # PROSE_CLAIMS_OK, falls to the normal permission prompt because git is
 # sandbox-excluded and the variable is not in safe_assignments. Any failure is
 # silent. A broken check must not block every commit.
 
+import importlib.util
 import json
 import os
 import re
@@ -174,6 +176,33 @@ def _scored(log_text, it):
     )
 
 
+HOOK_DIR = os.path.dirname(os.path.realpath(__file__))
+ISO_SECOND = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d")
+
+
+def _t_fix_problem(log_text, it, transcript):
+    # The stamp is checked here and not only at the run's end, because at a
+    # fix commit the run can still take it from the clock. At the end the real
+    # time is gone and the only way out is an override.
+    lines = [ln for ln in re.findall(r"^t_fix\b.*$", log_text, re.M) if re.search(rf"\biter={it}\b", ln)]
+    if not lines:
+        # Some runs write a bare `t_fix=<time>`. One after the previous
+        # iteration's stamps line belongs to this iteration.
+        prev = [m.end() for m in re.finditer(rf"^stamps: iter={it - 1}\b", log_text, re.M)]
+        tail = log_text[prev[-1]:] if prev else log_text
+        lines = [ln for ln in re.findall(r"^t_fix\b.*$", tail, re.M) if "iter=" not in ln]
+    times = [t for ln in lines for t in ISO_SECOND.findall(ln)]
+    if not times:
+        return "missing"
+    if not transcript:
+        return None
+    spec = importlib.util.spec_from_file_location("rlc", os.path.join(HOOK_DIR, "require-run-log-complete.py"))
+    rlc = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rlc)
+    typed = rlc._typed_times(transcript)
+    return times[-1] if times[-1] in typed else None
+
+
 def main() -> None:
     try:
         data = json.load(sys.stdin)
@@ -226,14 +255,27 @@ def main() -> None:
     # a run only Step 2 commits, so a commit here is a fix unless the user
     # asked for it, and the reason below says how to pass that one.
     unscored = not _scored(log_text, it) and bool(diff.strip())
-    if not problem and not unasked and not unscored:
+    try:
+        stamp = _t_fix_problem(log_text, it, data.get("transcript_path")) if diff.strip() else None
+    except Exception:
+        stamp = None
+    if not problem and not unasked and not unscored and not stamp:
         return
     path = _changes_code(diff)
     if not path:
         problem, unasked = None, []
-        if not unscored:
+        if not unscored and not stamp:
             return
     parts = []
+    if stamp == "missing":
+        parts.append(
+            f"The run log has no `t_fix iter={it} <time>` line. SKILL.md Step 2: before the first fix, run "
+            f"a bare `date -u +%FT%TZ`, then append `t_fix iter={it} <its output>` on its own line.")
+    elif stamp:
+        parts.append(
+            f"`t_fix iter={it}` reads {stamp}, a time this session wrote before any tool printed it. Run a "
+            f"bare `date -u +%FT%TZ` now and replace the line with `t_fix iter={it} <its output>`. The fix "
+            "phase started earlier than that, which the iteration summary can say.")
     if unscored:
         parts.append(
             f"Iteration {it}'s findings have no score: the run log has neither the scorer's "

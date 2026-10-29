@@ -1,41 +1,31 @@
 # The fix sub-steps
 
-Step 2 sub-step 3 of review-and-fix, in full, for the `fix-implementer` agent. The orchestrator did
-sub-steps 1 and 2 for every finding, so the packet says whether each is self-inflicted and gives
-its settled approach, and it sorted the findings into class groups. What follows is the red test,
-the edit, the seven staged-diff checks, the commit, and its run-log line, for one group, one commit.
-Where this file says "the finding", read the group's findings. Work the packet's groups in order.
+Step 2 sub-step 3 of review-and-fix, in full. The orchestrator runs it in its own context, after
+sub-steps 1 and 2 have marked each finding self-inflicted or not, settled its approach, and sorted
+the findings into class groups. What follows is the red test, the edit, the seven staged-diff
+checks, the commit, and its run-log line, for one group, one commit. Where this file says "the
+finding", read the group's findings. Work the groups in order.
 
-**Questions go back, not to the user.** You have no tool to ask one, and you run in the background,
-where a permission prompt may reach nobody. Where a section below says a case needs a decision,
-leave that group's edits out of the tree, mark it `blocked` in your return with the fact in one
-line, and go on to the next group. Undo edits to existing files with the Edit tool, and `rm` a file
+**A case that needs a decision stops that group before its edit lands.** Where a section below
+says so, leave that group's edits out of the tree and act on the fact per SKILL.md Step 2 sub-step
+3, then come back to the group. Undo edits to existing files with the Edit tool, and `rm` a file
 this group created, which is the one `rm` allowed.
 
-**Never prefix `PROSE_CLAIMS_OK=1`, `CASE_LIST_OK=1` or `CODE_CHECKS_OK=1`.** The prefix needs
-the user. A `require-case-list` deny is never a carve-out. It means a missing `cases` or
-`invariant=` line, so write it per section 0 and commit again. When it names a missing score or a
-second reopen, return the group `blocked` with that line.
+**A `require-case-list` deny is never a carve-out.** It means a missing `cases` or `invariant=`
+line, so write it per section 0 and commit again. When it names a missing score, score the
+iteration first. When it names a second reopen, ask the user per sub-step 2.
 
 **An `ask-prose-claims` or `check-staged-code` deny whose hits are all carve-outs keeps its fix.**
 A deny with any hit you can fix is not this case, so rewrite and commit again. When every hit is a
-carve-out, name each prose hit under the `quantifier-scan` line, as section 3 says, and then:
+carve-out, name each prose hit under the `quantifier-scan` line, as section 3 says, then commit
+again with the prefix of each hook that denied and no other (`PROSE_CLAIMS_OK=1`,
+`CODE_CHECKS_OK=1`), since the other hooks still check the commit. The prefixed commit falls to
+the permission prompt, so the user sees it. When they decline, undo the group's edits, confirm
+`git status --porcelain` is empty, and log `not-fixed iter=<N> finding=<id>
+reason=user-declined-override` for its findings.
 
-1. Leave the group staged. Write the exact `-m` message the denied commit used, unchanged, to
-   `/tmp/claude/rf-staged-msg-iter<N>-batch<b>-group<g>.txt`.
-2. Skip sections 4 and 5. The orchestrator commits it and appends its line.
-3. Return the group `state=staged` (section 6 shape), each hit copied verbatim from the deny with
-   the carve-out named beside it, and stop. Do not start the next group, since its `git add -A`
-   would sweep the staged edits into its commit.
-
-The orchestrator answers one of three ways. `committed` means carry on with the packet's groups
-you had not started. `rewrite` with a hit means fix that line with the Edit tool, `git add -A`, run
-section 3 again, and commit or return `state=staged` again. `drop` means undo the group's edits as
-for a blocked group, confirm `git status --porcelain` is empty, and carry on.
-
-**The run log is yours to append to.** Its path is in the packet. Every line this file names goes
-there as you take the step, with the iteration number the packet gives. The `require-case-list` hook
-reads it at your `git commit`. Append the lines one moment produces in one Bash call, as one
+**Every line this file names goes to the run log as you take the step.** The `require-case-list`
+hook reads it at the `git commit`. Append the lines one moment produces in one Bash call, as one
 `printf '%s\n' '<line>' '<line>' >> <run log>`, single-quoted per line since the lines carry
 double-quoted values, with `'\''` for a single quote inside one. Not a heredoc, which a hook
 denies.
@@ -111,10 +101,22 @@ linter, the type checker, or by reading the diff. Never invent an assertion to s
 this rule. A test that also passes against the unfixed code is worse than none. What an invented
 assertion costs: [RATIONALE.md](RATIONALE.md).
 
+**Every arm a fix adds gets its own test, and a fixture carries the shape production writes.**
+When the edit adds a branch, a guard, a filter or a new reader, list its arms before writing the
+tests (in `reaches=` for a `logic` group): each condition true and false, each value it switches
+on, the null row and the soft-deleted row. Pin each arm, not only the one the finding named. When a
+test seeds rows, seed what the production writer leaves, including the columns it leaves null and
+the reason codes it writes, not the shape easiest to insert. An arm or a shape no test can reach is
+named in `reaches=` with `untested` after it. Why: in the fifteen runs finished from 2026-10-27 to
+2026-10-29, 47 of the 120 root causes after iteration 1 were a fix's own tests, such as a guard
+"tested with a future expiry only", a filter left unpinned because "every fixture used device_id
+NULL", and a revoked-row fixture that "used the superseded reason, not the null reason production
+writes". Role 9 found each one an iteration later.
+
 If the test needs infrastructure the repo lacks (a live DB, a new mock harness, a running
-server), return the group `blocked` with `untestable: <what is missing>`. The orchestrator asks the
-user whether to fix without a test or skip, and records a skip in `skipped_findings`. When the
-packet already says `no-test-ok` for the finding, the user chose to fix without a test, so fix it.
+server), the group is untestable. Leave its edits out and ask the user whether to fix without a
+test or skip, per SKILL.md Step 2 sub-step 3. When the user chose to fix without a test
+(`no-test-ok`), fix it.
 
 ## 2. Implement the fix
 
@@ -123,7 +125,7 @@ Follow all project coding standards:
 - A finding asking for error handling does not authorize a `catch` that swallows. If your
    fix adds or edits a `catch`, it must either rethrow (bare, or wrapped with `cause`) or carry a
    comment naming why continuing is correct. A reviewer's request does not waive that comment.
-   If neither shape fits the finding, return the group `blocked` rather than guessing at the intent.
+   If neither shape fits the finding, ask the user rather than guessing at the intent.
 - Decide whether the fix changes a signature, a return value, what the code throws, or
    anything else a caller can observe. When it does, list the call sites first with a
    reference search (`mcp__serena__find_referencing_symbols`, or `rg` on the symbol name),
@@ -136,8 +138,8 @@ Follow all project coding standards:
    Search by a distinctive FRAGMENT rather than the whole
    phrase, with `rg -U` or `\s+` for every space, because prose wraps and a line-oriented
    search cannot match a phrase split across two lines. **Bound the search to tracked files the
-   branch has ALREADY modified**, the packet's `Branch files` list plus
-   `git diff --name-only <RANGE_BASE>...HEAD` for what this run's commits added. **Report a hit
+   branch has ALREADY modified**, `git diff --name-only <RANGE_BASE>...HEAD`, which covers the
+   branch's files and what this run's commits added. **Report a hit
    outside that set in one line and do not edit it**,
    because editing it pulls that file into the modified set where role 5 then reads all of its
    pre-existing comments. The judgement call is whether a hit is the same claim or a different
@@ -149,14 +151,13 @@ Follow all project coding standards:
    on a different reader. Replace it with a pointer, an invariant, a locally derivable fact, or
    nothing.
 - **A self-inflicted prose finding is fixed by deletion or a pointer, never by a rewrite.** When
-   the packet marks the finding `origin=self-inflicted`, the sentence has already been written
+   sub-step 1 marked the finding self-inflicted, the sentence has already been written
    once under review and found wrong. The allowed edits are two: delete the sentence, or replace
    it with a pointer to a symbol this file's code names (`See <symbol>`, or the docstring on it).
-   No third wording. The packet's `prose-locus nth=` says which finding on that sentence this is.
-   At `nth=2` the only edit is deletion, the pointer form included. A packet that settles
-   anything else for a self-inflicted prose finding, or an `nth=` other than 1 or 2, is wrong
-   whoever settled it. Return that group `blocked` with `fact="prose-locus rule"` and the
-   approach as the packet gave it. Before the edit, append
+   No third wording. Sub-step 2's `prose-locus nth=` says which finding on that sentence this is.
+   At `nth=2` the only edit is deletion, the pointer form included. An approach that settles
+   anything else for a self-inflicted prose finding, or an `nth=` other than 1 or 2, is wrong.
+   Settle it again as this bullet allows before editing. Before the edit, append
    `prose-locus iter=<N> finding=<id> locus=<file:range> nth=<1|2> action=<deleted|pointer>`.
    Measured on the run that motivated this: 56 self-inflicted findings over eight iterations,
    every one prose, and the rootcause lines for them read "replaced one collaborator claim with
@@ -166,14 +167,13 @@ Follow all project coding standards:
 - Run the project's linter/formatter if one exists and fix any violations it reports.
 - Run the project's tests (`pnpm run test:unit` for the web sub-project, or the equivalent
    for the relevant sub-project) to confirm no regressions.
-- **Do not commit if lint or tests fail.** Fix the failures first, or return the group `blocked`
-   with the failing output's first lines.
+- **Do not commit if lint or tests fail.** Fix the failures first.
 - **A fact that defeats the settled approach** (a failing test the approach cannot pass, a type
-   error, a call site it cannot handle) is new information, and choosing again is the
-   orchestrator's job. Return the group `blocked` with the fact.
-- **Stay in the branch's files.** The packet lists the files each finding may touch. A call site or
-   test the fix itself makes wrong may be edited too, when it is in the packet's `Branch files`
-   or this run's own commits already touched it. Any other file means `blocked`.
+   error, a call site it cannot handle) is new information. Say the fact in one line and choose
+   again per sub-step 2, once.
+- **Stay in the branch's files.** A call site or test the fix itself makes wrong may be edited
+   too, when the branch or this run's own commits already touched it. Any other file follows the
+   outside-branch rule in SKILL.md Step 2 sub-step 2.
 
 ## 3. Stage the fix, then scan the staged diff
 
@@ -183,8 +183,8 @@ never from a review of the design. Four of them need a judgement call, and each 
 it arises. Fix whatever
 a check catches, re-stage, and rerun the scan. Never commit with a note to fix it later. What a
 noted violation costs: [RATIONALE.md](RATIONALE.md). When the staged diff spans classes, such as a
-`prose` group whose fix had to touch code, do not commit it as one. Return the member that changed
-class `blocked` with `fact="spans classes"`, and commit the rest.
+`prose` group whose fix had to touch code, do not commit it as one. Undo the member that changed
+class, commit the rest, and give that member a group of its own.
 - **Pattern scan, authored prose and added lines only.** No `→ ← … ≥ ≤ × — –` and no curly
    quotes. In comment bodies and prose or doc files only, no ` - ` and no `:` joining two
    independent clauses, both of which AGENTS.md bans as joiners. A `:` is fine as a
@@ -229,8 +229,8 @@ class `blocked` with `fact="spans classes"`, and commit the rest.
    symbol the file's code lacks, and a length check on added comment blocks. When it denies,
    every hit it lists is one this scan should already have resolved. Treat the deny as a failed
    scan. Rewrite the lines and commit again. When every remaining hit is a carve-out, name each
-   one under the `quantifier-scan` line and return the group `state=staged`, per the carve-out
-   rule at the top of this file.
+   one under the `quantifier-scan` line and commit with the prefix, per the carve-out rule at the
+   top of this file.
 - **Negative control, run and logged, for every added or changed test.** Revert the one
    production line the test exists to pin (the guard, the arm, the log field), run that test
    alone, confirm it fails on its assertion, restore the line, and append
@@ -258,7 +258,7 @@ git commit -m "<type>: <short description of what was fixed>
 <optional body explaining why>
 Red: <first line of the failing assertion, one line per behavior finding in the group>
 Swept: <fragment> (<n> sites), one line per claim correction in the group
-<the packet's commit trailer, when it gives one>"
+<the attribution line this session's commits end with, when there is one>"
 ```
 
 Use conventional commit types: defined in the `.github/semantic.yml` file (e.g., `fix`,
@@ -269,25 +269,8 @@ After the commit, run `git status --porcelain`. It must be empty.
 
 ## 5. Append the commit line
 
-A `state=staged` group skips this section, since the orchestrator makes that commit and writes its
-line. For every other commit, classify it from its own diff and append its `commit iter=` line to
-the run log, per SKILL.md Step 2 sub-step 7's "Classify the commit" bullet and the line shape
-below it. Read that bullet and [CLASSIFIER.md](CLASSIFIER.md) once, before the first commit. The packet gives each
-finding's `category`, `roles`, `raised_by`, `origin` and any `actionable_unique` value, and the
-`title` to copy verbatim, so the line is assembled from the packet plus your classification. When
-the class you got differs from the group's class in the packet, add `class_expected=<packet class>`
-to the line.
-
-## 6. The return
-
-When the orchestrator resumes you with another batch, start again at the first group of that
-packet.
-
-Return one line per group, then one line for the batch:
-
-```
-group=<g> state=committed sha=<short sha> class=<prose|test|logic> findings=<ids>
-group=<g> state=blocked findings=<ids> fact="<one line>"
-group=<g> state=staged class=<prose|test|logic> findings=<ids> hooks=<hook names> msg=<message file> hits="<hit verbatim> -- <carve-out>; ..."
-batch commits=<n> blocked=<n> staged=<n> not_started=<group numbers or none> tests="<command run, and passed or failed>"
-```
+Classify each commit from its own diff and append its `commit iter=` line to the run log, per
+SKILL.md Step 2 sub-step 7's "Classify the commit" bullet and the line shape below it. The merged
+finding gives each one's `category`, `roles`, `raised_by`, `origin`, any `actionable_unique` value,
+and the `title` to copy verbatim. When the class you got differs from the group's class, add
+`class_expected=<group class>` to the line.

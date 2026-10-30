@@ -277,6 +277,24 @@ reached (up to 3 active; fewer when the iteration is pruned):
    because cross-instance triangulation across the active passes raises our confidence in
    50–69 findings.
 
+   Two kinds of finding are held out of the threshold and go to the user instead, in one
+   `AskUserQuestion` per iteration before any fix. Each answer is logged as
+   `user-decision iter=<N> locus=<file:range> chose=<held-keep|held-drop>`, and a held-keep one
+   joins the list below at its own score. The `held-` prefix is what keeps the `require-case-list`
+   hook from reading this answer as the user deciding a reopened locus.
+
+   - **A `critical` or `major` finding that scored below 50.** It is never dropped on score alone.
+     Show its title, severity, score and the scorer's reason, and ask keep or drop. GRO-19499's H5
+     was a major scored 30 and dropped, and the `pr-review` after the run raised it again.
+   - **A finding at any score that argues against a `user-decision` line already in the run log.**
+     The scorer never sees those lines, so it cannot tell a finding the user settled from one the
+     user's question never covered. Quote the earlier decision and ask whether it covers this
+     finding's case. H5 again: the iteration 2 question offered "drop the item" or "fail the whole
+     list" and never split out the case where every item fails, so the drop settled a case nobody
+     had decided.
+
+   Log `held iter=<N> finding=<id> reason=<severity|user-decision>` for each, before the ask.
+
 6. **If the post-filter list is empty** (every finding scored < 50), mark the **findings**
    batch clean. The iteration is **fully clean** only if Step 1.5's Discussion Context
    aggregation is also empty (PR mode). See Step 1.5 in SKILL.md.

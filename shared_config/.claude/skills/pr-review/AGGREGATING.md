@@ -264,6 +264,11 @@ Once the workflow has returned and the gh-style instance has reported or hit the
    These never enter the findings pool, the INLINE/GLOBAL classification, or the ordering
    below. They are notes, not findings. (Threshold is 60.)
 
+   A second exception: retain any discarded `critical` or `major` finding that is scored and
+   verified in a `held_majors` list, with its score and the scorer's reason. SKILL.md Step 3c.7
+   puts them in front of the user, so a score alone does not silently drop a major. Measured
+   basis: review-and-fix on GRO-19499 dropped a major at 30 that a later review raised again.
+
    Note the two exclusions only ever fire on `in-depth-review`-sourced findings, because
    `gh-style-review` does not emit `citation_verified` or `unscored` at all. That is expected, not a
    gap to close. A gh-style finding has no commit citation to verify and is scored by its own

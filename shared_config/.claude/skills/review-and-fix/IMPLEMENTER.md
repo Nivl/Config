@@ -113,6 +113,19 @@ named in `reaches=` with `untested` after it. Why: in the fifteen runs finished 
 NULL", and a revoked-row fixture that "used the superseded reason, not the null reason production
 writes". Role 9 found each one an iteration later.
 
+**Before a test pins what the code does now, check that behavior against what acts on it.** A
+coverage finding asks for a test of existing behavior, and the test you write declares that
+behavior correct. So first find the code that consumes the value under test, such as the route
+that acts on a returned flag, the job that reads a written row, or the ticket's acceptance
+criteria for an output field, and read whether it agrees. When it does not, the finding is a bug,
+not a coverage gap. Treat it as a behavior finding under the red-test rule above, with the
+consumer's behavior as the expected output, and ask the user first when it is unclear which side
+is right. Name the consumer you checked in the commit body as
+`Consumer: <symbol or file:line>`. Why: on GRO-19499, commit 6aa86d1f57 added "lets the admin
+cancel a family that has no charge row" for a coverage finding. `cancelFamilyPlan` refuses that
+family, so the test locked the bug in, and its negative control passed because it only checked
+the code against itself.
+
 If the test needs infrastructure the repo lacks (a live DB, a new mock harness, a running
 server), the group is untestable. Leave its edits out and ask the user whether to fix without a
 test or skip, per SKILL.md Step 2 sub-step 3. When the user chose to fix without a test

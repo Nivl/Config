@@ -413,6 +413,12 @@ and wait for their response (approve all / keep a subset / decline all). See
 [POST-BODY.md](POST-BODY.md)'s "Step 3c.7 file format" section for the exact block format, the
 divider, and how each response is handled.
 
+When `held_majors` from Step 2 is not empty, list each one after the tally with its title,
+severity, score and the scorer's reason, and ask whether to add any to the review. An added one is
+posted as a GLOBAL finding with the confidence label its score maps to. When Step 3 has nothing
+else to post, ask the same question before taking the clean-PR path, and write the file only if
+the user adds one.
+
 This gate makes the skill interactive by design. In a headless run there is no one to approve,
 so the run stops at this file with nothing posted. That is the intended safe default.
 

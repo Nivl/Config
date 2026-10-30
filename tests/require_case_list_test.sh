@@ -147,6 +147,8 @@ stage src/a.ts 'export const c = 3'
 assert_eq "deny_second_reopen_unasked" "deny" "$(decision 'git commit -m x')"
 printf 'user-decision iter=3 chose="keep reviewing"\n' >> "$LOG"
 assert_eq "deny_generic_decision_is_not_the_locus" "deny" "$(decision 'git commit -m x')"
+printf 'user-decision iter=3 locus=billing.ts:paidTerm chose=held-keep\n' >> "$LOG"
+assert_eq "deny_held_answer_is_not_the_reopen_decision" "deny" "$(decision 'git commit -m x')"
 printf 'user-decision iter=3 locus=billing.ts:paidTerm chose="invoice.total > 0"\n' >> "$LOG"
 assert_eq "silent_second_reopen_asked" "silent" "$(decision 'git commit -m x')"
 printf 'reopened iter=3 finding=H2,H3 locus=billing.ts:other locus=billing.ts:refund prior=ccc fact="batched"\n' >> "$LOG"

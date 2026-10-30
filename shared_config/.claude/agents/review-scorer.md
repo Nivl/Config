@@ -30,6 +30,15 @@ Two parts of that file are the ones that get dropped, so they are named here as 
 that finding rather than guessing.** Scoring it uncapped would hand a caller a number the rubric
 says it must not have.
 
+## Read the code before a low score
+
+**Before you score a finding below 50, open the file at its cited lines and read them.** The diff
+your caller passes is the changed lines only. A finding about a test that repeats another, a
+docstring that disagrees with the code, or a branch a caller never reaches is decided by lines the
+diff leaves out. On GRO-19299, F4 said a new test ran the same branch as another. It was scored
+40 with the reason "I did not read the test file", and the review on the PR raised it again. When
+you could not read the file, say so in that finding's reason.
+
 ## Score each finding alone
 
 **Score every finding against the rubric's bands, never against the other findings you were given.**

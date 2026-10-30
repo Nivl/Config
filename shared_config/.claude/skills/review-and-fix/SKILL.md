@@ -99,7 +99,7 @@ Run setup, once:
 - [ ] <RANGE_BASE>, <FORCE_BRANCH>, <HAS_PR>, <PR>, <TARGET_ARG>, <SKIP_TICKET>, <REVIEW_LIMIT>, <FULL>, <AB_MODEL> set
 - [ ] Workflow and Agent tools confirmed, else abort with REVIEW_UNAVAILABLE_NO_FANOUT
 - [ ] Jira reader ready, or the user chose (a), (b) or (c)
-- [ ] <ACTIVE_ROLES> (roles 1-9 and 11), <INSTANCE_2_ROLES> and <ACTIVE_GH_STYLE> (true only with --gh-style) set for iteration 1
+- [ ] <ACTIVE_ROLES> (roles 1-11, less 10 with --skip-ticket), <INSTANCE_2_ROLES> and <ACTIVE_GH_STYLE> (true only with --gh-style) set for iteration 1
 - [ ] run_log_path opened, header written, active-run marker written
 - [ ] `orchestrator model=` line written, and the user asked when it is not a 5.5 model or the session was resumed from an earlier day
 
@@ -185,9 +185,8 @@ Iteration N:
 
 6. **Initialize the active reviewer set** used by Step 1. Three variables, and they are not
    symmetric:
-   - `<ACTIVE_ROLES>` = the roles instance 1 runs. Iteration 1: in-depth-review roles `1..9` and
-     `11`. Role 10 does not run in this skill, per the note below. `<SKIP_TICKET>` still gates the Jira preflight and the ticket-category decisions
-     in Step 2, and it removes nothing from the set because role 10 is already absent.
+   - `<ACTIVE_ROLES>` = the roles instance 1 runs. Iteration 1: in-depth-review roles `1..11`.
+     Role 10 runs in iteration 1 only, per the note below, and `<SKIP_TICKET>` removes it.
    - `<INSTANCE_2_ROLES>` = the roles instance 2 runs. Iteration 1: `{11, 9, 2}`, motivation, test
      coverage and bug scan. Not the full set. With `--ab-model`, iteration 1's set is
      `<ACTIVE_ROLES>` instead, so the two instances are comparable, per Step 1. From iteration 2 the
@@ -221,11 +220,14 @@ Iteration N:
    was in branch mode, where there is none. `--gh-style` turns it on for iteration 1, for a PR whose
    discussion is worth reading in.
 
-   **Why role 10 does not run here.** $184 over 77 launches, 53 contributions, zero sole-raiser
-   fixes. Its lens is the ticket's intent, and in this skill's usual caller, work-on, that read
-   already happened in validation, with the user answering the questions it raises. Role 11 carries
-   intent inside the diff. Role 10 still runs in `in-depth-review` and `pr-review`, where no
-   validation preceded the review.
+   **Why role 10 runs in iteration 1.** It was dropped on $184 over 77 launches and zero
+   sole-raiser fixes, on the theory that work-on's validation had already read the ticket. That
+   validation checks the ticket against the code before the build. It does not check the built code
+   against the ticket's acceptance criteria. On GRO-19499 a `pr-review` after this skill's six
+   iterations raised four findings tagged with the ticket, two of them plain acceptance-criteria
+   gaps no other role reads for, and an earlier `details_id` finding was "fixed" by deleting a
+   docstring sentence the acceptance criteria contradicted. One launch per run is about $2.40.
+   Later iterations do not rerun it, because a fix rarely changes which criteria the branch meets.
 
    **Why role 7 runs in every full iteration.** At Opus 5 prices it cost $173 over 131 launches for
    two sole-raiser fixes, the worst ratio of any lens, and it ran in iteration 1 only. On Opus 5.5 a
@@ -268,7 +270,7 @@ Launch the iteration's **active** reviewers only:
   own, narrower set, and when `<INSTANCE_2_ROLES>` is empty pass `instances: 1` instead so no agent
   is dispatched for it. The two instances are asymmetric on purpose, per Step 0.
 - **With `--ab-model <model>`, iteration 1 is an A/B instead.** Instance 2 runs the same set as
-  instance 1, roles 1-9 and 11, and the call adds `instance_models: { '2': '<AB_MODEL>' }`, so the
+  instance 1, roles 1-11, and the call adds `instance_models: { '2': '<AB_MODEL>' }`, so the
   same roles read the same diff on the pinned model and on the one named. Append
   `ab iter=1 model_a=<instance 1's model from its usage lines> model_b=<instance 2's model from its usage lines> requested=<AB_MODEL>`, so a pin that silently won shows as model_a equal to model_b to the run log.
   Merge both instances as usual, so the fix phase works from the union. From iteration 2 the run
@@ -299,7 +301,7 @@ fixtures, `~/.melvin/config/docs/research/review-and-fix-run-log/NOTES.md` for t
 
 Announce at iteration start, reflecting the ACTUAL active set, e.g.:
 
-> Iter 1: roles 1-9,11 (instance 1) + roles 11,9,2 (instance 2); gh-style off (no --gh-style).
+> Iter 1: roles 1-11 (instance 1) + roles 11,9,2 (instance 2); gh-style off (no --gh-style).
 > Target: PR #<PR> [draft]  <-  or  Target: branch range <RANGE>
 
 > Iter 4: roles 1-9,11 (instance 1, full) + roles 2,9 (instance 2: new SQL rewritten, per the log line); gh-style off.
@@ -444,7 +446,8 @@ every instance ran long or one straggler held up two that finished early. See
 [STATE.md](STATE.md) for the measurement behind this.
 
 Collect every active sub-agent's result, pool them, deduplicate, and merge into one flat list
-filtered to `confidence >= 50`. Follow [AGGREGATING.md](AGGREGATING.md) exactly. Four rules
+filtered to `confidence >= 50`, less the held findings AGGREGATING.md step 5 sends to the user.
+Follow [AGGREGATING.md](AGGREGATING.md) exactly. Four rules
 from it matter enough to repeat here: results arrive asynchronously in each sub-agent's own
 final text (never in the Agent tool's launch result), a reviewer that falls short is retried once
 per run before being marked `unavailable`, a missing reviewer's findings are never fabricated
@@ -950,6 +953,20 @@ that asked after iterations 4, 7, 9 and 12, the windows between asks held 2, 2 a
 at $73, $54 and $148 of spend, most of them role 11 naming call sites the fix's intent implied. The
 yield was real and its price varied threefold, and both numbers are the user's to weigh.
 
+The ask also lists the commits no reviewer has read yet, every class, with their sha and title. When
+that list is not empty, the ask offers three choices, with the first as the recommendation: one
+last pass with the next iteration's pruned set and then stop whatever it finds, continue, or stop
+now. Log the choice as `user-decision iter=<N> locus=loop chose=last-pass`. The last pass is
+iteration N+1 and runs Step 1 as usual, the scorer included, then skips Step 2, so it fixes
+nothing. It still writes every line an iteration writes, `stamps:` with `t_fix` equal to `t2`, the
+`scored` and `severity` lines and the summary block, because the run-log gate checks each one at the
+marker delete. Each finding it keeps gets
+`not-fixed iter=<N+1> finding=<id> reason=last-pass` and goes to Remaining Issues, and then the run
+ends as the user-directed stop. Why: GRO-19299's first run stopped after iteration 2 on the
+recommendation that everything so far was minor, which was true of what had been reviewed. Its
+iteration 2 commits were prose and tests that no role read, and the `pr-review` after the run found
+two defects in exactly those lines.
+
 It used to. The first version of this rule required the majority AND both booleans false, and one
 measured run then went fourteen iterations at about $57 each with self-inflicted findings at 70 to
 95 percent from iteration 2 onward, and the ask never fired. Every iteration committed one small
@@ -998,7 +1015,9 @@ none of them may be `logic`.** If a class is missing, derive it from the commit'
 is `logic`, that sentence is not available, and the honest report is that unreviewed logic remains
 and here is what it touches. A per-class count for the iteration satisfies this, such as
 `commits=9 logic=5 test=3 prose=1`, since the gate asks only whether any commit in the range is
-`logic`. The run this gate would have caught is in
+`logic`. A range of prose and test commits passes this gate, and the recommendation still names
+those commits as unreviewed and offers the last pass the no-logic ask above describes. The run
+this gate would have caught is in
 `~/.melvin/config/docs/research/review-and-fix-run-log/NOTES.md`.
 
 The floor is deliberately narrow. `suggestion` severity only, and it never fires while a `bug`,
@@ -1011,8 +1030,8 @@ Computing the next active set, for every row that goes back to Step 1 (1b, 4, an
   iteration ran if the `in-depth-review` kind fell short, otherwise empty. `<ACTIVE_GH_STYLE>` =
   true iff the `gh-style-review` kind fell short. The short kind relaunches at full multiplicity,
   and why the reviewers that did report are not relaunched is in [RATIONALE.md](RATIONALE.md).
-- **Row 4 (full):** `<ACTIVE_ROLES>` = roles `1..9` and `11`, the iteration-1 set. `<INSTANCE_2_ROLES>` =
-  `{}` by default, or the orchestrator's choice per the discretion rule below.
+- **Row 4 (full):** `<ACTIVE_ROLES>` = roles `1..9` and `11`, the iteration-1 set less role 10.
+  `<INSTANCE_2_ROLES>` = `{}` by default, or the orchestrator's choice per the discretion rule below.
   `<ACTIVE_GH_STYLE>` = **false**. A full rerun is a full run of instance 1. It is not a return to
   the iteration-1 roster, and gh-style is not part of it.
 - **Row 5 (pruned):** `<ACTIVE_ROLES>` = the in-depth role numbers in `productive_reviewers`,
@@ -1029,7 +1048,8 @@ Computing the next active set, for every row that goes back to Step 1 (1b, 4, an
   `reviewer_unavailable` subtraction below can still remove role 9 along with the rest of an
   unavailable `in-depth-review` kind.
 
-- **Role 10 needs no rule here** because it is not in any set this skill builds.
+- **Role 10 never runs after iteration 1, except as a row 1b retry of iteration 1.** Remove it from
+  every other set this step builds, row 4's full set included.
 
 - **Instance 2's discretion rule, from iteration 2 on.** `instance_models` is omitted from
   iteration 2 on, so an `--ab-model` run's later instance 2 uses the pinned model. `<INSTANCE_2_ROLES>` defaults to `{}`,

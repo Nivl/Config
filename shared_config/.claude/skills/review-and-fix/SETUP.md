@@ -61,9 +61,9 @@ Run these in order. Return with `<RANGE>`, `<RANGE_BASE>`, `<FORCE_BRANCH>`, `<H
 
 4. **`<TARGET_ARG>`** = `<PR>` when `<HAS_PR>`, otherwise `<RANGE>`.
 
-5. **`<SKIP_TICKET>`** = true if the invocation included `--skip-ticket`, else false. Role 10 does
-   not run in this skill either way, per Step 0 item 6, so the flag gates the Jira preflight and
-   the ticket-category decisions in Step 2 and removes nothing from the role set.
+5. **`<SKIP_TICKET>`** = true if the invocation included `--skip-ticket`, else false. It removes
+   role 10 from iteration 1's set, per Step 0 item 6, and gates the Jira preflight and the
+   ticket-category decisions in Step 2.
 
 5c. **`<AB_MODEL>`** = the value of `--ab-model` when the invocation included it, else empty. Both
    `--ab-model sonnet` and `--ab-model=claude-sonnet-5-5` work, and the value is passed to the

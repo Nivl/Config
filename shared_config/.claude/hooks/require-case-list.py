@@ -150,7 +150,14 @@ def _unasked_reopens(log_text, it):
         # Every locus= on the line, since one line can batch several.
         return [re.sub(r"\s+", " ", v.strip('"')) for v in re.findall(r"\blocus=(\"[^\"]*\"|\S+)", line)]
     lines = re.findall(r"^reopened iter=(\d+)\b(.*)$", log_text, re.M)
-    decided = {l for r in re.findall(rf"^user-decision iter={it}\b(.*)$", log_text, re.M) for l in locs(r)}
+    # A held-finding answer (AGGREGATING.md step 5) is keep or drop for one
+    # finding. It is not the user deciding a reopened locus.
+    decided = {
+        l
+        for r in re.findall(rf"^user-decision iter={it}\b(.*)$", log_text, re.M)
+        if not re.search(r"\bchose=held-(keep|drop)\b", r)
+        for l in locs(r)
+    }
     out = []
     for n, rest in lines:
         if int(n) != it:

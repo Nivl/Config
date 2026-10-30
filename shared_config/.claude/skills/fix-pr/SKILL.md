@@ -160,12 +160,8 @@ If you identify tests that appear flaky (failing intermittently, unrelated to PR
 ## Step 5b: Review the Logic This Run Wrote
 
 Skip this step when `<START_SHA>..HEAD` changes no logic, meaning every changed line is a test, a
-comment, a doc or config. Otherwise ask the user, with the first option as the recommendation:
-
-  (a) run `/review-and-fix --range <START_SHA>..HEAD` now and push its commits;
-  (b) skip the review.
-
-Name the logic commits and their line counts in the question. Why: on GRO-19299 this skill wrote
+comment, a doc or config. Otherwise run `/review-and-fix --range <START_SHA>..HEAD` without asking,
+then push its commits. Name the logic commits and their line counts when you start it. Why: on GRO-19299 this skill wrote
 about 170 lines of cancel logic in answer to one review thread, tested them and pushed. The
 review-and-fix run after it found two majors and two minors in exactly that code, a payment-retry
 gap among them. A reviewer's comment says what is wrong, and a fix for it is new code that nobody

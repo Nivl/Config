@@ -1995,9 +1995,15 @@ section is `work-on` overriding `open-pr`, which is a different relation between
 The closed list does not forbid it. Read "only three" as a limit on that other relation, or the run
 concludes the caller may not override anything and honors the preview gate after all.
 
-Two additions from this run:
+Three additions from this run:
 
 - Give it the ticket key and URL so `Goal` can link the ticket instead of paraphrasing it.
+- Give it every follow-up this run filed, from the Step 4 scope cut and from Step 8's
+  "### Follow-ups from what review-and-fix left", each as its key, its URL and its one-line
+  summary. The body lists them under a `Follow-ups` heading, or in the template's closest section
+  when the repo has a template, so a reviewer sees what was left out of this PR on purpose. A
+  create that failed has no key and stays out of the body. "Final report" already names it. With
+  no follow-up filed, the body has no such section.
 - Give it the validated framing from Step 4. The ticket as originally filed may no longer
   describe what got built, and the PR should describe what got built. **On a flag run there is no
   validated framing, so give it the diff and the commit messages instead.** Those describe what got

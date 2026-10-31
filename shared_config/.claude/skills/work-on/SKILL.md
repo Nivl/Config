@@ -1995,15 +1995,51 @@ section is `work-on` overriding `open-pr`, which is a different relation between
 The closed list does not forbid it. Read "only three" as a limit on that other relation, or the run
 concludes the caller may not override anything and honors the preview gate after all.
 
-Three additions from this run:
+Four additions from this run:
 
 - Give it the ticket key and URL so `Goal` can link the ticket instead of paraphrasing it.
 - Give it every follow-up this run filed, from the Step 4 scope cut and from Step 8's
   "### Follow-ups from what review-and-fix left", each as its key, its URL and its one-line
-  summary. The body lists them under a `Follow-ups` heading, or in the template's closest section
-  when the repo has a template, so a reviewer sees what was left out of this PR on purpose. A
-  create that failed has no key and stays out of the body. "Final report" already names it. With
-  no follow-up filed, the body has no such section.
+  summary. The body lists them under a `### Follow-ups` heading, so a reviewer sees what was left
+  out of this PR on purpose. A create that failed has no key and stays out of the body. "Final
+  report" already names it. With no follow-up filed, the body has no such section.
+- Give it every decision the user made during this run, for a collapsed section at the very end of
+  the body. Reviewers kept flagging choices the user had already settled, and this section is what
+  tells them the choice was deliberate. The sources are the Step 3 answers, the Step 4 verdict and
+  scope answers, the Step 6 design approval and any product question asked while building, and
+  each `user-decision` line in the run log `review-and-fix` wrote at its Step 0, whose path this
+  session already holds. A `chose=held-drop` line goes in too, since it is a finding the user chose
+  not to fix. Loop-control answers such as `chose=last-pass` stay out, because they decide how long
+  the review ran, not what the code does. A design approval is not one bullet. List the choices the
+  approved design made that a reviewer could question, one bullet each. Write each bullet as what
+  was decided and the reason the user gave or the evidence it rested on, with the file or area it
+  touches. Leave out who answered and which step asked. Leave out customer ids, emails and query
+  results, because the PR body is readable by everyone with repo access. Say "affects N users"
+  instead of naming them. The section reads:
+
+  ```markdown
+  <details>
+  <summary>Decisions already made (<n>)</summary>
+
+  The PR author settled these while building this PR. Flag one only if you think the decision
+  itself is wrong, and say why.
+
+  - <what was decided>, because <reason>. (<file or area>)
+
+  </details>
+  ```
+
+  With no decision made, the body has no such section. Under `--fast` the list is whatever Step 6
+  asked. The read-back below checks this section like the others, and a decision missing from it
+  is a missing field.
+
+**Both sections go after the body `open-pr` would otherwise write, and this overrides two of its
+rules by name.** Its template rule says the one-line summary is "the one addition to a template's
+structure that is allowed", and its no-template rule says "Use this exact format". Both still hold
+for everything above these two sections, and neither applies to the two sections themselves. Do not
+fold either one into a template field instead. A field reworded to hold a follow-up list or a
+decision log hides both from the reviewer they are for. Put `### Follow-ups` first and the
+`<details>` block last.
 - Give it the validated framing from Step 4. The ticket as originally filed may no longer
   describe what got built, and the PR should describe what got built. **On a flag run there is no
   validated framing, so give it the diff and the commit messages instead.** Those describe what got

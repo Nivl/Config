@@ -256,6 +256,14 @@ Do not invoke `open-pr`. The PR exists.
    rules otherwise, and the branch diff. Rewrite either one only where it breaks those conventions
    or no longer describes the diff. Use `writing-work-docs` for the rewrite. The body links the
    ticket and lists each `keep` item from B2, so a reviewer reads them as deliberate.
+   **The body also carries `work-on`'s Step 9 follow-ups list and decisions block**, built as the
+   follow-up and decision bullets under "Four additions from this run" describe and placed as the
+   paragraph after them says. The follow-ups include each `split` item B4 filed. The decisions
+   include the B3 answer, written as the patch, rewrite or none pick and its reason, plus every
+   source `work-on` names that this run reached. Replace a `### Follow-ups` section or a
+   `Decisions already made` block already in the body rather than adding a second copy, since a
+   resumed run reads its own earlier edit. Either section being new or changed counts as a change
+   for step 4.
 4. When something changed, write the body to `/tmp/claude/take-over-<KEY>-pr-body.md` and run
    `gh pr edit <PR> --title "<title>" --body-file /tmp/claude/take-over-<KEY>-pr-body.md`. When
    nothing changed, make no edit.

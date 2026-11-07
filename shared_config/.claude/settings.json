@@ -1,6 +1,7 @@
 {
   "env": {
-    "SECURITY_REVIEW_MODEL": "claude-opus-5-5"
+    "SECURITY_REVIEW_MODEL": "claude-opus-5-5",
+    "CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES": "1"
   },
   "enabledPlugins": {
     "amplitude@claude-plugins-official": true,

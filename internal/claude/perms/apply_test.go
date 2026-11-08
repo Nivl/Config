@@ -23,8 +23,6 @@ func freshSettings(t *testing.T) *Settings {
 
 // TestAdd_BashGitIsSingleVariant — git is no longer special-cased, so
 // a git op produces just the one raw rule (path resolution disabled).
-// The `git -C` cwd-bypass form is denied at the hook layer, not
-// allow-listed here.
 func TestAdd_BashGitIsSingleVariant(t *testing.T) {
 	s := freshSettings(t)
 	diff, err := Add(s, ListAllow, []Op{{Kind: KindBash, Value: "git status *"}}, false)

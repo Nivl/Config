@@ -39,10 +39,7 @@ type Kind int
 const (
 	// KindBash expands a value into Bash() rules: the raw command, plus
 	// a PATH-resolved absolute-path twin when the first token resolves
-	// (e.g. `mv *` → also `Bash(/bin/mv *)`). git is treated like any
-	// other command — the `git -C` cwd-bypass form is intentionally NOT
-	// generated, since the git-deny-dash-c.py hook denies `git -C`
-	// outright (cd into the repo first, then run plain git).
+	// (e.g. `mv *` → also `Bash(/bin/mv *)`).
 	KindBash Kind = iota
 	// KindRead expands a value into a single Read(<value>) rule.
 	KindRead
@@ -62,9 +59,7 @@ const (
 //
 // Bash rules: a command `X` ships as Bash(X), plus a second
 // Bash(<absolute-path> <rest>) variant when the first token resolves
-// via PATH (e.g. `mv *` → also `Bash(/bin/mv *)`). git is no longer
-// special-cased — the `git -C` cwd-bypass form is not generated,
-// because git-deny-dash-c.py denies `git -C` at the hook layer.
+// via PATH (e.g. `mv *` → also `Bash(/bin/mv *)`).
 //
 // Path resolution is silently skipped when the command isn't found
 // (shell builtins like `cd`, compound expressions, intentionally-fake
@@ -96,9 +91,7 @@ func Variants(kind Kind, value string) ([]string, error) {
 }
 
 // CommandVariants returns the raw command plus its PATH-resolved twin
-// (when the leading token resolves to a different absolute path). Used
-// by Bash() rule expansion and by the exclude command, which writes the
-// raw forms straight into sandbox.excludedCommands.
+// (when the leading token resolves to a different absolute path).
 func CommandVariants(value string) []string {
 	first, rest := splitFirstToken(value)
 	out := []string{value}
@@ -114,10 +107,7 @@ func CommandVariants(value string) []string {
 
 // bashVariants expands a bash value into the rule list described on
 // Variants: the raw `Bash(value)`, plus a resolved-path twin when
-// lookPath resolves the first token to a different absolute path. No
-// command (git included) gets special treatment — the `git -C`
-// cwd-bypass form is handled by deny at the hook layer, not by
-// allow-listing here. Delegates to CommandVariants for the raw expansion.
+// lookPath resolves the first token to a different absolute path.
 func bashVariants(value string) []string {
 	raw := CommandVariants(value)
 	out := make([]string, len(raw))

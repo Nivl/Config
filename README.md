@@ -56,8 +56,6 @@ You can also re-run the curl-bash install command — it does a `git pull` inste
 
 `melvin-config claude perms` mutates `shared_config/.claude/settings.json` and commits the change. Each `--bash` value gets a raw rule plus a PATH-resolved twin (e.g. `Bash(ls *)` also adds `Bash(/bin/ls *)`) so the rule matches whichever form Claude Code emits; `--read` / `--fetch` / `--skill` each produce a single rule.
 
-Git is not special-cased here — `git -C <path>` is denied at the hook layer (`hooks/git-deny-dash-c.py`): cd into the repo first (its own Bash call), then run plain git. So allow-listing a git command (`--bash 'git status *'`) just adds the normal `Bash(git status *)` rule.
-
 Add multiple rules in one invocation — `--bash` / `--read` / `--fetch` / `--skill` are each repeatable AND comma-separable:
 
 ```bash

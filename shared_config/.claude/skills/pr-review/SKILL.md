@@ -134,9 +134,7 @@ need no `gh`.
    launching any reviewers, confirm a Jira reader is available AND authenticated:
    - acli: installed (`command -v acli`) and able to read Jira. Run a lightweight
      authenticated acli call; if it fails with an auth/login error, treat acli as
-     unauthenticated. In a sandboxed session, skip the acli probe and treat acli as
-     unavailable, since sandboxed acli fails even when installed and authenticated, and rely
-     on the MCP check below; OR
+     unauthenticated; OR
    - a Jira/Atlassian MCP: connected and authenticated. Search available tools (e.g.
      ToolSearch "atlassian jira"). If the only exposed tool is an `authenticate` tool, it is
      connected but not yet authed.

@@ -7,15 +7,13 @@ SETTINGS="${1:-$SCRIPT_DIR/shared_config/.claude/settings.json}"
 
 . "$(cd "$(dirname "$0")" && pwd)/test_helpers.sh"
 
-# Claude Code only honors these keys nested under .permissions or
-# .sandbox. At the top level they validate fine (the settings schema
+# Claude Code only honors these keys nested under .permissions. At the top level they validate fine (the settings schema
 # tolerates unknown root keys) but are silently ignored — the file
 # looks configured while doing nothing. This happened to
 # additionalDirectories, which sat inert at the root for a week.
 jq empty "$SETTINGS"
 
-for key in additionalDirectories allow ask deny defaultMode \
-  excludedCommands autoAllowBashIfSandboxed filesystem network; do
+for key in additionalDirectories allow ask deny defaultMode; do
   assert_eq "no_top_level_$key" "false" \
     "$(jq --arg k "$key" 'has($k)' "$SETTINGS")"
 done

@@ -101,9 +101,7 @@ Run these in order. Return with `<RANGE>`, `<RANGE_BASE>`, `<FORCE_BRANCH>`, `<H
 A reader counts only if it is both available AND authenticated. Either of these satisfies it:
 
 - **acli**: installed (`command -v acli`) and able to read Jira. Run one lightweight
-  authenticated call. If it fails with an auth or login error, treat acli as unauthenticated. In a
-  sandboxed session, skip the acli probe entirely and treat acli as unavailable, because sandboxed
-  acli fails even when installed and authenticated. Rely on the MCP check instead.
+  authenticated call. If it fails with an auth or login error, treat acli as unauthenticated.
 - **A Jira or Atlassian MCP**: connected and authenticated. Search available tools, for example
   `ToolSearch "atlassian jira"`. If the only exposed tool is an `authenticate` tool, the server is
   connected but not yet authed, which does not count.

@@ -94,7 +94,7 @@ Deliberately unquoted, the only query here that is. Catches a duplicate sharing 
 
 ## The git half
 
-Every command runs alone with no pipe and no chain, redirected to a file under `/tmp/claude/`, and read back in a separate call. `git` runs outside the sandbox, so a piped or chained git command is denied by a hook.
+Each command writes to a file under `/tmp/claude/`, read back in a separate call.
 
 ```
 git log -G'<pattern>' --all --oneline > /tmp/claude/open-ticket-<slug>-git-code.txt

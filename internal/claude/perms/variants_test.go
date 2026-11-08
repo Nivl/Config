@@ -43,9 +43,7 @@ func TestVariants_BashNonGit(t *testing.T) {
 
 // TestVariants_BashGit — git is NOT special-cased: with path
 // resolution disabled, `git status *` produces a single Bash() rule
-// and no `git -C` cwd-bypass variant. The `git -C` form is denied at
-// the hook layer (git-deny-dash-c.py), so allow-listing it would be
-// dead weight.
+// and no `git -C` cwd-bypass variant.
 func TestVariants_BashGit(t *testing.T) {
 	disablePathResolution(t)
 	got, err := Variants(KindBash, "git status *")

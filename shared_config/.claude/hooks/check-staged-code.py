@@ -10,9 +10,7 @@
 #                   a bare .to.throw(), or a loose sinon.match
 #   double cast     an added `as unknown as` in a non-test source file
 #
-# CODE_CHECKS_OK=1 in front of the commit lets it through, and because that
-# variable is not in bash-allow-trusted's safe_assignments the prefixed command
-# falls to the permission prompt. The commit detection and diff reading come
+# CODE_CHECKS_OK=1 in front of the commit lets it through. The commit detection and diff reading come
 # from ask-prose-claims.py, loaded by path so the two hooks cannot drift. Any
 # failure here is silent, because a broken check must not block every commit.
 

@@ -46,8 +46,7 @@ with one argument per line:
 printf '%s\n' 'self-inflicted iter=2 finding=G1 blamed=3abda7ecf0' 'rootcause iter=2 finding=G1 blamed=3abda7ecf0 because="..."' 'cases iter=2 findings=G1 changes="..."' 'cases iter=2 findings=G1 keeps="..."' 'cases iter=2 findings=G1 reaches="..."' >> <run_log_path>
 ```
 
-Not a heredoc. A heredoc is several statements to the `deny-multi-command` hook and is denied. Use
-single quotes around each line, since the lines carry double-quoted values. A line that holds a
+Use single quotes around each line, since the lines carry double-quoted values. A line that holds a
 single quote gets `'\''` in its place.
 
 The natural batches are these. Before a group's edit: its `self-inflicted`,

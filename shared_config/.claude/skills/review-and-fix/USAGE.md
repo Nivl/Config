@@ -51,8 +51,7 @@ jq -r -n -f ~/.claude/skills/review-and-fix/usage.jq \
 ```
 
 It groups every record by `input_filename`, so one call over every transcript yields one line per
-agent. `jq` is allow-listed, `-f` reads a filter rather than executing a script, and a shell loop is
-not needed, which matters because the shell-wrapper hook denies one.
+agent. `jq` is allow-listed, and `-f` reads a filter rather than executing a script.
 
 The filter reads each transcript's first record for the stamp, sums the `usage` object over every
 assistant turn, and prices the sum from the table below. An unstamped transcript still gets a line,

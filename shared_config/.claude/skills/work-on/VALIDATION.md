@@ -1186,9 +1186,6 @@ Investigation is what separates them.
 ## Mechanics
 
 Read the AGENTS.md files listed in the context before judging whether code is correct.
-
-Run \`git\` and \`gh\` alone, with no pipe and no chaining. They run outside the sandbox here and a
-pipeline gets denied. Redirect to a file under /tmp/claude/ and read it in a separate call.
 ${UNTRUSTED}
 ${TAKEOVER}
 `

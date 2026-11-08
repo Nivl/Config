@@ -63,28 +63,6 @@ jobs:
       - name: Run settings schema test
         run: bash tests/settings_schema_test.sh
 
-  gh-api-hook:
-    name: gh api write-guard hook test
-    runs-on: macos-latest
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Run gh api write-guard test
-        run: bash tests/gh_api_write_guard_test.sh
-
-  deny-shell-wrapper-hook:
-    name: deny-shell-wrapper hook test
-    runs-on: macos-latest
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Run deny-shell-wrapper test
-        run: bash tests/deny_shell_wrapper_test.sh
-
   write-under-roots-hook:
     name: write-under-roots hook test
     runs-on: macos-latest
@@ -96,17 +74,6 @@ jobs:
       - name: Run write-under-roots test
         run: bash tests/write_under_roots_test.sh
 
-  file-ops-under-roots-hook:
-    name: file-ops-under-roots hook test
-    runs-on: macos-latest
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Run file-ops-under-roots test
-        run: bash tests/file_ops_under_roots_test.sh
-
   read-guard-hook:
     name: read-guard hook test
     runs-on: macos-latest
@@ -117,105 +84,6 @@ jobs:
 
       - name: Run read-guard test
         run: bash tests/read_guard_test.sh
-
-  deny-json-tool-hook:
-    name: deny-json-tool hook test
-    runs-on: macos-latest
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Run deny-json-tool test
-        run: bash tests/deny_json_tool_test.sh
-
-  deny-awk-hook:
-    name: deny-awk hook test
-    runs-on: macos-latest
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Run deny-awk test
-        run: bash tests/deny_awk_test.sh
-
-  deny-multi-command-hook:
-    name: deny-multi-command hook test
-    runs-on: macos-latest
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Run deny-multi-command test
-        run: bash tests/deny_multi_command_test.sh
-
-  deny-command-substitution-hook:
-    name: deny-command-substitution hook test
-    runs-on: macos-latest
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Run deny-command-substitution test
-        run: bash tests/deny_command_substitution_test.sh
-
-  deny-bash-script-hook:
-    name: deny-bash-script hook test
-    runs-on: macos-latest
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Run deny-bash-script test
-        run: bash tests/deny_bash_script_test.sh
-
-  deny-env-vars-hook:
-    name: deny-env-vars hook test
-    runs-on: macos-latest
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Run deny-env-vars test
-        run: bash tests/deny_env_vars_test.sh
-
-  deny-unallowlisted-host-hook:
-    name: deny-unallowlisted-host hook test
-    runs-on: macos-latest
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Run deny-unallowlisted-host test
-        run: bash tests/deny_unallowlisted_host_test.sh
-
-  report-access-failure-hook:
-    name: report-access-failure hook test
-    runs-on: macos-latest
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Run report-access-failure test
-        run: bash tests/report_access_failure_test.sh
-
-  bash-allow-trusted-hook:
-    name: bash-allow-trusted hook test
-    runs-on: macos-latest
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Run bash-allow-trusted test
-        run: bash tests/bash_allow_trusted_test.sh
 
   deny-review-in-workflow-hook:
     name: deny-review-in-workflow hook test

@@ -86,11 +86,8 @@ question Step 2 already has an answer for.
 exposed is an `authenticate` tool, the server is connected and not authenticated, which counts here
 as absent. Abort with `JIRA_UNAVAILABLE_NO_TOOLING` and stop. Do not offer to proceed.
 
-acli cannot substitute for it. There are two reasons and the second is the one that matters. It is
-unauthenticated in this session and it reads its credentials from under `~/.config`, which the
-sandbox blocks, so it fails even when installed and authenticated. Past that, its request models cap
-the writable field set. It cannot set sprint, cannot set story points, cannot set any custom field,
-and cannot re-parent an existing item, so a ticket tree carrying points and a sprint is not
+acli cannot substitute for it. Its request models cap the writable field set. It cannot set sprint,
+cannot set story points, cannot set any custom field, and cannot re-parent an existing item, so a ticket tree carrying points and a sprint is not
 expressible through it at all. Falling back to it would file a tree with no points, no sprint and no
 parent links, and nobody reading the result would know what had been dropped.
 
@@ -455,10 +452,6 @@ somebody already wrote "superseded by" or "duplicate of". Q5 catches the one sha
 words. Drop one and the sweep loses that entire class of duplicate, which is a different loss from
 returning fewer hits.
 
-**Every `git` command runs alone.** No pipe and no chain, redirected to a file under `/tmp/claude/`,
-and read back in a separate call. `git` runs outside the sandbox, so a hook denies a piped or
-chained git command and the git half of the sweep comes back empty while looking like it ran.
-
 ## Step 6: Duplicate gate
 
 A credible match stops the run. Credible needs a definition. Left undefined the gate either blocks
@@ -757,12 +750,6 @@ finished normally.
   (10094), `Documentation` (10127), `QA` (10149) and `Design` (10551) all exist in GRO and their
   create screens were never read. Filing one would guess at its required fields, and a guessed field
   shape produces either a failed create or a ticket carrying wrong data.
-- **Every `git` command runs alone.** No pipe, no chain, no `&&`. Redirect to a file under
-  `/tmp/claude/` and read it back in a separate call. `git` runs outside the sandbox, so a hook
-  denies a piped or chained git command and the step that needed it comes back empty.
-- **Write the literal `/tmp/claude/` path and never `$TMPDIR`.** That variable resolves to a
-  directory the sandbox write-denies, so the command dies at the kernel with an error that does not
-  name the cause.
 - **Never invent** a Jira key, a sprint id, a board id, a field id, a file path or a point estimate.
   An invented value here becomes a real issue that somebody else has to unpick.
 - **One requirement per invocation.** A run that finds the request is really two unrelated pieces of

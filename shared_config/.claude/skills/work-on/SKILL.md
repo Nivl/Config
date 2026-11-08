@@ -594,10 +594,8 @@ Run these in order, each `git` command alone.
    `git rev-list origin/<target>..<target>`. A non-empty list is commits that are neither the
    teammate's nor this run's. Stop, list them, and let the user decide, since pushing them would
    put them on someone else's PR.
-4. **`wt <target>`.** `wt` is a shell function, so it runs inside the Bash sandbox, and the
-   sandbox may deny the `.git` write its `git worktree add` makes. On the first failure, ask the
-   user to run `! wt <target>` themselves, and do not retry it. Do not reimplement `wt`, since the
-   user keeps using it by hand.
+4. **`wt <target>`.** On the first failure, ask the user to run `! wt <target>` themselves, and do
+   not retry it. Do not reimplement `wt`, since the user keeps using it by hand.
 5. **Move the whole session into the worktree** with the `EnterWorktree` tool, using the path
    `git worktree list --porcelain` shows for `refs/heads/<target>`. A `cd` in the Bash tool moves
    the main thread only, and the Step 2 lenses and Step 8's reviewers would read the original
@@ -688,10 +686,7 @@ Step 5 is a write and discovering the block after validation wastes the whole ph
   tool exposed is an `authenticate` tool, it is connected but not authed. Get the `cloudId`
   once via `getAccessibleAtlassianResources` and reuse it for every later call. This path is
   preferred because it converts markdown for you. See [JIRA-FORMAT.md](JIRA-FORMAT.md).
-- **`acli` (fallback).** `command -v acli`, then one lightweight authenticated read. **In a
-  sandboxed session, skip the probe and treat `acli` as unavailable.** It reads its credentials
-  from under `~/.config`, which the sandbox blocks, so it fails even when installed and
-  authenticated. This is the same carve-out `review-and-fix` makes.
+- **`acli` (fallback).** `command -v acli`, then one lightweight authenticated read.
 
 If neither is ready, ask the user to authenticate one, then re-check. Do not offer to proceed
 without Jira. A run that cannot read the ticket has nothing to validate, and a run that cannot
@@ -741,8 +736,7 @@ gather.
 **On a flag run this step reduces to two things**, the markdown ticket read and the repo
 conventions. "Argument" has the full list of what is dropped and which step was its only consumer.
 Read that before reading on, because most of this step is addressed to a Step 2 that will not run,
-including the reason above. The command-shape note at the end of the step is the exception and
-applies to every run.
+including the reason above.
 
 **`--assess` runs this step in full**, since the validation phase it exists to run takes this step as
 its whole input. Read the whole step on that path, including the reason above. The one artifact it
@@ -886,17 +880,6 @@ ticket's own claims alone. See "Datadog and Amplitude go to subagents" above for
 reasoning. Record it as
 `{ datadog: bool, amplitude: bool }`. Step 2 passes it to the workflow as `args.telemetry` or
 dispatches the probes directly on the inline path.
-
-Note on command shape, because this repo's hooks enforce it: `git` and `gh` run outside the
-sandbox and must run **alone**, with no pipe and no chaining. Redirect to a file under
-`/tmp/claude/`, then read the file in a separate call. Do not write `git log ... | head`.
-
-**This note is a hook rule, not a Step 1 rule, and it survives every reduction.** It happens to sit
-at the end of the step a flag guts, and the commands it governs are spread across the run: Step 0's
-`git fetch`, `git status`, and `git rev-parse`, its worktree preflight's `git branch`, `git rev-list`
-and `git worktree list`, Step 7's commit, push, and three stash commands, and
-Step 9's `gh`. A flag run runs all of those, so read this note even when you skip everything above
-it.
 
 ## Step 2: Validate
 

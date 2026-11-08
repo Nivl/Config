@@ -61,7 +61,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/Users/melvin/.melvin/config/shared_config/.claude/hooks/dispatch-bash.py"
+            "command": "/Users/melvin/.melvin/config/shared_config/.claude/hooks/deny-git-init-in-repo.py"
           }
         ]
       },
@@ -136,28 +136,6 @@
           {
             "type": "command",
             "command": "/Users/melvin/.melvin/config/shared_config/.claude/hooks/usage-lines.py"
-          }
-        ]
-      }
-    ],
-    "PermissionDenied": [
-      {
-        "matcher": "WebFetch",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "/Users/melvin/.melvin/config/shared_config/.claude/hooks/report-access-failure.py"
-          }
-        ]
-      }
-    ],
-    "PostToolUseFailure": [
-      {
-        "matcher": "WebFetch",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "/Users/melvin/.melvin/config/shared_config/.claude/hooks/report-access-failure.py"
           }
         ]
       }
@@ -431,35 +409,27 @@
       "Bash(go build /*)",
       "Bash(wget *)"
     ],
-    "deny": ["Bash(* .env *)", "Bash(* ~/.ssh/*)"]
+    "deny": [
+      "Bash(* .env *)",
+      "Bash(* ~/.aws/*)",
+      "Bash(* ~/.config/*)",
+      "Bash(* ~/.docker/*)",
+      "Bash(* ~/.gnupg/*)",
+      "Bash(* ~/.kube/*)",
+      "Bash(* ~/.netrc*)",
+      "Bash(* ~/.ssh/*)",
+      "Read(~/.aws/**)",
+      "Read(~/.config/**)",
+      "Read(~/.docker/**)",
+      "Read(~/.gnupg/**)",
+      "Read(~/.kube/**)",
+      "Read(~/.netrc)",
+      "Read(~/.ssh/**)"
+    ]
   },
   "sandbox": {
-    "allowUnsandboxedCommands": false,
-    "autoAllowBashIfSandboxed": false,
-    "enabled": true,
-    "excludedCommands": [
-      "/opt/homebrew/bin/gh *",
-      "/opt/homebrew/bin/go get *",
-      "/opt/homebrew/bin/go mod *",
-      "/usr/bin/git *",
-      "/usr/local/bin/docker *",
-      "docker *",
-      "gh *",
-      "git *",
-      "go get *",
-      "go mod *"
-    ],
-    "failIfUnavailable": true,
+    "enabled": false,
     "filesystem": {
-      "allowWrite": [
-        "/private/tmp",
-        "/tmp",
-        "~/.melvin/config",
-        "~/Dev/repos",
-        "~/Dev/sdks",
-        "~/Dev/worktrees",
-        "~/Library/Caches/go-build/"
-      ],
       "denyRead": [
         "~/.aws",
         "~/.config",
@@ -470,9 +440,6 @@
         "~/.netrc",
         "~/.ssh"
       ]
-    },
-    "network": {
-      "allowMachLookup": ["com.apple.sysmond"]
     }
   },
   "skipAutoPermissionPrompt": true,

@@ -35,11 +35,7 @@
 # function in front of you, a rhetorical aside about people, literal content),
 # and only a reader can tell a carve-out from a claim. The override for those is
 # a PROSE_CLAIMS_OK=1 prefix on the commit command. This hook lets that form
-# through untouched. Because git runs outside the sandbox and that variable is
-# not in bash-allow-trusted's safe_assignments, the prefixed command falls to
-# the normal permission prompt, so the override lands in front of the human
-# with the model's reason beside it. Claims go to the model, carve-outs go to
-# the human, and neither is silent.
+# through untouched.
 #
 # Zero hits emits nothing and the command falls through to the normal
 # permission flow. Any failure (no git, no repo, a diff that will not parse) is

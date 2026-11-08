@@ -34,9 +34,7 @@
 # taken from the clock, and a code commit on a second reopen of a locus needs
 # the user's decision for that locus.
 #
-# The override is a CASE_LIST_OK=1 prefix, which passes here and, like
-# PROSE_CLAIMS_OK, falls to the normal permission prompt because git is
-# sandbox-excluded and the variable is not in safe_assignments. Any failure is
+# The override is a CASE_LIST_OK=1 prefix, which passes here. Any failure is
 # silent. A broken check must not block every commit.
 
 import importlib.util

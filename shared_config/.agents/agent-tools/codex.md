@@ -2,6 +2,7 @@
 
 Skills under `~/.melvin/config/shared_config/.agents/skills` describe actions as verbs.
 This page says how to carry out each verb in Codex.
+Your agent name is `codex`, so this page is `codex.md`, and per-skill pages are `references/codex.md`.
 
 ## Verbs
 

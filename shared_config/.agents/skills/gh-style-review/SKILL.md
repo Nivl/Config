@@ -212,7 +212,7 @@ they can re-run with `--with-images` (not implemented in v1; punt to a future it
 
 ## Step 2: Assemble the prompt
 
-Claude reads the assembled prompt from `references/claude.md`. Every other agent reads it from `PROMPT.md`. `PROMPT.md` also holds the Output Format section for all agents, which says how findings are graded and printed. Concatenate the sections in the order the prompt shows. The order mirrors `create-prompt/index.ts` and matters because the trailing instructions reference earlier tags by name. Then run the review instructions against the result. Sections marked "PR-only" are omitted in branch mode.
+Claude reads the assembled prompt from `references/claude-code.md`. Every other agent reads it from `PROMPT.md`. `PROMPT.md` also holds the Output Format section for all agents, which says how findings are graded and printed. Concatenate the sections in the order the prompt shows. The order mirrors `create-prompt/index.ts` and matters because the trailing instructions reference earlier tags by name. Then run the review instructions against the result. Sections marked "PR-only" are omitted in branch mode.
 
 ## If invoked as a sub-agent (by `pr-review` or `review-and-fix`)
 

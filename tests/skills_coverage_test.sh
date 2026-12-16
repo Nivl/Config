@@ -26,7 +26,7 @@
 # appear verbatim in the new skill's .md files at least as many times as it
 # appears in the baseline. Copies inside the moved section (below) count too.
 # A block that moved out of the skill text into a Claude-only workflow script
-# is declared in references/claude.md under the heading
+# is declared in references/claude-code.md under the heading
 # "## Moved to the Claude workflow". The section runs to the next heading.
 # Each moved block is quoted in full, verbatim and fenced, in that section.
 # An optional one-line note may precede each one. A fenced block in the
@@ -45,8 +45,11 @@
 # so "e.g. " also splits.
 #
 # Vocabulary pages. --self-test also checks shared_config/.agents/agent-tools:
-# each page has the five verb rows, and its "## Registered hooks" list equals
-# the registry entries that carry that agent's key.
+# claude-code.md, codex.md and gemini-cli.md for the registry keys claude,
+# codex and gemini. Each page names its own file in its first five lines, has
+# the five verb rows, and its "## Registered hooks" list equals the registry
+# entries that carry that agent's key. Per-skill pages use the same names under
+# references/, so neither loads as a CLAUDE.md or GEMINI.md memory file.
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=tests/test_helpers.sh
@@ -146,7 +149,7 @@ mode == "headings" {
 mode == "blocks" {
   if (match($0, /^ ? ? ?#+ +/)) {
     t = heading_text($0)
-    insec = (HLEVEL == 2 && t == "Moved to the Claude workflow" && FILENAME ~ /references\/claude\.md$/) ? 1 : 0
+    insec = (HLEVEL == 2 && t == "Moved to the Claude workflow" && FILENAME ~ /references\/claude-code\.md$/) ? 1 : 0
   }
   next
 }
@@ -217,7 +220,7 @@ check_skill() {
     }' "$work/base-blocks" "$work/new-blocks" | sort >"$work/missing"
   if [[ -s "$work/missing" ]]; then
     fail=1
-    echo "FAIL $skill: code blocks missing from the new skill. Keep each verbatim, or quote it in full under '## Moved to the Claude workflow' in references/claude.md:"
+    echo "FAIL $skill: code blocks missing from the new skill. Keep each verbatim, or quote it in full under '## Moved to the Claude workflow' in references/claude-code.md:"
     cat "$work/missing"
   fi
   awk -v SEP=$'\001' '
@@ -250,28 +253,36 @@ check_skill() {
 
 # check_vocab verifies the vocabulary pages against the hook registry.
 check_vocab() {
-  local agent page expected actual row fail=0
-  for agent in claude codex gemini; do
-    page="$TOOLS_DIR/$agent.md"
+  local pair agent name page expected actual row fail=0
+  # Registry key, then page name. The page names avoid CLAUDE.md and GEMINI.md, which
+  # a case-insensitive filesystem would load as memory files.
+  for pair in claude:claude-code codex:codex gemini:gemini-cli; do
+    agent="${pair%%:*}"
+    name="${pair#*:}"
+    page="$TOOLS_DIR/$name.md"
     if [[ ! -f "$page" ]]; then
       echo "FAIL vocab: missing $page"
       fail=1
       continue
     fi
+    if ! head -n 5 "$page" | grep -Fq "\`$name.md\`"; then
+      echo "FAIL vocab: $name.md does not name its own file in its first lines"
+      fail=1
+    fi
     for row in 'delegate to the' 'run the' 'ask the user' 'track tasks' 'open a worktree'; do
       if ! grep -Eq "^\| $row" "$page"; then
-        echo "FAIL vocab: $agent.md has no verb row starting '$row'"
+        echo "FAIL vocab: $name.md has no verb row starting '$row'"
         fail=1
       fi
     done
     if ! grep -Eq '^## Shell working directory' "$page"; then
-      echo "FAIL vocab: $agent.md has no '## Shell working directory' section"
+      echo "FAIL vocab: $name.md has no '## Shell working directory' section"
       fail=1
     fi
     expected="$(jq -r --arg a "$agent" '.[] | select(has($a)) | .hook' "$REGISTRY" | sort)"
     actual="$(awk '/^## /{ s = ($0 == "## Registered hooks") } s && /^- `/ { sub(/^- `/, ""); sub(/`.*$/, ""); print }' "$page" | sort)"
     if [[ "$expected" != "$actual" ]]; then
-      echo "FAIL vocab: $agent.md hook list differs from the registry"
+      echo "FAIL vocab: $name.md hook list differs from the registry"
       echo "  registry: $(tr '\n' ' ' <<<"$expected")"
       echo "  page:     $(tr '\n' ' ' <<<"$actual")"
       fail=1
@@ -415,12 +426,12 @@ self_test() {
   reset_new
   awk '/^```js$/ { skip = 1; next } skip && /^```$/ { skip = 0; next } !skip { print }' "$FIX/base/demo/SKILL.md" >"$FIX/new/demo/SKILL.md"
   mkdir -p "$FIX/new/demo/references"
-  printf '# Claude\n\n## Moved to the Claude workflow\n\nThe meta block.\n\n```js\nconst meta = { name: '"'demo'"' }\n```\n' >"$FIX/new/demo/references/claude.md"
+  printf '# Claude\n\n## Moved to the Claude workflow\n\nThe meta block.\n\n```js\nconst meta = { name: '"'demo'"' }\n```\n' >"$FIX/new/demo/references/claude-code.md"
   run_case demo
   assert_eq "moved block rc" 0 "$RC"
 
   # A moved quote that differs from the baseline block fails twice, as missing and as stale.
-  replace_in "$FIX/new/demo/references/claude.md" 'name:' 'title:'
+  replace_in "$FIX/new/demo/references/claude-code.md" 'name:' 'title:'
   run_case demo
   assert_eq "moved edited rc" 1 "$RC"
   assert_contains "moved edited missing" "code blocks missing" "$OUT"
@@ -430,7 +441,7 @@ self_test() {
   reset_new
   awk '/^```js$/ { skip = 1; next } skip && /^```$/ { skip = 0; next } !skip { print }' "$FIX/base/demo/SKILL.md" >"$FIX/new/demo/SKILL.md"
   mkdir -p "$FIX/new/demo/references"
-  printf '# Claude\n\n## Other\n\n```js\nconst meta = { name: '"'demo'"' }\n```\n' >"$FIX/new/demo/references/claude.md"
+  printf '# Claude\n\n## Other\n\n```js\nconst meta = { name: '"'demo'"' }\n```\n' >"$FIX/new/demo/references/claude-code.md"
   run_case demo
   assert_eq "quote outside section is a kept block rc" 0 "$RC"
 
@@ -438,7 +449,7 @@ self_test() {
   mkdir -p "$FIX/base/dup" "$FIX/new/dup/references"
   printf '# Dup\n\n```js\nfoo({\n  a: 1\n})\n```\n\n```js\nfoo({\n  b: 2\n})\n```\n' >"$FIX/base/dup/SKILL.md"
   printf '# Dup\n' >"$FIX/new/dup/SKILL.md"
-  printf '# Claude\n\n## Moved to the Claude workflow\n\n```js\nfoo({\n  a: 1\n})\n```\n' >"$FIX/new/dup/references/claude.md"
+  printf '# Claude\n\n## Moved to the Claude workflow\n\n```js\nfoo({\n  a: 1\n})\n```\n' >"$FIX/new/dup/references/claude-code.md"
   run_case dup
   assert_eq "collision rc" 1 "$RC"
   assert_contains "collision names the dropped block" "b: 2" "$OUT"
@@ -447,7 +458,7 @@ self_test() {
     exit 1
   fi
   # Quoting both blocks passes.
-  printf '# Claude\n\n## Moved to the Claude workflow\n\n```js\nfoo({\n  a: 1\n})\n```\n\n```js\nfoo({\n  b: 2\n})\n```\n' >"$FIX/new/dup/references/claude.md"
+  printf '# Claude\n\n## Moved to the Claude workflow\n\n```js\nfoo({\n  a: 1\n})\n```\n\n```js\nfoo({\n  b: 2\n})\n```\n' >"$FIX/new/dup/references/claude-code.md"
   run_case dup
   assert_eq "collision both moved rc" 0 "$RC"
 
@@ -462,7 +473,7 @@ self_test() {
   run_case twice
   assert_eq "two copies rc" 0 "$RC"
   printf '# Twice\n\n```sh\nmake\n```\n' >"$FIX/new/twice/SKILL.md"
-  printf '## Moved to the Claude workflow\n\n```sh\nmake\n```\n' >"$FIX/new/twice/references/claude.md"
+  printf '## Moved to the Claude workflow\n\n```sh\nmake\n```\n' >"$FIX/new/twice/references/claude-code.md"
   run_case twice
   assert_eq "one kept and one moved rc" 0 "$RC"
 
@@ -506,12 +517,12 @@ self_test() {
   # A page whose hook list drifts from the registry fails.
   mkdir -p "$FIX/tools"
   cp "$SCRIPT_DIR"/shared_config/.agents/agent-tools/*.md "$FIX/tools/"
-  grep -v '`usage-lines`$' "$FIX/tools/claude.md" >"$FIX/tools/claude.new"
-  mv "$FIX/tools/claude.new" "$FIX/tools/claude.md"
+  grep -v '`usage-lines`$' "$FIX/tools/claude-code.md" >"$FIX/tools/claude.new"
+  mv "$FIX/tools/claude.new" "$FIX/tools/claude-code.md"
   RC=0
   OUT="$(TOOLS_DIR="$FIX/tools" bash "$SELF" --check-vocab 2>&1)" || RC=$?
   assert_eq "vocab drift rc" 1 "$RC"
-  assert_contains "vocab drift names agent" "claude.md hook list differs" "$OUT"
+  assert_contains "vocab drift names agent" "claude-code.md hook list differs" "$OUT"
 
   echo "PASS skills coverage self-test"
 }

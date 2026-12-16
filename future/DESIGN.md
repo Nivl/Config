@@ -77,7 +77,7 @@ shared_config/.agents/            # shared, agent-neutral
   skills/<name>/
     SKILL.md                      # <= 24,000 bytes, neutral wording
     *.md                          # on-demand pages, each <= 46,080 bytes and 800 lines
-    references/{claude,codex,gemini}.md   # tool mapping for that agent
+    references/{claude-code,codex,gemini-cli}.md   # tool mapping for that agent
   hooks/
     <hook>.py                     # one logic core per hook
     adapters/{claude,codex,gemini}.py     # parse input, emit decision

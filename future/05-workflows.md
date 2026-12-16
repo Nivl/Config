@@ -22,7 +22,7 @@ The `work-on-validate` contract is the input and output of the script embedded i
 - Create: `shared_config/.agents/workflows/CONTRACT.md`
 - Create: `shared_config/claude_new/workflows/review-roles.js` (byte copy of the baseline)
 - Create: `shared_config/claude_new/workflows/work-on-validate.js` (the fenced `javascript` block from baseline `work-on/VALIDATION.md`, byte-identical)
-- Modify: `shared_config/.agents/skills/work-on/references/claude.md` (add `## Moved to the Claude workflow`, naming the moved block)
+- Modify: `shared_config/.agents/skills/work-on/references/claude-code.md` (add `## Moved to the Claude workflow`, naming the moved block)
 - Modify: `tests/work_on_validation_test.sh`, `tests/deny_review_in_workflow_test.sh` (read the script from `${WORKFLOWS_ROOT:-...}/work-on-validate.js` when the new tree is selected, and from the fenced block otherwise)
 
 **Interfaces:**

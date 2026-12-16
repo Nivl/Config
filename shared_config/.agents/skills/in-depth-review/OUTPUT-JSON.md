@@ -67,7 +67,7 @@ it satisfy a stop rule, and never report it as coverage of any kind.
 
 The no-fanout abort has one exact payload. When the `review-roles` batch cannot run so that the
 roles could not be dispatched (Step 1 of [SKILL.md](SKILL.md)), these five fields carry exactly these
-values. Claude returns the payload quoted in `references/claude.md` instead.
+values. Claude returns the payload quoted in `references/claude-code.md` instead.
 
 ```json
 {

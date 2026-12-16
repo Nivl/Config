@@ -2,6 +2,7 @@
 
 Skills under `~/.melvin/config/shared_config/.agents/skills` describe actions as verbs.
 This page says how to carry out each verb in Claude Code.
+Your agent name is `claude-code`, so this page is `claude-code.md`, and per-skill pages are `references/claude-code.md`.
 
 ## Verbs
 

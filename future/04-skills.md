@@ -7,7 +7,7 @@ The source for every skill is the frozen baseline in `shared_config/.claude/skil
 ### Task 1: Tool vocabulary pages and the coverage test
 
 **Files:**
-- Create: `shared_config/.agents/agent-tools/{claude,codex,gemini}.md`
+- Create: `shared_config/.agents/agent-tools/{claude-code,codex,gemini-cli}.md`
 - Create: `tests/skills_coverage_test.sh`
 - Modify: `.github/workflows/tests.yml` (job `skills-coverage`)
 
@@ -26,7 +26,7 @@ The source for every skill is the frozen baseline in `shared_config/.claude/skil
 - Each skill's `SKILL.md` carries this line right after its frontmatter: `Before acting, read ~/.melvin/config/shared_config/.agents/agent-tools/<your agent>.md for how to carry out the verbs below.` The path is absolute because skill folders are symlinked, which breaks relative paths.
 - `tests/skills_coverage_test.sh <skill>` compares the baseline skill directory to `shared_config/.agents/skills/<skill>/`:
   1. Every `#`-heading text in the baseline appears as a heading in the new directory. Fail lists the missing ones.
-  2. Every fenced code block in the baseline appears verbatim in the new directory, unless it's listed in the new skill's `references/claude.md` under `## Moved to the Claude workflow`.
+  2. Every fenced code block in the baseline appears verbatim in the new directory, unless it's listed in the new skill's `references/claude-code.md` under `## Moved to the Claude workflow`.
   3. It writes `future/audit/skills-coverage-<skill>.txt`, listing the baseline sentences with no exact match in the new directory. The reviewer reads this file, and it doesn't fail the test.
 
 - [ ] **Step 1:** Write the three vocabulary pages.
@@ -51,7 +51,7 @@ Use the same steps for each group. A group is done when its rows pass `tests/age
 
 **Files (per group):**
 - Create: `shared_config/.agents/skills/<skill>/**`
-- Create: `shared_config/.agents/skills/<skill>/references/{claude,codex,gemini}.md` only when the skill has a step that differs per agent beyond the shared verbs (for example `in-depth-review`'s role launch, or `review-and-fix`'s usage lines that only Claude records).
+- Create: `shared_config/.agents/skills/<skill>/references/{claude-code,codex,gemini-cli}.md` only when the skill has a step that differs per agent beyond the shared verbs (for example `in-depth-review`'s role launch, or `review-and-fix`'s usage lines that only Claude records).
 
 - [ ] **Step 1:** Copy the baseline skill directory into `shared_config/.agents/skills/<skill>/`.
 - [ ] **Step 2:** Run `bash tests/skills_coverage_test.sh <skill>`. Expected: PASS (identical copy). Run `bash tests/agents_limits_test.sh`. Expected: FAIL for any oversized file.

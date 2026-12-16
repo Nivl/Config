@@ -26,7 +26,7 @@ this skill's. `pr-review` runs every role twice through the `review-roles` workf
 
 **Per-agent pages.** Steps 1 and 2 name a verb and leave the mechanism (the batch launch, role
 agent types, tiers, scorer collection) to `references/<your agent>.md`, where the agent is
-`claude`, `codex` or `gemini`. Read it before Step 1. Each step names the other pages it reads.
+`claude-code`, `codex` or `gemini-cli`. Read it before Step 1. Each step names the other pages it reads.
 
 ## Argument
 
@@ -213,7 +213,7 @@ Evaluate the gates below first, so `<ROLE_SET>` is final. Then:
 
 1. Read `roles/_common-fragment.md` and, for every role in `<ROLE_SET>`, its `roles/NN-<name>.md`
    per the table below. Each role's prompt is the fenced block in its file. Claude takes the
-   prompts from `references/claude.md` instead, per that page. A batch script may be unable to
+   prompts from `references/claude-code.md` instead, per that page. A batch script may be unable to
    read files, so the prompts travel in `args`.
 2. Run the `review-roles` batch with these `args`. Your references page gives the exact call.
 
@@ -245,7 +245,7 @@ defect lives in. Emit the output below and STOP. Do not continue to Step 2, and 
 yourself.
 
 Invoked directly by the user, the entire output is this one line. Claude prints the line quoted in
-`references/claude.md` instead.
+`references/claude-code.md` instead.
 
 ```
 REVIEW_UNAVAILABLE_NO_FANOUT: this skill runs its reviewer roles inside a batch, and this context cannot run the review-roles batch, so no role could run. Re-run it from the main thread. A sub-agent context is the usual cause.

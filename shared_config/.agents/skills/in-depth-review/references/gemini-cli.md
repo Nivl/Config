@@ -1,7 +1,7 @@
 # Gemini
 
 How Gemini (Antigravity) carries out the steps of [SKILL.md](../SKILL.md) that differ per agent.
-The verbs are in `~/.melvin/config/shared_config/.agents/agent-tools/gemini.md`. The rules in
+The verbs are in `~/.melvin/config/shared_config/.agents/agent-tools/gemini-cli.md`. The rules in
 SKILL.md hold on Gemini unchanged. This page names only the mechanism.
 
 ## Fan-out capabilities

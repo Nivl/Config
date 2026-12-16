@@ -2,6 +2,7 @@
 
 Skills under `~/.melvin/config/shared_config/.agents/skills` describe actions as verbs.
 This page says how to carry out each verb in Gemini.
+Your agent name is `gemini-cli`, so this page is `gemini-cli.md`, and per-skill pages are `references/gemini-cli.md`.
 
 ## Verbs
 

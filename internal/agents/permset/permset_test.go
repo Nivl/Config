@@ -53,6 +53,23 @@ func TestEffective_UnionsSharedAndAgent(t *testing.T) {
 	assert.Empty(t, f.Effective("claude").Deny)
 }
 
+// TestEffective_NilPerAgentAndMissingAgent checks Effective returns the sorted,
+// deduped Shared lists for a nil PerAgent map and for an agent absent from the map.
+func TestEffective_NilPerAgentAndMissingAgent(t *testing.T) {
+	shared := lists([]string{"b", "a", "b"}, []string{"y"}, []string{"z", "z"})
+	want := lists([]string{"a", "b"}, []string{"y"}, []string{"z"})
+
+	nilMap := &File{AdditionalDirectories: nil, Shared: shared, PerAgent: nil}
+	assert.Equal(t, want, nilMap.Effective("gemini"))
+
+	missing := &File{
+		AdditionalDirectories: nil,
+		Shared:                shared,
+		PerAgent:              map[Agent]Lists{"claude": lists([]string{"c"}, nil, nil)},
+	}
+	assert.Equal(t, want, missing.Effective("codex"))
+}
+
 // TestSave_RoundTripIsStable checks Save normalizes and a reload+save is byte-identical.
 func TestSave_RoundTripIsStable(t *testing.T) {
 	dir := t.TempDir()

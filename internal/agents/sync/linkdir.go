@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -35,7 +36,8 @@ import (
 // BackupFirstSync set and no last-sync-commit in its StateDir. There
 // the collision may be the user's own, so it is moved to
 // <StateDir>/backup/<YYYYMMDDHHMMSS>/<path under $HOME>, unless it is
-// a symlink into the config repo, which is the repo's own.
+// a symlink into the config repo, which is the repo's own. When that
+// path is taken, the first free "-1", "-2", ... suffix is used.
 //
 // On a target with LinkEntries set, a home dir that is itself a
 // symlink into the config repo is left over from a whole-dir link. It
@@ -208,7 +210,10 @@ func backupCollision(paths state.Paths, target string, now time.Time, out io.Wri
 	if err != nil {
 		return fmt.Errorf("place backup of %s: %w", target, err)
 	}
-	dest := filepath.Join(paths.StateDir, "backup", now.Format("20060102150405"), underHome)
+	dest, err := freeBackupPath(filepath.Join(paths.StateDir, "backup", now.Format("20060102150405"), underHome))
+	if err != nil {
+		return err
+	}
 	if installOpts.DryRun {
 		installOpts.Reporter.FileChange(target, nil, nil, "would move to "+dest)
 		return nil
@@ -221,6 +226,25 @@ func backupCollision(paths state.Paths, target string, now time.Time, out io.Wri
 	}
 	_, _ = fmt.Fprintf(out, "%s: backed up %s to %s\n", paths.Target.Name, target, dest)
 	return nil
+}
+
+// freeBackupPath returns dest, or dest with the first "-N" suffix
+// (N from 1) that names nothing yet. The stamp is per second, and
+// os.Rename silently replaces a file or an empty dir already at the
+// destination, so a second backup in the same second would erase the
+// first.
+func freeBackupPath(dest string) (string, error) {
+	candidate := dest
+	for n := 1; ; n++ {
+		_, err := os.Lstat(candidate)
+		if errors.Is(err, os.ErrNotExist) {
+			return candidate, nil
+		}
+		if err != nil {
+			return "", fmt.Errorf("lstat %s: %w", candidate, err)
+		}
+		candidate = dest + "-" + strconv.Itoa(n)
+	}
 }
 
 // isLinkTo reports whether path is already a symlink pointing at

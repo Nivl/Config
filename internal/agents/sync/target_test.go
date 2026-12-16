@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -18,6 +19,7 @@ import (
 	"github.com/Nivl/config/internal/claude/sync/prompt/prompttest"
 	"github.com/Nivl/config/internal/claude/sync/state"
 	"github.com/Nivl/config/internal/dryrun"
+	"github.com/Nivl/config/internal/symlinkfs"
 )
 
 // writeFiles writes every rel -> content pair under root, creating
@@ -627,4 +629,31 @@ func TestTarget_RejectsBadStateDirs(t *testing.T) {
 		edit(&tg)
 		require.ErrorIs(t, tg.Validate(), ErrInvalidTarget, name)
 	}
+}
+
+// TestBackupCollision_UniquePaths puts a file and an empty dir at the
+// backup path and its "-1" twin, as two earlier backups in the same
+// second would. The third backup must land at "-2" and leave both.
+func TestBackupCollision_UniquePaths(t *testing.T) {
+	tg, home := newCodexFixture(t)
+	paths := state.PathsFor(tg)
+	now := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
+	collision := filepath.Join(home, ".agents", "skills", "fix-pr")
+	writeFiles(t, filepath.Dir(collision), map[string]string{"fix-pr": "third\n"})
+	dest := filepath.Join(tg.StateDir, "backup", "20261216100000", ".agents", "skills", "fix-pr")
+	writeFiles(t, filepath.Dir(dest), map[string]string{"fix-pr": "first\n"})
+	require.NoError(t, os.Mkdir(dest+"-1", 0o755))
+
+	var out bytes.Buffer
+	err := backupCollision(paths, collision, now, &out, symlinkfs.InstallOpts{Reporter: dryrun.NewNullReporter()})
+	require.NoError(t, err)
+
+	assertFile(t, dest, "first\n")
+	entries, err := os.ReadDir(dest + "-1")
+	require.NoError(t, err)
+	assert.Empty(t, entries, "the empty dir is not replaced")
+	assertFile(t, dest+"-2", "third\n")
+	assert.Equal(t, "codex: backed up "+collision+" to "+dest+"-2\n", out.String())
+	_, err = os.Lstat(collision)
+	assert.True(t, os.IsNotExist(err))
 }

@@ -12,7 +12,6 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 SKILL_DIR="${SKILLS_ROOT:-$SCRIPT_DIR/shared_config/.claude/skills}/open-ticket"
 
-SKILL_MD="$SKILL_DIR/SKILL.md"
 TEMPLATES_MD="$SKILL_DIR/TEMPLATES.md"
 CREATE_FIELDS_MD="$SKILL_DIR/CREATE-FIELDS.md"
 DEDUP_MD="$SKILL_DIR/DEDUP-QUERIES.md"
@@ -23,6 +22,28 @@ DEDUP_MD="$SKILL_DIR/DEDUP-QUERIES.md"
 DB_QUERIES_MD="${SKILLS_ROOT:-$SCRIPT_DIR/shared_config/.claude/skills}/work-on/DB-QUERIES.md"
 
 . "$(cd "$(dirname "$0")" && pwd)/test_helpers.sh"
+
+WORK="$(mktemp -d /tmp/open_ticket_contract_test.XXXXXX)"
+trap 'rm -rf "$WORK"' EXIT
+
+# SKILL_MD is one file holding SKILL.md and, after it, each step page from this fixed list that
+# exists. The baseline tree has none of them, so there it is SKILL.md alone and every count below is
+# what it was before the split.
+SKILL_MD="$WORK/skill-pages.md"
+cat "$SKILL_DIR/SKILL.md" >"$SKILL_MD"
+for page in DISCOVER-AND-SWEEP.md DRAFT-AND-CREATE.md; do
+  if [[ -f "$SKILL_DIR/$page" ]]; then
+    cat "$SKILL_DIR/$page" >>"$SKILL_MD"
+  fi
+done
+
+# A ported tree names the scratch directory as `<scratch>` and resolves it on each agent's
+# references page. The baseline tree spells out /tmp/claude. The scratch-path needles below use
+# whichever spelling the tree under test writes.
+SCRATCH="/tmp/claude"
+if [[ -f "$SKILL_DIR/references/claude-code.md" ]]; then
+  SCRATCH="<scratch>"
+fi
 
 flatten() { tr '\n' ' ' <"$1" | tr -s ' '; }
 
@@ -358,7 +379,7 @@ assert_contains "sk_sprint_active_filter" 'state == "active"' "$SKILL_FLAT"
 
 # The one gate. Nothing is created before it, and the plan file it writes is
 # keyed by slug so two runs cannot read each other's tree.
-assert_contains "sk_plan_gate_path" "/tmp/claude/open-ticket-" "$SKILL_FLAT"
+assert_contains "sk_plan_gate_path" "$SCRATCH/open-ticket-" "$SKILL_FLAT"
 
 # The points rule. The epic boundary is stated as a number, so the plan file
 # carries a number the user can argue with.
@@ -491,7 +512,7 @@ assert_contains "sk_impact_points_at_db_queries" "the single copy of how a skill
 # The handoff file is keyed by slug and not by a Jira key, because on this path the
 # ticket does not exist yet. Lose the literal and a run either invents a key or
 # collides with another run's file.
-assert_contains "sk_impact_handoff_path" "/tmp/claude/open-ticket-<slug>-queries.sql" "$SKILL_FLAT"
+assert_contains "sk_impact_handoff_path" "$SCRATCH/open-ticket-<slug>-queries.sql" "$SKILL_FLAT"
 
 # Timing. Steps 5 through 8 all run without the number, so the ask overlaps the sweep,
 # the sizing and the drafting. Handed over at the gate instead it has nothing left to
@@ -604,7 +625,7 @@ DB_QUERIES_FLAT="$(flatten "$DB_QUERIES_MD")"
 
 # The file has to name open-ticket's handoff path, or a run reading it writes the
 # work-on-<KEY> name and has no key to put in it.
-assert_contains "dbq_names_open_ticket_handoff" "/tmp/claude/open-ticket-<slug>-queries.sql" "$DB_QUERIES_FLAT"
+assert_contains "dbq_names_open_ticket_handoff" "$SCRATCH/open-ticket-<slug>-queries.sql" "$DB_QUERIES_FLAT"
 
 # Both callers are named in the opening, so a reader arriving from open-ticket is not
 # reading a document that says it is about a different skill.

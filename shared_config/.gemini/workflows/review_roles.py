@@ -11,9 +11,11 @@ What differs from Claude's engine, per the Gemini references pages:
 - Roles run on "pro" unless args.instance_models names a model for the instance.
 - Each attempt has a time limit, args.role_timeout_s (600 by default). A timeout is a dead attempt.
 - args.diff_file, when set, adds a line that points the role at a pre-exported diff.
+- A role with no entry in args.role_prompts is recorded as missing without a launch.
 
 MELVIN_WORKFLOW_FAKE_LEAF is the test seam. When it names an executable, each leaf runs it with
 the label, leaf type and model as arguments and the prompt on stdin, and parses what it prints.
+Real and faked results both go through the same schema check.
 """
 
 import asyncio
@@ -89,8 +91,8 @@ _JSON_TYPES = {
 def _conforms(value, schema):
     """Check value against the JSON Schema subset the data files use.
 
-    The runtime's finish tool validates a real leaf's result. This holds the fake leaf to the same
-    bar, so a malformed answer reads as a dead attempt in tests too.
+    _leaf runs this on every result, real or faked. The reads of a role output after _leaf rely on
+    the schema's required keys, so an output that fails here must read as a dead attempt.
     """
     types = schema.get("type")
     if types is not None:
@@ -116,8 +118,8 @@ def _conforms(value, schema):
     return True
 
 
-async def _fake_leaf(command, prompt, schema, label, leaf_type, model):
-    """Run the test leaf and return its parsed, schema-checked output, or None."""
+async def _fake_leaf(command, prompt, label, leaf_type, model):
+    """Run the test leaf and return its parsed output, or None."""
     proc = await asyncio.create_subprocess_exec(
         command,
         label,
@@ -126,30 +128,40 @@ async def _fake_leaf(command, prompt, schema, label, leaf_type, model):
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
     )
-    stdout, _ = await proc.communicate(prompt.encode("utf-8"))
+    try:
+        stdout, _ = await proc.communicate(prompt.encode("utf-8"))
+    except asyncio.CancelledError:
+        # A timeout cancels the wait. Kill the leaf so it does not outlive the run.
+        proc.kill()
+        raise
     if proc.returncode != 0 or not stdout.strip():
         return None
     try:
-        out = json.loads(stdout)
+        return json.loads(stdout)
     except ValueError:
         return None
-    return out if _conforms(out, schema) else None
+
+
+FAKE_LEAF = os.environ.get("MELVIN_WORKFLOW_FAKE_LEAF")
+if FAKE_LEAF:
+    log("MELVIN_WORKFLOW_FAKE_LEAF is set, leaves are faked")
 
 
 async def _leaf(prompt, schema, label, leaf_type, model, timeout_s):
     """Run one leaf and return its result, or None when it died, timed out or broke its schema."""
-    fake = os.environ.get("MELVIN_WORKFLOW_FAKE_LEAF")
 
     async def call():
         """Start the leaf through the seam or through the runtime's agent()."""
-        if fake:
-            return await _fake_leaf(fake, prompt, schema, label, leaf_type, model)
+        if FAKE_LEAF:
+            return await _fake_leaf(FAKE_LEAF, prompt, label, leaf_type, model)
         return await agent(prompt, schema=schema, role=label, type_name="self", model=model)
 
     try:
-        if timeout_s > 0:
-            return await asyncio.wait_for(call(), timeout=timeout_s)
-        return await call()
+        out = await asyncio.wait_for(call(), timeout=timeout_s) if timeout_s > 0 else await call()
+        if out is not None and not _conforms(out, schema):
+            log(f"{label} returned output that fails its schema")
+            return None
+        return out
     except asyncio.TimeoutError:
         log(f"{label} timed out after {timeout_s:.0f}s")
         return None
@@ -188,9 +200,32 @@ def _roles_for(inst):
     return list(roles)
 
 
+def _js_number(value):
+    """Convert a JSON value the way JavaScript's Number() does, for the values a role can be.
+
+    None stands for NaN. Number(null) is 0, which no role is, so it gets the lite leaf either way.
+    """
+    if isinstance(value, bool):
+        return int(value)
+    if _is_number(value):
+        return value
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return 0
+        if "_" in text:
+            # Python's float() reads "1_0" as 10. JavaScript reads it as NaN.
+            return None
+        try:
+            return float(text)
+        except ValueError:
+            return None
+    return 0 if value is None else None
+
+
 def _leaf_type(role):
     """Return the persona that serves a role: the MCP leaf for roles 4 and 10, else the lite one."""
-    return CONSTANTS["MCP_LEAF"] if _is_number(role) and role in MCP_ROLES else CONSTANTS["LITE_LEAF"]
+    return CONSTANTS["MCP_LEAF"] if _js_number(role) in MCP_ROLES else CONSTANTS["LITE_LEAF"]
 
 
 def _persona(leaf_type):
@@ -246,12 +281,6 @@ for inst in range(1, instances + 1):
     for role in rs:
         jobs.append({"inst": inst, "role": role})
 
-# Fail before launching anything. A role with no prompt would otherwise send a prompt with a
-# hole in it and come back looking like a real review.
-_unprompted = sorted({j["role"] for j in jobs if str(j["role"]) not in role_prompts})
-if _unprompted:
-    raise ValueError(f"args.role_prompts has no prompt for role(s) {_unprompted}")
-
 phase("Review")
 summary = " ".join(f"inst{i}=[{','.join(str(r) for r in rs)}]" for i, rs in roles_by_instance.items())
 log(f"dispatching {len(jobs)} role agents: {summary}")
@@ -271,6 +300,11 @@ async def _attempt(job, attempt):
 
 async def _run_job(job):
     """Run a job with one retry and return its results entry."""
+    if str(job["role"]) not in role_prompts:
+        # Claude's engine would send the text "undefined" as the role prompt, and the reply would
+        # look like a real review. A missing role is what the caller can see and act on.
+        log(f"inst{job['inst']} role{job['role']} has no prompt, recorded as missing")
+        return {"instance": job["inst"], "role": job["role"], "findings": None, "tickets_examined": None}
     out = await _attempt(job, 1)
     if out is None:
         log(f"inst{job['inst']} role{job['role']} returned nothing, retrying once")

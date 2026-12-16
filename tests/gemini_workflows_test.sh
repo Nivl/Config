@@ -6,8 +6,9 @@
 # that reads the prompt on stdin, takes the label, leaf type and model as arguments, and prints
 # JSON. The fake below logs each call and answers from the label and the prompt's stamp.
 #
-# The reducer half runs the tallyVotes cases of tests/work_on_validation_test.sh through the
-# Python reducer and through the JS one cut out of the Claude script, and requires the same lines.
+# work_on_validate.py's prompts are compared with a whole run of the Claude script under node, fed
+# by the same fake. The reducer half runs the PROBE cases of tests/work_on_validation_test.sh through
+# the Python reducers and the JS ones, and requires the same lines and that test's expected values.
 #
 # Roots (env overrides):
 #   ENGINES_ROOT    the Gemini engines (default shared_config/.gemini/workflows)
@@ -43,6 +44,7 @@ import json
 import os
 import re
 import sys
+import time
 
 label, leaf_type, model = sys.argv[1], sys.argv[2], sys.argv[3]
 prompt = sys.stdin.read()
@@ -64,6 +66,8 @@ if stamp:
         sys.exit(0)
     if role == 11:
         emit({"findings": [{"id": 1}]})
+    if role == 5:
+        time.sleep(5)
     out = {"findings": [{"id": f"r{role}-i{stamp['inst']}", "title": "t", "file": "a.go", "line_range": "1-2",
                          "severity": "minor", "category": "bug", "description": "d", "suggested_fix": "s",
                          "confidence": None, "role_agreement": 1}]}
@@ -76,6 +80,12 @@ crit = {"claim": "tax applied twice", "status": "confirmed", "locator": "tax.ts:
 if kind == "lens":
     if key == "open-pr-overlap":
         sys.exit(0)
+    if "NO_CRITICAL" in prompt:
+        if key == "merged-delta":
+            emit({"lens": key, "findings": [{"claim": "no status or locator"}], "questions": []})
+        if key == "ticket-overlap" and "SLOW_LENS" in prompt:
+            time.sleep(5)
+        emit({"lens": key, "findings": [], "questions": []})
     findings = []
     if key in ("reproduce", "claim-audit"):
         findings = [dict(crit)]
@@ -85,12 +95,14 @@ if kind == "lens":
 if kind == "telemetry":
     emit({"source": key, "available": False, "unavailable_reason": "not connected", "findings": [], "questions": []})
 if kind == "triage":
-    if key == "reachability":
+    if key in ("reachability", "exploit-realism"):
         emit({"agent": key, "findings": [{"claim": "flag off", "status": "confirmed", "locator": "f.ts:1", "gate_critical": True, "reasoning": "r"}], "questions": []})
     emit({"agent": key, "loe": {"size": "S", "because": "one file"},
           "findings": [{"claim": "cheap", "status": "confirmed", "locator": "g.ts:2", "gate_critical": False, "reasoning": "r"}],
           "questions": [{"question": "which tier?", "blocking": False, "why": "w", "options": [], "searched": []}]})
 if kind == "refute":
+    if key == "evidence" and "BAD_BALLOT" in prompt:
+        emit({"ballots": [{"refuted": True}]})
     if key == "alternative-explanation":
         sys.exit(0)
     emit({"ballots": [{"finding_id": i, "refuted": True, "confidence": 90, "reasoning": "r"} for i in ids]})
@@ -202,6 +214,45 @@ ARGS
 run_engine "$RR" "$WORK/rr3.json" rr3
 assert_eq "rr_empty_tag_stamps_empty" "<!-- review-roles inst=1 role=1 attempt=1 tag= target=9 -->" "$(leaves rr3 '.[0].first_line')"
 assert_contains "rr_examined_block" "## Already examined in this run" "$(leaves rr3 '.[0].prompt')"
+assert_contains "rr_fake_seam_logged" "MELVIN_WORKFLOW_FAKE_LEAF is set, leaves are faked" "$(cat "$WORK/rr3.err.txt")"
+assert_eq "rr_fake_seam_logged_once" "1" "$(grep -c 'leaves are faked' "$WORK/rr3.err.txt")"
+# Only role 11 broke its schema in rr2, so only role 11 is null and the batch survives it.
+assert_eq "rr_only_schema_breaker_null" "[11]" "$(out rr2 '[.results[] | select(.findings == null) | .role] | tojson')"
+assert_contains "rr_schema_failure_logged" "inst1:role11 returned output that fails its schema" "$(cat "$WORK/rr2.err.txt")"
+
+# A role with no prompt is recorded as missing without a launch. The other role still runs.
+cat >"$WORK/rr4.json" <<'ARGS'
+{"target": "9", "mode": "pr", "instances": 1, "active_roles": [1, 2], "role_prompts": {"1": "R1"}, "common_fragment": "C"}
+ARGS
+run_engine "$RR" "$WORK/rr4.json" rr4
+assert_eq "rr_unprompted_role_null" "null:null" "$(out rr4 '.results[] | select(.role == 2) | "\(.findings):\(.tickets_examined)"')"
+assert_eq "rr_unprompted_role_not_launched" "0" "$(leaves rr4 '[.[] | select(.stamp.role == "2")] | length')"
+assert_eq "rr_prompted_role_ran" "r1-i1" "$(out rr4 '.results[] | select(.role == 1) | .findings[0].id')"
+assert_contains "rr_unprompted_logged" "inst1 role2 has no prompt, recorded as missing" "$(cat "$WORK/rr4.err.txt")"
+
+# A role that outlives role_timeout_s is a dead attempt, retried once, then null. Role 5 sleeps 5s.
+cat >"$WORK/rr5.json" <<'ARGS'
+{"target": "9", "mode": "pr", "instances": 1, "active_roles": [1, 5], "role_prompts": {"1": "R1", "5": "R5"},
+ "common_fragment": "C", "role_timeout_s": 1}
+ARGS
+run_engine "$RR" "$WORK/rr5.json" rr5
+assert_eq "rr_timed_out_role_null" "null" "$(out rr5 '.results[] | select(.role == 5) | .findings | tostring')"
+assert_eq "rr_timed_out_role_attempted_twice" "2" "$(leaves rr5 '[.[] | select(.stamp.role == "5")] | length')"
+assert_eq "rr_other_role_unaffected" "r1-i1" "$(out rr5 '.results[] | select(.role == 1) | .findings[0].id')"
+assert_contains "rr_timeout_logged" "inst1:role5 timed out after 1s" "$(cat "$WORK/rr5.err.txt")"
+
+# The non-fake path. agent() returns canned replies, role 2's without the required findings key.
+cat >"$WORK/rr6.json" <<'ARGS'
+{"target": "9", "mode": "pr", "instances": 1, "active_roles": [1, 2], "role_prompts": {"1": "R1", "2": "R2"}, "common_fragment": "C"}
+ARGS
+cat >"$WORK/rr6.replies.json" <<'REPLIES'
+{"inst1:role1": {"findings": []}, "inst1:role2": {"tickets_examined": []}}
+REPLIES
+MELVIN_WORKFLOW_FAKE_LEAF='' GEMINI_RUNTIME_AGENT_REPLIES="$WORK/rr6.replies.json" python3 -I "$RUNTIME" "$RR" "$WORK/rr6.json" >"$WORK/rr6.out.json" 2>"$WORK/rr6.err.txt"
+assert_eq "rr_real_path_good_role" "[]" "$(out rr6 '.results[] | select(.role == 1) | .findings | tojson')"
+assert_eq "rr_real_path_bad_role_null" "null" "$(out rr6 '.results[] | select(.role == 2) | .findings | tostring')"
+assert_contains "rr_real_path_schema_logged" "inst1:role2 returned output that fails its schema" "$(cat "$WORK/rr6.err.txt")"
+assert_eq "rr_real_path_not_faked" "0" "$(grep -c 'leaves are faked' "$WORK/rr6.err.txt" || true)"
 
 # ---------------- work_on_validate.py ----------------
 cat >"$WORK/wv1.json" <<'ARGS'
@@ -238,33 +289,80 @@ assert_contains "wv_lens_prompt_untrusted" "$(sed -n 2,4p "$DATA_ROOT/work-on-va
 assert_contains "wv_skeptic_context_omits_logs" "<omitted: go to the locator instead>" "$(leaves wv1 '[.[] | select(.label == "refute:evidence") | .prompt] | first')"
 assert_contains "wv_refuted_logged" "refuted by the full panel and dropped: tax applied twice" "$(cat "$WORK/wv1.err.txt")"
 
-# Every Investigate prompt is byte for byte the one Claude's dispatch builds from the same args.
+# Every prompt of a whole run is byte for byte the one Claude's script builds from the same args and
+# the same leaf answers. That covers the Investigate dispatch, both refute passes, the retry, the
+# critic and the synthesizer. The Claude script runs whole under node, wrapped in a function, with
+# agent() calling the same fake leaf and logging to its own file.
 {
-  printf 'export function load(args, agent) {\nconst parallel = (thunks) => thunks\n'
-  awk '/^const MAX_REFUTED = /,/^phase\(.Investigate.\)$/' "$WORKFLOWS_ROOT/work-on-validate.js" | sed '$d'
-  awk '/^const probes = \[$/,/^\]$/' "$WORKFLOWS_ROOT/work-on-validate.js"
-  awk '/^const raw = await parallel\($/,/^\)$/' "$WORKFLOWS_ROOT/work-on-validate.js" | sed 's/^const raw = await parallel($/const raw = parallel(/'
-  printf 'return { probes, raw }\n}\n'
-} >"$WORK/wv.mjs"
-cat >"$WORK/wv_prompts.mjs" <<'JS'
-import { readFileSync, writeFileSync } from 'node:fs'
-import { load } from './wv.mjs'
-const work = process.argv[2]
-const args = JSON.parse(readFileSync(`${work}/wv1.json`, 'utf8'))
-const M = load(args, (prompt) => ({ prompt }))
-const rows = readFileSync(`${work}/wv1.leaves.jsonl`, 'utf8').trim().split('\n').map((l) => JSON.parse(l))
-const want = new Map(M.probes.map((p, i) => [`${p.kind}:${p.key}`, M.raw[i]().prompt]))
-let compared = 0
-let bad = 0
-for (const r of rows) {
-  if (!want.has(r.label)) continue
-  compared += 1
-  if (r.prompt !== want.get(r.label)) bad += 1
+  printf 'export async function main(args, agent, parallel, phase, log) {\n'
+  sed 's/^export const meta = /const meta = /' "$WORKFLOWS_ROOT/work-on-validate.js"
+  printf '\n}\n'
+} >"$WORK/wvrun.mjs"
+cat >"$WORK/wv_js_run.mjs" <<'JS'
+import { readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { main } from './wvrun.mjs'
+const args = JSON.parse(readFileSync(process.argv[2], 'utf8'))
+const fake = process.env.MELVIN_WORKFLOW_FAKE_LEAF
+const agent = async (prompt, opts) => {
+  const r = spawnSync(fake, [opts.label, 'self', opts.model], { input: prompt })
+  const text = r.stdout ? r.stdout.toString() : ''
+  if (r.status !== 0 || !text.trim()) return null
+  try {
+    return JSON.parse(text)
+  } catch {
+    return null
+  }
 }
-writeFileSync(`${work}/wv_prompt_check.txt`, `${compared}:${bad}`)
+const parallel = (thunks) => Promise.all(thunks.map((t) => t()))
+await main(args, agent, parallel, () => {}, () => {})
 JS
-node "$WORK/wv_prompts.mjs" "$WORK"
-assert_eq "wv_investigate_prompts_equal_claude_prompts" "10:0" "$(cat "$WORK/wv_prompt_check.txt")"
+# wv_same_prompts <name> runs the Claude script on <name>.json and compares every leaf prompt.
+wv_same_prompts() {
+  FAKE_LEAF_LOG="$WORK/$1.js.leaves.jsonl" node "$WORK/wv_js_run.mjs" "$WORK/$1.json"
+  jq -s -c 'map({label, prompt}) | sort_by(.label)' "$WORK/$1.leaves.jsonl" >"$WORK/$1.py.prompts.json"
+  jq -s -c 'map({label, prompt}) | sort_by(.label)' "$WORK/$1.js.leaves.jsonl" >"$WORK/$1.js.prompts.json"
+  assert_eq "$1_labels_equal_claude_labels" "$(jq -r '[.[].label] | join(",")' "$WORK/$1.js.prompts.json")" "$(jq -r '[.[].label] | join(",")' "$WORK/$1.py.prompts.json")"
+  assert_eq "$1_prompts_equal_claude_prompts" "0" "$(jq -n --slurpfile a "$WORK/$1.py.prompts.json" --slurpfile b "$WORK/$1.js.prompts.json" '[range($a[0] | length) as $i | select($a[0][$i] != $b[0][$i])] | length')"
+}
+wv_same_prompts wv1
+
+# A take-over run on a security ticket. The take-over section reaches the lenses, the skeptics, the
+# critic, the triage agents and the synthesizer, and every prompt still equals Claude's.
+cat >"$WORK/wv2.json" <<'ARGS'
+{"ticket": {"key": "ABC-2", "summary": "Token logged in plain text"}, "repo": {"root": "/r", "branch_commits": "a", "missing_commits": "b", "missing_stat": "c"},
+ "merged_prs": [], "open_prs": [{"number": 77}], "related_tickets": [], "coverage_notes": "", "known": [],
+ "telemetry": {"amplitude": true}, "kind": "security", "kind_because": "says security",
+ "takeover": {"baseline": "origin/main~3", "pr": 77}}
+ARGS
+run_engine "$WV" "$WORK/wv2.json" wv2
+assert_eq "wv2_verdict" "valid" "$(out wv2 '.verdict.verdict')"
+assert_contains "wv2_takeover_in_lens_prompt" "origin/main~3" "$(leaves wv2 '[.[] | select(.label == "lens:reproduce") | .prompt] | first')"
+assert_contains "wv2_takeover_in_synth_prompt" "origin/main~3" "$(leaves wv2 '[.[] | select(.label == "synthesize-verdict") | .prompt] | first')"
+wv_same_prompts wv2
+
+# Nothing verdict-critical and no triage agent, so both refute passes are empty and start no skeptic.
+# ticket-overlap sleeps past agent_timeout_s, and merged-delta's finding breaks FINDING_ITEM. Each is
+# null alone, and the run finishes.
+cat >"$WORK/wv3.json" <<'ARGS'
+{"ticket": {"key": "ABC-3", "summary": "NO_CRITICAL SLOW_LENS"}, "repo": {"root": "/r"}, "merged_prs": [], "open_prs": [],
+ "related_tickets": [], "coverage_notes": "", "known": [], "telemetry": {}, "kind": "feature", "kind_because": "k",
+ "agent_timeout_s": 1}
+ARGS
+run_engine "$WV" "$WORK/wv3.json" wv3
+assert_eq "wv3_no_skeptics" "0" "$(leaves wv3 '[.[] | select(.label | test("refute"))] | length')"
+assert_eq "wv3_tallies_empty" "[]:[]:[]" "$(out wv3 '"\(.refuted | tojson):\(.contested | tojson):\(.dismissals_refuted | tojson)"')"
+assert_eq "wv3_probes_missing" '["lens:merged-delta","lens:open-pr-overlap","lens:ticket-overlap"]' "$(out wv3 '.probes_missing | tojson')"
+assert_contains "wv3_timeout_logged" "lens:ticket-overlap timed out after 1s" "$(cat "$WORK/wv3.err.txt")"
+assert_contains "wv3_schema_logged" "lens:merged-delta returned output that fails its schema" "$(cat "$WORK/wv3.err.txt")"
+assert_eq "wv3_critic_and_synth_ran" "true:valid" "$(out wv3 '"\(.critique_ran):\(.verdict.verdict)"')"
+
+# A ballot with no finding_id breaks REFUTE_BATCH_SCHEMA. That angle reads as dead and is retried.
+jq '.ticket.summary = "BAD_BALLOT"' "$WORK/wv1.json" >"$WORK/wv4.json"
+run_engine "$WV" "$WORK/wv4.json" wv4
+assert_contains "wv4_bad_ballot_logged" "refute:evidence returned output that fails its schema" "$(cat "$WORK/wv4.err.txt")"
+assert_eq "wv4_bad_angle_retried" "1" "$(leaves wv4 '[.[] | select(.label == "refute-retry:evidence")] | length')"
+assert_eq "wv4_verdict" "valid" "$(out wv4 '.verdict.verdict')"
 
 # ---------------- the deny hook lets both engines run ----------------
 # The hook reads a run_workflow ScriptPath's file, so an engine that named a fan-out skill would be
@@ -276,81 +374,21 @@ for engine in "$RR" "$WV"; do
 done
 
 # ---------------- the reducer ----------------
+# The JS side runs the PROBE block of tests/work_on_validation_test.sh as written, against the
+# reducers cut out of the Claude script. The Python side runs the same cases in
+# tests/gemini_reducer_cases.py. The expected values are that test's own assert_eq lines.
+JS_TEST="$SCRIPT_DIR/tests/work_on_validation_test.sh"
 {
   awk '/^const REFUTE_PRIORITY = \[/,/^\]$/' "$WORKFLOWS_ROOT/work-on-validate.js"
-  awk '/^function roundRobin\(/,/^}$/' "$WORKFLOWS_ROOT/work-on-validate.js"
-  awk '/^function selectForRefutation\(/,/^}$/' "$WORKFLOWS_ROOT/work-on-validate.js"
-  awk '/^function composeStanding\(/,/^}$/' "$WORKFLOWS_ROOT/work-on-validate.js"
-  awk '/^function tallyVotes\(/,/^}$/' "$WORKFLOWS_ROOT/work-on-validate.js"
+  for fn in roundRobin selectForRefutation composeStanding tallyVotes orderGateFindings composeGateStanding; do
+    awk "/^function $fn\\(/,/^}\$/" "$WORKFLOWS_ROOT/work-on-validate.js"
+  done
+  awk '/^cat >>"\$WORK\/tally.mjs" <<.PROBE.$/ {on = 1; next} /^PROBE$/ {on = 0} on' "$JS_TEST"
 } >"$WORK/tally.mjs"
-assert_contains "js_tally_extracted" "function tallyVotes" "$(cat "$WORK/tally.mjs")"
-cat >>"$WORK/tally.mjs" <<'PROBE'
-
-const f = { claim: 'c', verdict_critical: true }
-const kill = { refuted: true }
-const keep = { refuted: false }
-const out = (votes, panel) => {
-  const r = tallyVotes(f, votes, panel)
-  return [r.survived, r.contested, r.panelShort, r.refutationRan].join(',')
-}
-console.log('both_refute=' + out([kill, kill], 2))
-console.log('both_keep=' + out([keep, keep], 2))
-console.log('split=' + out([kill, keep], 2))
-console.log('split_reversed=' + out([keep, kill], 2))
-console.log('one_dead_refutes=' + out([null, kill], 2))
-console.log('one_dead_keeps=' + out([keep, null], 2))
-console.log('both_dead=' + out([null, null], 2))
-console.log('claim_preserved=' + tallyVotes(f, [keep, keep], 2).claim)
-console.log('votes_exclude_null=' + tallyVotes(f, [null, keep], 2).votes.length)
-const dunno = { refuted: true, undecided: true }
-console.log('both_undecided=' + out([dunno, dunno], 2))
-console.log('one_undecided_one_kill=' + out([dunno, kill], 2))
-console.log('undecided_not_in_votes=' + tallyVotes(f, [dunno, keep], 2).votes.length)
-console.log('dead_panel_why=' + tallyVotes(f, [null, null], 2).whyUnrefuted)
-console.log('live_panel_why=' + (tallyVotes(f, [keep, keep], 2).whyUnrefuted === undefined))
-const c = (lens, claim, locator, status = 'confirmed') => ({ lens, claim, locator, status, verdict_critical: true })
-const sel = (arr, cap) => {
-  const r = selectForRefutation(arr, cap)
-  return [r.selected.map((x) => x.lens + ':' + x.claim).join('|'), r.deferred.map((x) => x.lens + ':' + x.claim).join('|'), r.duplicates.length]
-}
-const dup = sel([
-  c('reproduce', 'tax applied twice', 'tax.ts:88'),
-  c('claim-audit', 'TAX APPLIED TWICE', ' tax.ts:88 '),
-  c('solution-feasibility', 'tax applied twice', 'tax.ts:88'),
-  c('datadog', 'stopped when 812 merged', 'query:1'),
-], 4)
-console.log('dup_picked=' + dup[0])
-console.log('dup_count=' + dup[2])
-const floor = sel([
-  c('blast-radius', 'a', 'l1'),
-  c('solution-feasibility', 'b', 'l2'),
-  c('claim-audit', 'c', 'l3'),
-  c('reproduce', 'd', 'l4'),
-  c('merged-delta', 'e', 'l5'),
-  c('open-pr-overlap', 'f', 'l6'),
-  c('ticket-overlap', 'g', 'l7'),
-  c('amplitude', 'h', 'l8'),
-  c('datadog', 'i', 'l9'),
-], 6)
-console.log('floor_picked=' + floor[0])
-console.log('floor_deferred=' + floor[1])
-const contra = selectForRefutation([
-  c('reproduce', 'tax applied twice', 'tax.ts:88', 'confirmed'),
-  c('claim-audit', 'tax applied twice', 'tax.ts:88', 'refuted'),
-], 6)
-console.log('contra_kept=' + contra.selected.length)
-console.log('contra_dupes=' + contra.duplicates.length)
-console.log('contra_flagged=' + (contra.selected[0].contradicted_by || []).map((x) => x.lens + ':' + x.status).join(','))
-console.log('contra_not_agreement=' + (contra.selected[0].also_reported_by === undefined))
-const dupA = c('reproduce', 'same claim', 'same:1')
-const dupB = c('claim-audit', 'same claim', 'same:1')
-const allF = [dupA, dupB]
-const picked = selectForRefutation(allF, 6)
-const refuted = picked.selected.map((x) => tallyVotes(x, [kill, kill], 2))
-console.log('standing_after_refuted_dup=' + composeStanding(allF, picked.selected, picked.duplicates, refuted, []).length)
-const survived = picked.selected.map((x) => tallyVotes(x, [keep, keep], 2))
-console.log('standing_after_survived_dup=' + composeStanding(allF, picked.selected, picked.duplicates, survived, []).length)
-PROBE
+for fn in tallyVotes orderGateFindings composeGateStanding; do
+  assert_contains "js_${fn}_extracted" "function $fn" "$(cat "$WORK/tally.mjs")"
+done
+assert_contains "js_probe_extracted" "console.log('gate_orphan_why=' " "$(cat "$WORK/tally.mjs")"
 node "$WORK/tally.mjs" >"$WORK/js_reducer.txt"
 python3 -I "$SCRIPT_DIR/tests/gemini_reducer_cases.py" "$WV" "$DATA_ROOT/work-on-validate/constants.json" >"$WORK/py_reducer.txt"
 
@@ -358,32 +396,13 @@ if ! cmp -s "$WORK/js_reducer.txt" "$WORK/py_reducer.txt"; then
   diff "$WORK/js_reducer.txt" "$WORK/py_reducer.txt" >&2 || true
 fi
 assert_eq "py_reducer_matches_js" "$(cat "$WORK/js_reducer.txt")" "$(cat "$WORK/py_reducer.txt")"
+assert_eq "reducer_case_count" "49" "$(wc -l <"$WORK/py_reducer.txt" | tr -d ' ')"
 
-# The expected values of tests/work_on_validation_test.sh, so the shared lines are pinned too.
-result() { grep "^$1=" "$WORK/py_reducer.txt" | cut -d= -f2-; }
-assert_eq "both_refute_kills" "false,false,false,true" "$(result both_refute)"
-assert_eq "both_keep_survives" "true,false,false,true" "$(result both_keep)"
-assert_eq "split_is_contested" "true,true,false,true" "$(result split)"
-assert_eq "split_order_agnostic" "true,true,false,true" "$(result split_reversed)"
-assert_eq "one_dead_refutes_survives" "true,false,true,true" "$(result one_dead_refutes)"
-assert_eq "one_dead_keeps_survives" "true,false,true,true" "$(result one_dead_keeps)"
-assert_eq "both_dead_survives_unchallenged" "true,false,true,false" "$(result both_dead)"
-assert_eq "claim_preserved" "c" "$(result claim_preserved)"
-assert_eq "votes_exclude_null" "1" "$(result votes_exclude_null)"
-assert_eq "both_undecided_survives" "true,false,true,false" "$(result both_undecided)"
-assert_eq "one_undecided_cannot_be_outvoted" "true,false,true,true" "$(result one_undecided_one_kill)"
-assert_eq "undecided_excluded_from_votes" "1" "$(result undecided_not_in_votes)"
-assert_eq "dead_panel_has_reason" "panel-failed" "$(result dead_panel_why)"
-assert_eq "live_panel_has_no_reason" "true" "$(result live_panel_why)"
-assert_eq "dup_collapses_to_one_slot" "datadog:stopped when 812 merged|reproduce:tax applied twice" "$(result dup_picked)"
-assert_eq "dup_counted" "2" "$(result dup_count)"
-assert_eq "all_six_flippers_refuted" "datadog:i|amplitude:h|ticket-overlap:g|open-pr-overlap:f|merged-delta:e|reproduce:d" "$(result floor_picked)"
-assert_eq "only_non_flippers_deferred" "claim-audit:c|solution-feasibility:b|blast-radius:a" "$(result floor_deferred)"
-assert_eq "contradiction_both_survive" "2" "$(result contra_kept)"
-assert_eq "contradiction_not_deduped" "0" "$(result contra_dupes)"
-assert_eq "contradiction_flagged" "claim-audit:refuted" "$(result contra_flagged)"
-assert_eq "contradiction_not_agreement" "true" "$(result contra_not_agreement)"
-assert_eq "refuted_dup_not_revived" "0" "$(result standing_after_refuted_dup)"
-assert_eq "survived_dup_appears_once" "1" "$(result standing_after_survived_dup)"
+# Each `assert_eq "<name>" "<expected>" "$(result <key>)"` of the JS test becomes a key=expected
+# line, with backslash-continued asserts joined first, and every one must be in the Python output.
+awk '/\\$/ {sub(/\\$/, ""); buf = buf $0; next} {print buf $0; buf = ""}' "$JS_TEST" |
+  sed -nE 's/^assert_eq "[^"]*" +"([^"]*)" +"\$\(result ([a-z_]+)\)"$/\2=\1/p' >"$WORK/js_expected.txt"
+assert_eq "js_expected_count" "49" "$(wc -l <"$WORK/js_expected.txt" | tr -d ' ')"
+assert_eq "py_reducer_meets_js_expected" "" "$(grep -vxF -f "$WORK/py_reducer.txt" "$WORK/js_expected.txt" || true)"
 
 echo "gemini_workflows_test: ok"

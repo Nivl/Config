@@ -79,7 +79,8 @@ The script puts the `in-depth-review-role` persona on the line after the stamp f
 and the `in-depth-review-role-lite` persona for the rest. Roles run on `pro`, the Gemini split in row
 U1 of `future/AUDIT.md`. Pass no `model` and no `effort` in `args`. The script gives each role
 attempt a 600-second time limit and counts a timeout as a dead attempt, so a role that times out
-twice comes back `findings: null`.
+twice comes back `findings: null`. A role with no entry in `role_prompts` is not launched and
+comes back `findings: null` too.
 
 **`--ab-model`.** The value is a Gemini model name, such as `flash` or `flash_lite`. Iteration 1
 then runs instance 2 on it and instance 1 on `pro`.

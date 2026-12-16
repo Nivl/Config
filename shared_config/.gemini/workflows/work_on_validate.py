@@ -8,11 +8,12 @@ tests/gemini_workflows_test.sh runs the tallyVotes cases through both and requir
 
 What differs from Claude's engine, per the Gemini references page:
 - Each stage runs on the Gemini tier in STAGE_MODELS. Every leaf runs as type "self".
-- Each leaf has a time limit, AGENT_TIMEOUT_S. A timeout is a dead agent.
+- Each leaf has a time limit, args.agent_timeout_s (900 by default). A timeout is a dead agent.
 - A refute pass with nothing to attack starts no skeptics. CONTRACT.md allows it.
 
 MELVIN_WORKFLOW_FAKE_LEAF is the test seam. When it names an executable, each leaf runs it with
 the label, leaf type and model as arguments and the prompt on stdin, and parses what it prints.
+Real and faked results both go through the same schema check.
 """
 
 import asyncio
@@ -29,7 +30,7 @@ STAGE_MODELS = {
     "critic": "pro",
     "synthesize": "pro",
 }
-AGENT_TIMEOUT_S = 900.0
+DEFAULT_AGENT_TIMEOUT_S = 900.0
 LEAF_TYPE = "self"
 
 
@@ -104,8 +105,8 @@ _JSON_TYPES = {
 def _conforms(value, schema):
     """Check value against the JSON Schema subset the data files use.
 
-    The runtime's finish tool validates a real leaf's result. This holds the fake leaf to the same
-    bar, so a malformed answer reads as a dead agent in tests too.
+    _leaf runs this on every result, real or faked. The reads of agent payloads after _leaf rely on
+    the schemas' required keys, so a payload that fails here must read as a dead agent.
     """
     types = schema.get("type")
     if types is not None:
@@ -131,8 +132,8 @@ def _conforms(value, schema):
     return True
 
 
-async def _fake_leaf(command, prompt, schema, label, model):
-    """Run the test leaf and return its parsed, schema-checked output, or None."""
+async def _fake_leaf(command, prompt, label, model):
+    """Run the test leaf and return its parsed output, or None."""
     proc = await asyncio.create_subprocess_exec(
         command,
         label,
@@ -141,29 +142,43 @@ async def _fake_leaf(command, prompt, schema, label, model):
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
     )
-    stdout, _ = await proc.communicate(prompt.encode("utf-8"))
+    try:
+        stdout, _ = await proc.communicate(prompt.encode("utf-8"))
+    except asyncio.CancelledError:
+        # A timeout cancels the wait. Kill the leaf so it does not outlive the run.
+        proc.kill()
+        raise
     if proc.returncode != 0 or not stdout.strip():
         return None
     try:
-        out = json.loads(stdout)
+        return json.loads(stdout)
     except ValueError:
         return None
-    return out if _conforms(out, schema) else None
+
+
+FAKE_LEAF = os.environ.get("MELVIN_WORKFLOW_FAKE_LEAF")
+if FAKE_LEAF:
+    log("MELVIN_WORKFLOW_FAKE_LEAF is set, leaves are faked")
+_raw_timeout = args.get("agent_timeout_s")
+AGENT_TIMEOUT_S = DEFAULT_AGENT_TIMEOUT_S if _raw_timeout is None else float(_raw_timeout)
 
 
 async def _leaf(prompt, schema, label, stage):
     """Run one leaf and return its result, or None when it died, timed out or broke its schema."""
-    fake = os.environ.get("MELVIN_WORKFLOW_FAKE_LEAF")
     model = STAGE_MODELS[stage]
 
     async def call():
         """Start the leaf through the seam or through the runtime's agent()."""
-        if fake:
-            return await _fake_leaf(fake, prompt, schema, label, model)
+        if FAKE_LEAF:
+            return await _fake_leaf(FAKE_LEAF, prompt, label, model)
         return await agent(prompt, schema=schema, role=label, type_name=LEAF_TYPE, model=model)
 
     try:
-        return await asyncio.wait_for(call(), timeout=AGENT_TIMEOUT_S)
+        out = await asyncio.wait_for(call(), timeout=AGENT_TIMEOUT_S) if AGENT_TIMEOUT_S > 0 else await call()
+        if out is not None and not _conforms(out, schema):
+            log(f"{label} returned output that fails its schema")
+            return None
+        return out
     except asyncio.TimeoutError:
         log(f"{label} timed out after {AGENT_TIMEOUT_S:.0f}s")
         return None

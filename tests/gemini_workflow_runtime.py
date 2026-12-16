@@ -4,13 +4,18 @@ Usage: python3 -I gemini_workflow_runtime.py <script.py> <args.json>
 
 It gives the script the globals the runtime injects (args, log, phase, parallel and agent) and
 runs it with top-level await, the way the runtime does. log() and phase() lines go to stderr. What
-the script prints goes to stdout. agent() raises, because a test drives the leaves through
-MELVIN_WORKFLOW_FAKE_LEAF and a real launch would mean the seam was skipped.
+the script prints goes to stdout.
+
+agent() stands in for a real launch. When GEMINI_RUNTIME_AGENT_REPLIES names a JSON file that maps
+labels to replies, agent() returns the reply for its role label, or raises for a label the file
+lacks. That is how a test reaches the engine's non-fake path. Without the file agent() raises,
+because a test that set MELVIN_WORKFLOW_FAKE_LEAF must never get here.
 """
 
 import ast
 import asyncio
 import json
+import os
 import sys
 
 
@@ -29,9 +34,16 @@ async def parallel(items, fn):
     return list(await asyncio.gather(*(fn(item) for item in items)))
 
 
-def agent(*_args, **_kwargs):
-    """Fail the run, since no test may reach a real leaf."""
-    raise RuntimeError("agent() was called. The fake leaf seam was not used.")
+async def agent(_prompt, schema=None, role=None, type_name=None, model=None):
+    """Return the canned reply for this label, or raise when there is none."""
+    replies_path = os.environ.get("GEMINI_RUNTIME_AGENT_REPLIES")
+    if not replies_path:
+        raise RuntimeError("agent() was called. The fake leaf seam was not used.")
+    with open(replies_path, encoding="utf-8") as fh:
+        replies = json.load(fh)
+    if role not in replies:
+        raise RuntimeError(f"no canned reply for {role}")
+    return replies[role]
 
 
 async def main():

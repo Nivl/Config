@@ -81,8 +81,9 @@ PREFLIGHT-AND-VALIDATE.md's fallback: one `invoke_subagent` per lens, then the r
 synthesize passes the same way.
 
 Models follow row U1: `pro` for the lenses, triage agents, skeptics, critic and synthesizer, and
-`flash` for the telemetry probes. Each agent gets 900 seconds, and a timeout counts as an agent
-that returned nothing. A refute pass with no finding to attack starts no skeptics.
+`flash` for the telemetry probes. Each agent gets 900 seconds unless `agent_timeout_s` in `args`
+says otherwise, and a timeout counts as an agent that returned nothing. A refute pass with no
+finding to attack starts no skeptics.
 
 ## Step 2: delegating the telemetry probes and triage agents
 

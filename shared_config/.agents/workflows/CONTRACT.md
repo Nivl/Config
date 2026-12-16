@@ -5,8 +5,8 @@ engine for them. Claude's engines are the saved workflows in `shared_config/clau
 byte copies of the baseline (`tests/claude_workflows_parity_test.sh` checks this). This page states
 what any engine takes and returns, read off those two scripts. The Gemini and Codex engines are
 built against it. Gemini's are `shared_config/.gemini/workflows/review_roles.py` and
-`work_on_validate.py`, which `tests/gemini_workflows_test.sh` checks against this page. Where this page and a Claude script disagree, the script is right and this page
-is the bug.
+`work_on_validate.py`, which `tests/gemini_workflows_test.sh` checks against this page. Where this
+page and a Claude script disagree, the script is right and this page is the bug.
 
 The agent-neutral data of each batch lives in `shared_config/.agents/workflows/review-roles/` and
 `shared_config/.agents/workflows/work-on-validate/`: the schemas, the caps and constants, the lens
@@ -74,9 +74,10 @@ Each prompt's first line is this stamp, with no other text on the line:
 ```
 
 Usage accounting reads it from the first record of each agent transcript, to tie the tokens back to a
-role. Then, separated by blank lines: `common_fragment`, the role prompt, a `## Target` section
-naming the target, mode, instance number and instance count, the instructions to leave `confidence`
-null and on when to set `pattern`, and the `examined` section when set.
+role. An engine for an agent with no named agent types may put a persona block on the lines after
+the stamp, as Gemini's does. Then, separated by blank lines: `common_fragment`, the role prompt, a
+`## Target` section naming the target, mode, instance number and instance count, the instructions
+to leave `confidence` null and on when to set `pattern`, and the `examined` section when set.
 
 ### Leaf split
 

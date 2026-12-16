@@ -20,9 +20,11 @@ the shared payload in OUTPUT-JSON.md. Do not fall back to spawning the roles one
 
 Call `run_workflow` with the script path above, a short `Description`, `Cwd` set to the repo, and
 the Step 1 `args` as `Args`. Pass `role_prompts` and `common_fragment` built from the fenced blocks
-in `roles/`, as Step 1 says. The script needs both. It stops before launching anything when a role
-it would run has no entry in `role_prompts`. The script puts the common fragment ahead of each
-role prompt, so do not prepend it yourself as well.
+in `roles/`, as Step 1 says. The script needs both. A role with no entry in `role_prompts` is not
+launched. It comes back `findings: null` and `tickets_examined: null`, the log says
+`inst<N> role<R> has no prompt, recorded as missing`, and it goes in `roles_missing` like any
+other. The script puts the common fragment ahead of each role prompt, so do not prepend it yourself
+as well.
 
 The script gives each role attempt a time limit, 600 seconds unless `role_timeout_s` in `args`
 says otherwise, and counts a timeout as a dead attempt. A role that times out twice comes back

@@ -145,6 +145,9 @@ const rrScenarios = {
   check('rr_schema_FINDING', () => same(RRS().FINDING, M.FINDING))
   check('rr_schema_ROLE_OUTPUT', () => same(RRS().ROLE_OUTPUT, M.ROLE_OUTPUT))
   check('rr_MCP_ROLES', () => same(RRC().MCP_ROLES, M.MCP_ROLES))
+  // An engine reads these files and nothing else, so a key the scripts lack is drift too.
+  check('rr_schema_keys', () => same(Object.keys(RRS()).sort(), ['FINDING', 'ROLE_OUTPUT']))
+  check('rr_constants_keys', () => same(Object.keys(RRC()).sort(), ['LITE_LEAF', 'MCP_LEAF', 'MCP_ROLES', 'STAMP']))
   for (let role = 1; role <= 11; role++) {
     check(`rr_leaf_type_role${role}`, () => {
       const C = RRC()
@@ -257,6 +260,11 @@ const stateFor = (critique) => ({
     check(`wv_schema_${name}`, () => same(WS()[name], M[name]))
   }
   check('wv_schema_set_is_complete', () => Object.keys(WS()).length === 9)
+  check('wv_constants_keys', () =>
+    same(Object.keys(C()).sort(), ['CONTEXT', 'GATE_ITEM', 'LENSES', 'MAX_GATE_REFUTED', 'MAX_REFUTED', 'OMITTED', 'REFUTE_ITEM', 'REFUTE_PRIORITY', 'SKEPTICS', 'SKEPTIC_CONTEXT_WHY', 'SYNTHESIS_CONTEXT_WHY', 'TELEMETRY', 'TRIAGE']))
+  check('wv_constants_omitted_keys', () => same(Object.keys(C().OMITTED), ['branch_commits', 'missing_commits', 'missing_stat']))
+  check('wv_constants_telemetry_fields', () => C().TELEMETRY.every((t) => same(Object.keys(t), ['key', 'enabled_by'])))
+  check('wv_constants_triage_fields', () => C().TRIAGE.every((t) => same(Object.keys(t), ['key', 'kinds'])))
   check('wv_untrusted', () => M.UNTRUSTED === untrusted())
   check('wv_lens_keys', () => same(C().LENSES, M.LENSES.map((l) => l.key)))
   check('wv_lens_fields', () => M.LENSES.every((l) => same(Object.keys(l), ['key', 'ask'])))

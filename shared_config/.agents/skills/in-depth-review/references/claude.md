@@ -177,6 +177,8 @@ The `Workflow` call Step 1 item 2 makes on Claude.
    })
    ```
 
+Fill the placeholders for roles 1, 4, 10 and the fragment from the copies below.
+
 The line Step 1 prints on Claude when invoked directly by the user and the `Workflow` tool is absent.
 
 ```

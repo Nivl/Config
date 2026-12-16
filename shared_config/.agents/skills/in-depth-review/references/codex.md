@@ -10,8 +10,19 @@ unchanged. This page names only the mechanism.
   `node ~/.codex/workflows/run.mjs review-roles <request.json>`. Run it from the primary session.
 - **Delegating** is spawning a Codex subagent from `~/.codex/agents/<type>.toml`.
 
-When the runner is not installed, or Node is missing, the batch cannot run. That is the no-fanout
-abort in Step 1. Print the shared `REVIEW_UNAVAILABLE_NO_FANOUT` line, or return the shared payload
+The no-fanout abort in Step 1 fires in any of these cases:
+
+- The runner is not installed, or Node is missing.
+- You are a Codex subagent rather than the primary session. A subagent usually has Node and the
+  runner too, so having them does not mean the batch may run. Running it from a subagent nests the
+  dispatch that SKILL.md forbids, and Codex has no hook that denies it.
+- You cannot spawn a subagent from `~/.codex/agents/`, so nothing could score the findings.
+
+`agent-tools/codex.md` names no signal that marks a subagent. Treat yourself as one when your task
+came from another agent's spawn prompt rather than from the user, or when you run under a
+`~/.codex/agents/<type>.toml` definition. When you cannot tell, abort.
+
+In each case the batch must not run. Print the shared `REVIEW_UNAVAILABLE_NO_FANOUT` line, or return the shared payload
 in OUTPUT-JSON.md. Do not fall back to spawning the roles one by one as subagents. The reason in
 SKILL.md applies here too.
 
@@ -54,7 +65,10 @@ scorer tier in row U1. Do not let a scorer inherit the session's effort.
 
 ## Collecting scorer results
 
-Keep the handle each spawn returns, and wait for every outstanding handle before you pool scores.
+Keep the handle each spawn returns, and wait on the outstanding handles before you pool scores. A
+wait call that returns with no new result counts as one empty round. After three consecutive
+empty rounds, give up per COLLECTING.md. Mark every finding in each still-outstanding batch
+`unscored`, and keep collecting until your final output, since a late result still counts.
+
 A subagent that ends without returning text, or whose wait fails, has reported nothing. Mark every
-finding in its batch `unscored` per COLLECTING.md. Do not wait on a handle past the point where the
-wait call itself reports it finished or failed.
+finding in its batch `unscored` at once. It does not need the three empty rounds.

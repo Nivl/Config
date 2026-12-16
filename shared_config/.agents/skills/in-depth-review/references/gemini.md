@@ -33,8 +33,8 @@ The return has the shape Step 1 item 3 describes.
 
 Gemini has no named agent types. The script prepends the `in-depth-review-role` persona to roles 4
 and 10 and the `in-depth-review-role-lite` persona to the rest. Roles run on `pro`, the Gemini
-split in row U1 of `future/AUDIT.md`. Pass no `model` in `args` unless the script's default is
-wrong for this run.
+split in row U1 of `future/AUDIT.md`. Pass no `model` and no `effort` in `args`, as SKILL.md
+Step 1 says.
 
 Gemini has no per-agent tool allowlist, so the lite roles keep write tools. The working-tree policy
 in SKILL.md is what keeps a role from editing the checkout.

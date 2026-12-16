@@ -303,10 +303,9 @@ function gitCommonDir(cwd) {
 /**
  * Returns the codex exec argv for one leaf. The workspace is read-only, the secret paths are denied
  * and the network is off for every leaf. `readDirs` adds read access to directories outside the
- * checkout, such as a caller's prefetch dir. `--ignore-rules` skips the user's `.rules` files.
- * Their prompt rules would refuse each matching command, because a leaf has no approver.
- * `codex exec` does not take the policy from a top-level `-a`, so it is set with `-c` as well.
- * The profile denies `~/.gitconfig`, and git exits on an unreadable global config.
+ * checkout, such as a caller's prefetch dir. `--ignore-rules` skips the execpolicy `.rules` files.
+ * A leaf has no approver, so a prompt rule there blocks the command.
+ * The approval policy is set with `-c` because a live `codex exec` run ignored the top-level `-a`.
  */
 export function codexArgs({ cwd, schemaFile, finalFile, model, effort, readDirs = [] }) {
   const workspaceRules = [
@@ -333,6 +332,7 @@ export function codexArgs({ cwd, schemaFile, finalFile, model, effort, readDirs 
     '-c', `permissions.melvin-leaf = ${profile}`,
     '-c', 'shell_environment_policy.inherit = "core"',
     // inherit = "core" drops LEAF_ENV from the leaf's shell, and run.mjs's nested-batch check reads it.
+    // The profile denies ~/.gitconfig, and git exits when it cannot read its global config.
     '-c', `shell_environment_policy.set = { ${LEAF_ENV} = "1", GIT_CONFIG_GLOBAL = "/dev/null" }`,
     '-c', 'shell_environment_policy.ignore_default_excludes = false',
     '-c', 'shell_environment_policy.experimental_use_profile = false',

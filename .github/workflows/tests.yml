@@ -96,11 +96,12 @@ jobs:
         run: bash tests/read_guard_test.sh
 
   deny-review-in-workflow-hook:
-    name: deny-review-in-workflow hook test (matrix: ${{ matrix.hook_root }})
+    name: deny-review-in-workflow hook test (matrix: ${{ matrix.hook_root }}, ${{ matrix.skills_root }})
     runs-on: macos-latest
     strategy:
       matrix:
         hook_root: [old, new]
+        skills_root: [old, new]
 
     steps:
       - name: Check out repository
@@ -109,6 +110,7 @@ jobs:
       - name: Run deny-review-in-workflow test
         env:
           HOOK_ROOT: ${{ matrix.hook_root == 'new' && format('{0}/shared_config/.agents/hooks', github.workspace) || '' }}
+          SKILLS_ROOT: ${{ matrix.skills_root == 'new' && format('{0}/shared_config/.agents/skills', github.workspace) || '' }}
         run: bash tests/deny_review_in_workflow_test.sh
 
   ask-prose-claims-hook:
@@ -192,11 +194,12 @@ jobs:
         run: bash tests/require_run_log_complete_test.sh
 
   usage-lines-hook:
-    name: usage-lines hook test (matrix: ${{ matrix.hook_root }})
+    name: usage-lines hook test (matrix: ${{ matrix.hook_root }}, ${{ matrix.skills_root }})
     runs-on: macos-latest
     strategy:
       matrix:
         hook_root: [old, new]
+        skills_root: [old, new]
 
     steps:
       - name: Check out repository
@@ -205,6 +208,7 @@ jobs:
       - name: Run usage-lines test
         env:
           HOOK_ROOT: ${{ matrix.hook_root == 'new' && format('{0}/shared_config/claude_new/hooks', github.workspace) || '' }}
+          SKILLS_ROOT: ${{ matrix.skills_root == 'new' && format('{0}/shared_config/.agents/skills', github.workspace) || '' }}
         run: bash tests/usage_lines_test.sh
 
   claude-frozen:
@@ -279,28 +283,38 @@ jobs:
   # no zsh, no brew and no darwin build tag, so it behaves identically and
   # Linux minutes bill at a tenth the rate.
   open-ticket-contract:
-    name: open-ticket contract test
+    name: open-ticket contract test (matrix: ${{ matrix.skills_root }})
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        skills_root: [old, new]
 
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
 
       - name: Run open-ticket contract test
+        env:
+          SKILLS_ROOT: ${{ matrix.skills_root == 'new' && format('{0}/shared_config/.agents/skills', github.workspace) || '' }}
         run: bash tests/open_ticket_contract_test.sh
 
   # ubuntu, unlike the hook tests above. Those need macOS for zsh, brew, or -tags darwin. This one is
   # bash plus sed, awk, tr, diff and node --check, and the test deliberately avoids in-place sed, so it
   # behaves identically and Linux minutes bill at a tenth the rate.
   work-on-validation:
-    name: work-on validation script test
+    name: work-on validation script test (matrix: ${{ matrix.skills_root }})
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        skills_root: [old, new]
 
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
 
       - name: Run work-on validation test
+        env:
+          SKILLS_ROOT: ${{ matrix.skills_root == 'new' && format('{0}/shared_config/.agents/skills', github.workspace) || '' }}
         run: bash tests/work_on_validation_test.sh
 
   go-unit:
@@ -403,3 +417,9 @@ jobs:
 
       - name: Run skills-coverage self-test
         run: bash tests/skills_coverage_test.sh --self-test
+
+      - name: Compare each ported skill to its baseline
+        run: |
+          for skill in rpe writing-work-docs open-pr fix-pr gh-style-review in-depth-review pr-review review-and-fix work-on take-over open-ticket; do
+            bash tests/skills_coverage_test.sh "$skill"
+          done

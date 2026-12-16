@@ -1,8 +1,8 @@
 # Claude
 
-How Claude Code carries out the steps of [SKILL.md](../SKILL.md) that differ per agent. Claude's
-text here is the baseline skill's text, so a Claude run behaves as it did before the port. The
-verbs are in `~/.melvin/config/shared_config/.agents/agent-tools/claude-code.md`. Where this page
+How Claude Code carries out the steps of [SKILL.md](../SKILL.md) that differ per agent. This page
+quotes the baseline where it replaced a passage, so a Claude run follows the baseline text there.
+The verbs are in `~/.melvin/config/shared_config/.agents/agent-tools/claude-code.md`. Where this page
 quotes a baseline passage, follow the quote in place of the neutral passage it replaces.
 
 ## Scratch directory
@@ -46,14 +46,14 @@ The baseline sentence:
 
 ## Step 0 item 2: the hook and the backstop
 
-The `deny-review-in-workflow` hook is registered for Claude. The baseline paragraphs:
+The `deny-review-in-workflow` hook is registered for Claude. The baseline sentences:
 
-**The primary control is the hook, not this check.** `open-ticket` sits in `DENIED_SKILLS` in
-`shared_config/.claude/hooks/deny-review-in-workflow.py`, so a `Workflow` whose text names this skill
-is denied before it starts.
+> **The primary control is the hook, not this check.** `open-ticket` sits in `DENIED_SKILLS` in
+> `shared_config/.claude/hooks/deny-review-in-workflow.py`, so a `Workflow` whose text names this
+> skill is denied before it starts.
 
-**There is no probe for this, so the check is weaker than it looks.** `in-depth-review` keys on an
-absent `Agent` tool, which is a signal it can test for.
+> **There is no probe for this, so the check is weaker than it looks.** `in-depth-review` keys on an
+> absent `Agent` tool, which is a signal it can test for.
 
 ## Step 4: the five readers and the inline fallback
 

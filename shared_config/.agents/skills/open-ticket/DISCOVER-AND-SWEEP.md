@@ -77,7 +77,7 @@ agent that runs the skill without ever naming it. A run reached that way arrives
 behind it and nothing else in front of Step 10.
 
 **There is no probe for this, so the check is weaker than it looks.** `in-depth-review` keys on
-being unable to delegate, which is a signal it can test for. Nothing reports whether a human is reachable,
+whether it can delegate, which is a signal it can test for. Nothing reports whether a human is reachable,
 so this one is a judgement the run makes about its own context. If the run cannot tell, it stops.
 Guessing wrong creates Jira issues with nobody having approved them, and a creation has no rollback.
 

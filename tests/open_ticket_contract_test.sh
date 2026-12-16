@@ -39,10 +39,16 @@ done
 
 # A ported tree names the scratch directory as `<scratch>` and resolves it on each agent's
 # references page. The baseline tree spells out /tmp/claude. The scratch-path needles below use
-# whichever spelling the tree under test writes.
+# whichever spelling the tree under test writes. Each token keys on the references page of the skill
+# whose file the needle reads, so WORK_ON_SCRATCH follows work-on and SCRATCH follows open-ticket.
+CLAUDE_PAGE="$SKILL_DIR/references/claude-code.md"
 SCRATCH="/tmp/claude"
-if [[ -f "$SKILL_DIR/references/claude-code.md" ]]; then
+if [[ -f "$CLAUDE_PAGE" ]]; then
   SCRATCH="<scratch>"
+fi
+WORK_ON_SCRATCH="/tmp/claude"
+if [[ -f "$(dirname "$DB_QUERIES_MD")/references/claude-code.md" ]]; then
+  WORK_ON_SCRATCH="<scratch>"
 fi
 
 flatten() { tr '\n' ' ' <"$1" | tr -s ' '; }
@@ -625,7 +631,7 @@ DB_QUERIES_FLAT="$(flatten "$DB_QUERIES_MD")"
 
 # The file has to name open-ticket's handoff path, or a run reading it writes the
 # work-on-<KEY> name and has no key to put in it.
-assert_contains "dbq_names_open_ticket_handoff" "$SCRATCH/open-ticket-<slug>-queries.sql" "$DB_QUERIES_FLAT"
+assert_contains "dbq_names_open_ticket_handoff" "$WORK_ON_SCRATCH/open-ticket-<slug>-queries.sql" "$DB_QUERIES_FLAT"
 
 # Both callers are named in the opening, so a reader arriving from open-ticket is not
 # reading a document that says it is about a different skill.
@@ -634,5 +640,14 @@ assert_contains "dbq_serves_both_skills" "\`open-ticket\` reads it from Step 4" 
 # The loop's endings are what gate the TODO(user): line at the other end. Lose this
 # sentence and the two endings read as examples rather than as the only two.
 assert_contains "dbq_two_endings_gate_the_todo" "These two endings are the only things that turn a number into a \`TODO(user):\` line." "$DB_QUERIES_FLAT"
+
+# ---- references/claude-code.md, on a ported tree only ----
+# The shared pages write <scratch>, so on Claude the real paths live only in this page's quotes.
+# Drop a quote and a Claude run has no plan-file or handoff path that matches the baseline.
+if [[ -f "$CLAUDE_PAGE" ]]; then
+  CLAUDE_FLAT="$(flatten "$CLAUDE_PAGE")"
+  assert_contains "cc_plan_path" "/tmp/claude/open-ticket-<slug>-plan.md" "$CLAUDE_FLAT"
+  assert_contains "cc_handoff_path" "/tmp/claude/open-ticket-<slug>-queries.sql" "$CLAUDE_FLAT"
+fi
 
 echo "open_ticket_contract_test: ok"

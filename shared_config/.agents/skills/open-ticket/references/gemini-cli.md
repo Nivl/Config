@@ -32,9 +32,10 @@ every rule in CREATE-FIELDS.md still hold. Only the call shape changes.
 - **Edit, the second call.** `editJiraIssue` takes `fields` as a list of `{ id, value }` entries, such
   as `[{ id: "description", value: "..." }, { id: "customfield_10028", value: 5 }]`. An object map
   fails the call.
-- **Step 2's sprint read.** When the search returns no `customfield_10021`, read the sprint history
-  at `fields.customFields.Sprint.value`, the shape G26 records for this server, before concluding
-  the user has no active sprint.
+- **Step 2's sprint read.** When the search returns no `customfield_10021`, re-read one returned
+  issue with `getJiraIssue` and `view: "full"`, and apply Step 2's `state == "active"` filter to
+  `fields.customFields.Sprint.value`, the shape G26 records for this server. Do that before
+  concluding the user has no active sprint. This fallback is unverified on a real Gemini run.
 - **Step 11's read-back.** Follow the Gemini shapes in `../work-on/references/gemini-cli.md`,
   "Atlassian MCP call shapes", for reading a description back.
 

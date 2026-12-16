@@ -85,5 +85,5 @@ func TestPermissionsFile_GapCounts(t *testing.T) {
 	_, pg := CodexProfile(pf.Effective(permset.Codex))
 	_, gg := GeminiPermissions(pf.Effective(permset.Gemini))
 	t.Logf("codex rules gaps=%d profile gaps=%d gemini gaps=%d", len(cg), len(pg), len(gg))
-	assert.Equal(t, [3]int{68, 0, 223}, [3]int{len(cg), len(pg), len(gg)})
+	assert.Equal(t, [3]int{245, 0, 223}, [3]int{len(cg), len(pg), len(gg)})
 }

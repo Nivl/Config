@@ -19,7 +19,7 @@ type Gap struct {
 const (
 	reasonMidWildcard   = "wildcard anywhere but the end of the command is not supported"
 	reasonNoTranslation = "no translation for this rule type"
-	reasonShellMeta     = "quotes, $, =, |, &, ;, < and > cannot be matched by a command prefix"
+	reasonShellMeta     = "quotes, backticks, backslashes, $, =, |, &, ;, < and > cannot be matched by a command prefix"
 	reasonExact         = "exact-match rule, but the target matches by prefix only"
 	reasonAlwaysGap     = "can print a token or rewrite the agent permissions"
 )

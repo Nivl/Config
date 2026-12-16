@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -89,19 +90,17 @@ type narrower struct {
 }
 
 // firstUncoveredNarrower returns the first ask or deny rule that narrows the
-// allow prefix and that Codex does not enforce, or "". A rule narrows an allow
-// when it starts with a wildcard or its first token has the allow's basename.
+// allow prefix and that Codex does not enforce, or "". See narrows for what
+// narrows an allow. Codex prefix-matches argv[0] as spelled, so a translated
+// rule enforces only an allow whose first token is spelled the same.
 func firstUncoveredNarrower(allow []string, ns []narrower, covered map[string]bool) string {
 	for _, n := range ns {
 		fields := strings.Fields(n.arg)
-		if len(fields) == 0 {
+		if len(fields) == 0 || !narrows(fields[0], allow[0]) {
 			continue
 		}
-		if !strings.HasPrefix(fields[0], "*") && filepath.Base(fields[0]) != filepath.Base(allow[0]) {
-			continue
-		}
-		if _, reason := bashTokens(n.arg, n.list); reason == "" {
-			continue // Codex writes it as its own prefix_rule.
+		if _, reason := bashTokens(n.arg, n.list); reason == "" && fields[0] == allow[0] {
+			continue // Codex writes it as its own prefix_rule for this argv[0].
 		}
 		if n.list == "deny" && denyCovered(fields, covered) {
 			continue
@@ -111,19 +110,41 @@ func firstUncoveredNarrower(allow []string, ns []narrower, covered map[string]bo
 	return ""
 }
 
+// narrows reports whether a rule whose first token is first may narrow an
+// allow whose first token is allow0. It does when the token has a wildcard, ends
+// in a slash and is a string prefix of allow0, or has allow0's basename.
+func narrows(first, allow0 string) bool {
+	switch {
+	case strings.Contains(first, "*"):
+		return true
+	case strings.HasSuffix(first, "/"):
+		return strings.HasPrefix(allow0, first)
+	default:
+		return filepath.Base(first) == filepath.Base(allow0)
+	}
+}
+
 // denyCovered reports whether every path a leading-wildcard deny names is
-// denied by the Codex profile.
+// denied by the Codex profile. A trailing "/*" means the contents of a denied
+// directory. Any other "*" is not covered. The one workspace glob accepted is
+// the bare token ".env".
 func denyCovered(fields []string, covered map[string]bool) bool {
 	if fields[0] != "*" {
 		return false
 	}
 	paths := 0
 	for _, f := range fields[1:] {
-		f = strings.TrimSuffix(strings.TrimSuffix(f, "*"), "/")
-		if f == "" {
+		if f == "*" {
 			continue
 		}
+		f = strings.TrimSuffix(f, "/*")
+		if strings.Contains(f, "*") {
+			return false
+		}
 		paths++
+		if f == ".env" && slices.Contains(codexWorkspaceDeny, ".env") {
+			continue
+		}
 		if !covered[f] {
 			return false
 		}
@@ -131,15 +152,11 @@ func denyCovered(fields []string, covered map[string]bool) bool {
 	return paths > 0
 }
 
-// codexCoveredPaths returns the paths the Codex profile denies reading: the
-// filesystem denies plus the :workspace_roots globs.
+// codexCoveredPaths returns the paths the Codex profile denies reading.
 func codexCoveredPaths(eff permset.Lists) map[string]bool {
 	out := map[string]bool{}
 	for _, d := range codexReadDeny(eff) {
 		out[d] = true
-	}
-	for _, g := range codexWorkspaceDeny {
-		out[g] = true
 	}
 	return out
 }

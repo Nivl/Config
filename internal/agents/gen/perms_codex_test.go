@@ -83,7 +83,7 @@ prefix_rule(pattern=["git", "add"], decision="allow")
 func TestCodexRules_LeadingWildcardDenyNarrowsEveryAllowUnlessCovered(t *testing.T) {
 	covered, _ := CodexRules(lists(
 		[]string{"Bash(cat *)"},
-		[]string{"Bash(* .env *)", "Bash(* ~/.ssh/*)", "Bash(* ~/.netrc*)", "Read(~/.ssh/**)", "Read(~/.netrc)"},
+		[]string{"Bash(* .env *)", "Bash(* ~/.ssh/*)", "Read(~/.ssh/**)", "Read(~/.netrc)"},
 	))
 	assert.Equal(t, "prefix_rule(pattern=[\"cat\"], decision=\"allow\")\n", string(covered))
 
@@ -153,4 +153,57 @@ func TestCodexProfile_ParsesAndMatchesPort(t *testing.T) {
 	roots := fs[":workspace_roots"].(map[string]any)
 	assert.Equal(t, "read", roots[".git"])
 	assert.Len(t, roots, len(codexWorkspaceDeny)+1)
+}
+
+// TestCodexRules_NetrcGlobDenyIsNotCovered checks a trailing bare "*" is not a
+// profile deny, since the profile denies ~/.netrc only as an exact file.
+func TestCodexRules_NetrcGlobDenyIsNotCovered(t *testing.T) {
+	rules, gaps := CodexRules(lists(
+		[]string{"Bash(cat *)"},
+		[]string{"Bash(* ~/.netrc*)", "Read(~/.netrc)"},
+	))
+	assert.Equal(t, "prefix_rule(pattern=[\"cat\"], decision=\"prompt\")\n", string(rules))
+	assert.Len(t, gaps, 2)
+}
+
+// TestCodexRules_WorkspaceGlobsOnlyCoverDotEnv checks another workspace glob
+// name does not count as a covered path.
+func TestCodexRules_WorkspaceGlobsOnlyCoverDotEnv(t *testing.T) {
+	rules, _ := CodexRules(lists([]string{"Bash(cat *)"}, []string{"Bash(* id_rsa *)"}))
+	assert.Equal(t, "prefix_rule(pattern=[\"cat\"], decision=\"prompt\")\n", string(rules))
+}
+
+// TestCodexRules_NarrowerMustMatchArgv0Exactly checks a translated ask on
+// "foo" does not enforce an allow on "/usr/bin/foo".
+func TestCodexRules_NarrowerMustMatchArgv0Exactly(t *testing.T) {
+	rules, _ := CodexRules(permset.Lists{
+		Allow: []string{"Bash(/usr/bin/foo *)", "Bash(foo *)"},
+		Ask:   []string{"Bash(foo *)"},
+		Deny:  nil,
+	})
+	assert.Equal(t, `prefix_rule(pattern=["/usr/bin/foo"], decision="prompt")
+prefix_rule(pattern=["foo"], decision="allow")
+prefix_rule(pattern=["foo"], decision="prompt")
+`, string(rules))
+}
+
+// TestCodexRules_WildcardAndSlashFirstTokensNarrow checks a "*" inside the first
+// token narrows every allow, and a trailing slash narrows by string prefix.
+func TestCodexRules_WildcardAndSlashFirstTokensNarrow(t *testing.T) {
+	mid, _ := CodexRules(permset.Lists{
+		Allow: []string{"Bash(cat *)"},
+		Ask:   []string{"Bash(c*t foo)"},
+		Deny:  nil,
+	})
+	assert.Equal(t, "prefix_rule(pattern=[\"cat\"], decision=\"prompt\")\n", string(mid))
+
+	slash, _ := CodexRules(permset.Lists{
+		Allow: []string{"Bash(/opt/homebrew/bin/gh pr view *)", "Bash(/usr/bin/cat *)"},
+		Ask:   []string{"Bash(/opt/homebrew/bin/ *)"},
+		Deny:  nil,
+	})
+	assert.Equal(t, `prefix_rule(pattern=["/opt/homebrew/bin/gh", "pr", "view"], decision="prompt")
+prefix_rule(pattern=["/usr/bin/cat"], decision="allow")
+prefix_rule(pattern=["/opt/homebrew/bin/"], decision="prompt")
+`, string(slash))
 }

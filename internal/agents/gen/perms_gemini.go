@@ -6,6 +6,17 @@ import (
 	"github.com/Nivl/config/internal/agents/permset"
 )
 
+// reasonGeminiUnsafe is the gap reason for a Bash allow outside geminiSafeBash.
+const reasonGeminiUnsafe = "no Gemini deny or sandbox to narrow it"
+
+// geminiSafeBash names the Bash allow rules, in Claude syntax, that are safe to
+// grant on Gemini without the ask and deny rules that narrow them in Claude.
+// Gemini has no ask list, no deny output and no sandbox, so a Bash allow is a
+// gap unless it is listed here. The set is empty, so Gemini prompts for every
+// command. Add a rule only after checking it can neither read arbitrary files
+// nor run code.
+var geminiSafeBash = map[string]struct{}{}
+
 // GeminiPermissions translates the allow list of eff to Gemini permission
 // entries. Gemini has no ask list and the output holds no deny entries, so
 // every ask and deny rule is a gap.
@@ -40,9 +51,12 @@ func geminiEntry(rule string) (entry, reason string) {
 	}
 	switch p.kind {
 	case kindBash:
-		tokens, fine := bashTokens(p.arg)
-		if !fine {
-			return "", reasonMidWildcard
+		tokens, why := bashTokens(p.arg, "allow")
+		if why != "" {
+			return "", why
+		}
+		if _, safe := geminiSafeBash[rule]; !safe {
+			return "", reasonGeminiUnsafe
 		}
 		return "command(" + strings.Join(tokens, " ") + ")", ""
 	case kindWebFetch:

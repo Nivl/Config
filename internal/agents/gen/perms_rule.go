@@ -1,6 +1,7 @@
 package gen
 
 import (
+	"path/filepath"
 	"strings"
 )
 
@@ -18,6 +19,9 @@ type Gap struct {
 const (
 	reasonMidWildcard   = "wildcard anywhere but the end of the command is not supported"
 	reasonNoTranslation = "no translation for this rule type"
+	reasonShellMeta     = "quotes, $, =, |, &, ;, < and > cannot be matched by a command prefix"
+	reasonExact         = "exact-match rule, but the target matches by prefix only"
+	reasonAlwaysGap     = "can print a token or rewrite the agent permissions"
 )
 
 // ruleKind names the tool a Claude permission rule targets.
@@ -48,23 +52,53 @@ func parseRule(rule string) (parsedRule, bool) {
 	return parsedRule{kind: ruleKind(rule[:open]), arg: rule[open+1 : len(rule)-1]}, true
 }
 
+// bashMetaChars are characters whose meaning a prefix match cannot keep.
+const bashMetaChars = "\"'`$=|&;<>\\"
+
 // bashTokens turns a Bash rule argument into command tokens. A final "*" token
-// is dropped because both targets match by prefix. It reports false when a
-// wildcard remains anywhere else, or when no token is left.
-func bashTokens(arg string) ([]string, bool) {
-	tokens := strings.Fields(arg)
+// is dropped because both targets match by prefix. A non-empty reason means
+// the rule is a gap. An allow rule with no trailing "*" is an exact match in
+// Claude, so it is a gap for a prefix-only target. An ask or deny rule of that
+// shape stays a prefix rule, which is the stricter reading.
+func bashTokens(arg, list string) (tokens []string, reason string) {
+	if strings.ContainsAny(arg, bashMetaChars) {
+		return nil, reasonShellMeta
+	}
+	tokens = strings.Fields(arg)
+	exact := true
 	if n := len(tokens); n > 0 && tokens[n-1] == "*" {
 		tokens = tokens[:n-1]
+		exact = false
 	}
 	if len(tokens) == 0 {
-		return nil, false
+		return nil, reasonMidWildcard
 	}
 	for _, t := range tokens {
 		if strings.Contains(t, "*") {
-			return nil, false
+			return nil, reasonMidWildcard
 		}
 	}
-	return tokens, true
+	if list != "allow" {
+		return tokens, ""
+	}
+	if exact {
+		return nil, reasonExact
+	}
+	if isAlwaysGap(tokens) {
+		return nil, reasonAlwaysGap
+	}
+	return tokens, ""
+}
+
+// isAlwaysGap reports whether an allow prefix is never translated. `gh auth`
+// reaches `gh auth status --show-token`, which prints the token, and
+// `melvin-config` can rewrite the agent's own permissions.
+func isAlwaysGap(tokens []string) bool {
+	first := filepath.Base(tokens[0])
+	if first == "melvin-config" {
+		return true
+	}
+	return first == "gh" && len(tokens) > 1 && tokens[1] == "auth"
 }
 
 // listRules pairs each list name with its rules, in allow, ask, deny order.

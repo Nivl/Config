@@ -14,16 +14,16 @@ import (
 // TestCodexRules_Translation checks the exact output for each Bash row.
 func TestCodexRules_Translation(t *testing.T) {
 	eff := permset.Lists{
-		Allow: []string{"Bash(git add *)", "Bash(pwd)", "Bash(/opt/homebrew/bin/go test *)"},
-		Ask:   []string{"Bash(curl *)"},
-		Deny:  []string{"Bash(rm -rf /)"},
+		Allow: []string{"Bash(git add *)", "Bash(/opt/homebrew/bin/go test *)"},
+		Ask:   []string{"Bash(curl *)", "Bash(pwd)"},
+		Deny:  []string{"Bash(rm -rf *)"},
 	}
 	rules, gaps := CodexRules(eff)
 	assert.Equal(t, `prefix_rule(pattern=["git", "add"], decision="allow")
-prefix_rule(pattern=["pwd"], decision="allow")
 prefix_rule(pattern=["/opt/homebrew/bin/go", "test"], decision="allow")
 prefix_rule(pattern=["curl"], decision="prompt")
-prefix_rule(pattern=["rm", "-rf", "/"], decision="forbidden")
+prefix_rule(pattern=["pwd"], decision="prompt")
+prefix_rule(pattern=["rm", "-rf"], decision="forbidden")
 `, string(rules))
 	assert.Empty(t, gaps)
 }
@@ -37,6 +37,65 @@ func TestCodexRules_LeadingWildcardIsGap(t *testing.T) {
 	assert.Empty(t, rules)
 	require.Len(t, gaps, 4)
 	assert.Equal(t, Gap{Rule: "Bash(* .env *)", List: "deny", Reason: reasonMidWildcard}, gaps[3])
+}
+
+// TestCodexRules_ExactAndMetaAndAlwaysGaps checks exact allows, shell syntax and
+// the two never-translated prefixes are gaps.
+func TestCodexRules_ExactAndMetaAndAlwaysGaps(t *testing.T) {
+	rules, gaps := CodexRules(lists([]string{
+		"Bash(pwd)", "Bash(git stash list)", "Bash(echo $HOME *)", "Bash(a | b *)",
+		"Bash(gh auth status *)", "Bash(melvin-config *)", "Bash(/opt/homebrew/bin/melvin-config *)",
+	}, nil))
+	assert.Empty(t, rules)
+	assert.Equal(t, []string{
+		reasonExact, reasonExact, reasonShellMeta, reasonShellMeta, reasonAlwaysGap, reasonAlwaysGap, reasonAlwaysGap,
+	}, gapReasons(gaps))
+}
+
+// gapReasons lists the reason of each gap.
+func gapReasons(gaps []Gap) []string {
+	out := make([]string, len(gaps))
+	for i, g := range gaps {
+		out[i] = g.Reason
+	}
+	return out
+}
+
+// TestCodexRules_UncoveredNarrowerDowngradesAllowToPrompt checks an untranslatable
+// ask narrows allows that share its command basename.
+func TestCodexRules_UncoveredNarrowerDowngradesAllowToPrompt(t *testing.T) {
+	rules, gaps := CodexRules(permset.Lists{
+		Allow: []string{"Bash(/usr/bin/find *)", "Bash(find *)", "Bash(go test *)", "Bash(git add *)"},
+		Ask:   []string{"Bash(find *-delete*)", "Bash(go build ../*)"},
+		Deny:  nil,
+	})
+	assert.Equal(t, `prefix_rule(pattern=["/usr/bin/find"], decision="prompt")
+prefix_rule(pattern=["find"], decision="prompt")
+prefix_rule(pattern=["go", "test"], decision="prompt")
+prefix_rule(pattern=["git", "add"], decision="allow")
+`, string(rules))
+	require.Len(t, gaps, 5) // three downgrades and two untranslatable asks
+	assert.Contains(t, gaps[0].Reason, "Bash(find *-delete*)")
+}
+
+// TestCodexRules_LeadingWildcardDenyNarrowsEveryAllowUnlessCovered checks the
+// profile covers a deny only when each path it names is a profile deny.
+func TestCodexRules_LeadingWildcardDenyNarrowsEveryAllowUnlessCovered(t *testing.T) {
+	covered, _ := CodexRules(lists(
+		[]string{"Bash(cat *)"},
+		[]string{"Bash(* .env *)", "Bash(* ~/.ssh/*)", "Bash(* ~/.netrc*)", "Read(~/.ssh/**)", "Read(~/.netrc)"},
+	))
+	assert.Equal(t, "prefix_rule(pattern=[\"cat\"], decision=\"allow\")\n", string(covered))
+
+	uncovered, gaps := CodexRules(lists(
+		[]string{"Bash(cat *)"},
+		[]string{"Bash(* ~/.ssh/*)", "Bash(* ~/.ssh/* /etc/*)"},
+	))
+	assert.Equal(t, "prefix_rule(pattern=[\"cat\"], decision=\"prompt\")\n", string(uncovered))
+	assert.Len(t, gaps, 3)
+
+	bare, _ := CodexRules(lists([]string{"Bash(cat *)"}, []string{"Bash(* *)"}))
+	assert.Equal(t, "prefix_rule(pattern=[\"cat\"], decision=\"prompt\")\n", string(bare))
 }
 
 // TestCodexRules_OtherRuleTypes checks Skill, WebFetch and Read allow are gaps and Read deny is not.

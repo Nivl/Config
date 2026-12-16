@@ -124,7 +124,7 @@ Generated files start with no header comment, because JSON can't carry one and C
 - [ ] **Step 2:** Run. Expected: FAIL.
 - [ ] **Step 3:** Implement. `settings.base.json` is the baseline `settings.json` minus `permissions.allow`, `permissions.ask`, `permissions.deny`, `permissions.additionalDirectories` and `hooks`.
 - [ ] **Step 4:** Run. Expected: PASS.
-- [ ] **Step 5:** Move every `claude` rule whose Codex and Gemini translations are both non-gaps into `shared`. Then re-run `TestSeed_EffectiveClaudeEqualsBaselineSettings` and `TestClaudeSettings_Parity`. Expected: PASS, because Claude's effective lists are unchanged.
+- [ ] **Step 5:** Move every `claude` allow rule that is a Bash prefix rule (no leading or inner wildcard) into `shared`. `shared` means rules every agent should honor, and each agent translation fails closed, so a shared rule may be a gap or a prompt for an agent. Copy the Claude ask and deny lists into `codex`, because the Codex translation reads them. Then re-run `TestSeed_EffectiveClaudeEqualsBaselineSettings` and `TestClaudeSettings_Parity`. Expected: PASS, because Claude's effective lists are unchanged.
 - [ ] **Step 6:** Commit: `feat(agents): translate permissions and hook registration per agent`.
 
 ### Task 4: `melvin-config agents generate [--check]` and the drift test

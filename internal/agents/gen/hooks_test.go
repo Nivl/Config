@@ -99,8 +99,12 @@ func TestCodexHooks_MatchesPortRegistrations(t *testing.T) {
 		for event, groups := range f.Hooks {
 			for _, g := range groups {
 				for _, h := range g.Hooks {
-					base := filepath.Base(strings.Fields(h.Command)[1])
-					if strings.HasPrefix(h.Command, "bash ") || base == "checkout-root.py" {
+					fields := strings.Fields(h.Command)
+					if len(fields) < 2 || fields[0] == "bash" {
+						continue
+					}
+					base := filepath.Base(fields[1])
+					if base == "checkout-root.py" {
 						continue
 					}
 					assert.Equal(t, 10, h.Timeout)

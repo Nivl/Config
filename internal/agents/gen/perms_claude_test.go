@@ -3,7 +3,7 @@ package gen
 import (
 	"encoding/json"
 	"os"
-	"strings"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -26,33 +26,32 @@ func TestClaudeSettings_Parity(t *testing.T) {
 	got, err := ClaudeSettings(base, pf.Effective(permset.Claude), pf.AdditionalDirectories, loadRegistry(t))
 	require.NoError(t, err)
 
-	// Rewrite the baseline's hook commands to the registry's spelling.
-	mapped := strings.ReplaceAll(string(baseline),
-		"/Users/melvin/.melvin/config/shared_config/.claude/hooks/", "")
 	var want, have map[string]any
-	require.NoError(t, json.Unmarshal([]byte(mapped), &want))
+	require.NoError(t, json.Unmarshal(baseline, &want))
 	require.NoError(t, json.Unmarshal(got, &have))
 
-	wantHooks := want["hooks"].(map[string]any)
-	haveHooks := have["hooks"].(map[string]any)
-	require.Len(t, haveHooks, len(wantHooks))
-	for event, groups := range wantHooks {
-		wantGroups := groups.([]any)
-		haveGroups := haveHooks[event].([]any)
-		require.Len(t, haveGroups, len(wantGroups), event)
-		for i := range wantGroups {
-			w := wantGroups[i].(map[string]any)
-			h := haveGroups[i].(map[string]any)
-			assert.Equal(t, w["matcher"], h["matcher"], event)
-			wc := w["hooks"].([]any)[0].(map[string]any)
-			hc := h["hooks"].([]any)[0].(map[string]any)
-			name := wc["command"].(string)
-			assert.Equal(t, "$HOME/.melvin/config/shared_config/", hc["command"].(string)[:len("$HOME/.melvin/config/shared_config/")])
-			assert.True(t, strings.HasSuffix(hc["command"].(string), "/"+name), "%s vs %s", hc["command"], name)
-			assert.Equal(t, wc["type"], hc["type"])
-			assert.NotContains(t, hc, "timeout")
+	// Map each baseline hook command to the registry's exact command, then
+	// compare the whole hooks tree.
+	const oldRoot = "/Users/melvin/.melvin/config/shared_config/.claude/hooks/"
+	newCommand := map[string]string{}
+	for _, e := range loadRegistry(t) {
+		if e.Claude != nil {
+			newCommand[oldRoot+filepath.Base(e.File)] = "$HOME/.melvin/config/shared_config/" + e.File
 		}
 	}
+	wantHooks, ok := want["hooks"].(map[string]any)
+	require.True(t, ok)
+	for _, groups := range wantHooks {
+		for _, g := range groups.([]any) {
+			for _, c := range g.(map[string]any)["hooks"].([]any) {
+				cmd := c.(map[string]any)
+				mapped, found := newCommand[cmd["command"].(string)]
+				require.True(t, found, "no registry entry for %v", cmd["command"])
+				cmd["command"] = mapped
+			}
+		}
+	}
+	assert.Equal(t, wantHooks, have["hooks"])
 
 	wantPerms := want["permissions"].(map[string]any)
 	havePerms := have["permissions"].(map[string]any)

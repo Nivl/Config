@@ -3,6 +3,7 @@ package gen
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -11,44 +12,54 @@ import (
 	"github.com/Nivl/config/internal/agents/permset"
 )
 
-// TestPermissionsFile_SharedRulesTranslateEverywhere checks every shared rule
-// is a gap for no agent, and that no Claude-only allow rule is translatable by
-// both Codex and Gemini.
-func TestPermissionsFile_SharedRulesTranslateEverywhere(t *testing.T) {
+// loadPerms reads the committed permissions.json.
+func loadPerms(t *testing.T) *permset.File {
+	t.Helper()
 	pf, err := permset.Load(repoPath("shared_config/.agents/permissions.json"))
 	require.NoError(t, err)
-	require.NotEmpty(t, pf.Shared.Allow)
-
-	_, codexGaps := CodexRules(pf.Shared)
-	_, geminiGaps := GeminiPermissions(pf.Shared)
-	assert.Empty(t, codexGaps)
-	assert.Empty(t, geminiGaps)
-
-	only := lists(pf.PerAgent[permset.Claude].Allow, nil)
-	_, codexOnly := CodexRules(only)
-	_, geminiOnly := GeminiPermissions(only)
-	codexGapSet := map[string]bool{}
-	for _, g := range codexOnly {
-		codexGapSet[g.Rule] = true
-	}
-	geminiGapSet := map[string]bool{}
-	for _, g := range geminiOnly {
-		geminiGapSet[g.Rule] = true
-	}
-	for _, r := range only.Allow {
-		assert.True(t, codexGapSet[r] || geminiGapSet[r], "%s should be shared", r)
-	}
+	return pf
 }
 
-// TestPermissionsFile_CodexKeepsReadDenies checks Codex carries the Read
-// denies, since Gemini cannot express them and they stay per-agent.
-func TestPermissionsFile_CodexKeepsReadDenies(t *testing.T) {
-	pf, err := permset.Load(repoPath("shared_config/.agents/permissions.json"))
-	require.NoError(t, err)
-	for _, r := range pf.PerAgent[permset.Claude].Deny {
-		if len(r) > 5 && r[:5] == "Read(" {
-			assert.Contains(t, pf.PerAgent[permset.Codex].Deny, r)
+// TestPermissionsFile_SharedRulesFailClosedOnGemini checks shared holds rules
+// every agent should honor, and that Gemini grants none of the Bash ones.
+func TestPermissionsFile_SharedRulesFailClosedOnGemini(t *testing.T) {
+	pf := loadPerms(t)
+	require.NotEmpty(t, pf.Shared.Allow)
+	allow, gaps := GeminiPermissions(pf.Effective(permset.Gemini))
+	assert.Empty(t, allow)
+	assert.Len(t, gaps, len(pf.Shared.Allow))
+}
+
+// TestPermissionsFile_SharedRulesFailClosedOnCodex checks Codex never allows a
+// command that a Claude ask or deny narrows without Codex enforcing it, and
+// never translates the always-gap prefixes.
+func TestPermissionsFile_SharedRulesFailClosedOnCodex(t *testing.T) {
+	pf := loadPerms(t)
+	rules, _ := CodexRules(pf.Effective(permset.Codex))
+	for line := range strings.SplitSeq(strings.TrimSpace(string(rules)), "\n") {
+		allowed := strings.HasSuffix(line, `decision="allow")`)
+		if allowed {
+			for _, narrowed := range []string{`pattern=["go"`, `pattern=["/opt/homebrew/bin/go"`, `pattern=["find"`, `pattern=["/usr/bin/find"`} {
+				assert.NotContains(t, line, narrowed, "narrowed command must not be a plain allow")
+			}
 		}
+		assert.NotContains(t, line, `"melvin-config"`)
+		assert.NotContains(t, line, `"auth"`)
+	}
+	assert.Contains(t, string(rules), `prefix_rule(pattern=["go", "test"], decision="prompt")`)
+	assert.Contains(t, string(rules), `prefix_rule(pattern=["curl"], decision="prompt")`)
+}
+
+// TestPermissionsFile_CodexKeepsReadDeniesAndAsks checks Codex carries the
+// Claude denies and asks, since its fail-closed translation reads them.
+func TestPermissionsFile_CodexKeepsReadDeniesAndAsks(t *testing.T) {
+	pf := loadPerms(t)
+	claude, codex := pf.PerAgent[permset.Claude], pf.PerAgent[permset.Codex]
+	for _, r := range claude.Deny {
+		assert.Contains(t, codex.Deny, r)
+	}
+	for _, r := range claude.Ask {
+		assert.Contains(t, codex.Ask, r)
 	}
 }
 
@@ -67,13 +78,12 @@ func TestPermissionsFile_IsInSaveForm(t *testing.T) {
 }
 
 // TestPermissionsFile_GapCounts pins the gap totals per agent so a rule change
-// shows up in review.
+// shows up in review. Each count is over that agent's committed effective lists.
 func TestPermissionsFile_GapCounts(t *testing.T) {
-	pf, err := permset.Load(repoPath("shared_config/.agents/permissions.json"))
-	require.NoError(t, err)
-	cr, cg := CodexRules(pf.Effective(permset.Claude))
-	_, pg := CodexProfile(pf.Effective(permset.Claude))
-	_, gg := GeminiPermissions(pf.Effective(permset.Claude))
-	t.Logf("codex rules gaps=%d profile gaps=%d gemini gaps=%d rules bytes=%d", len(cg), len(pg), len(gg), len(cr))
-	assert.Equal(t, [3]int{37, 0, 38}, [3]int{len(cg), len(pg), len(gg)})
+	pf := loadPerms(t)
+	_, cg := CodexRules(pf.Effective(permset.Codex))
+	_, pg := CodexProfile(pf.Effective(permset.Codex))
+	_, gg := GeminiPermissions(pf.Effective(permset.Gemini))
+	t.Logf("codex rules gaps=%d profile gaps=%d gemini gaps=%d", len(cg), len(pg), len(gg))
+	assert.Equal(t, [3]int{68, 0, 223}, [3]int{len(cg), len(pg), len(gg)})
 }

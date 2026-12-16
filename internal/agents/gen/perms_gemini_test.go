@@ -4,19 +4,60 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/Nivl/config/internal/agents/permset"
 )
 
+// withSafeBash adds rules to geminiSafeBash for the duration of a test.
+func withSafeBash(t *testing.T, rules ...string) {
+	t.Helper()
+	for _, r := range rules {
+		geminiSafeBash[r] = struct{}{}
+	}
+	t.Cleanup(func() {
+		for _, r := range rules {
+			delete(geminiSafeBash, r)
+		}
+	})
+}
+
 // TestGeminiPermissions_Translation checks the exact entry for each row.
 func TestGeminiPermissions_Translation(t *testing.T) {
+	withSafeBash(t, "Bash(git add *)")
 	allow, gaps := GeminiPermissions(lists([]string{
-		"Bash(git add *)", "Bash(pwd)", "WebFetch(domain:go.dev)", "Read(/a/b)", "Write(/c)", "Edit(/d)",
+		"Bash(git add *)", "WebFetch(domain:go.dev)", "Read(/a/b)", "Write(/c)", "Edit(/d)",
 	}, nil))
 	assert.Equal(t, []string{
-		"command(git add)", "command(pwd)", "read_url(go.dev)", "read_file(/a/b)", "write_file(/c)", "write_file(/d)",
+		"command(git add)", "read_url(go.dev)", "read_file(/a/b)", "write_file(/c)", "write_file(/d)",
 	}, allow)
 	assert.Empty(t, gaps)
+}
+
+// TestGeminiSafeBash_IsEmpty pins the status quo. Gemini prompts for every command.
+func TestGeminiSafeBash_IsEmpty(t *testing.T) {
+	assert.Empty(t, geminiSafeBash)
+}
+
+// TestGeminiPermissions_NewBashRuleDefaultsToGap checks a Bash allow added to
+// shared and absent from the safe set is a gap, so a new rule fails closed.
+func TestGeminiPermissions_NewBashRuleDefaultsToGap(t *testing.T) {
+	allow, gaps := GeminiPermissions(lists([]string{"Bash(brand-new-tool *)", "Bash(cat *)"}, nil))
+	assert.Empty(t, allow)
+	assert.Equal(t, []Gap{
+		{Rule: "Bash(brand-new-tool *)", List: "allow", Reason: reasonGeminiUnsafe},
+		{Rule: "Bash(cat *)", List: "allow", Reason: reasonGeminiUnsafe},
+	}, gaps)
+}
+
+// TestGeminiPermissions_SafeSetStillRejectsAlwaysGapAndExact checks the safe set
+// cannot unlock a rule that is a gap on its own.
+func TestGeminiPermissions_SafeSetStillRejectsAlwaysGapAndExact(t *testing.T) {
+	withSafeBash(t, "Bash(melvin-config *)", "Bash(gh auth status *)", "Bash(pwd)")
+	allow, gaps := GeminiPermissions(lists([]string{"Bash(melvin-config *)", "Bash(gh auth status *)", "Bash(pwd)"}, nil))
+	assert.Empty(t, allow)
+	require.Len(t, gaps, 3)
+	assert.Equal(t, []string{reasonAlwaysGap, reasonAlwaysGap, reasonExact}, gapReasons(gaps))
 }
 
 // TestGeminiPermissions_Gaps checks each unsupported row is a gap.

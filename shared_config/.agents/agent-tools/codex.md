@@ -13,7 +13,7 @@ This page says how to carry out each verb in Codex.
 | track tasks | the plan tool |
 | open a worktree | `wt <branch>`, then use absolute paths |
 | find the tools for `<topic>` | Codex has no tool search, so check the configured tools for `<topic>` directly |
-| scratch directory | `/tmp/` |
+| scratch directory | `/tmp/codex/` |
 
 ## Shell working directory
 
@@ -21,7 +21,7 @@ Treat the working directory as not persisting. Use absolute paths, or pass the w
 
 This is unverified.
 The Codex port's own `~/.codex/AGENTS.md` tells the model to use the working directory argument for commands.
-The port's audit rows C58 and C92 in `future/AUDIT.md` also treat the directory as per-command.
+The port's audit row C58 in `future/AUDIT.md` also uses an absolute path as the command working directory.
 No Codex session has run `cd /tmp` followed by `pwd` as two calls.
 That check is listed in `future/08-cutover.md`, Phase 8 Task 2 Step 1a.
 After it runs, update this section with the answer.
@@ -38,4 +38,4 @@ The source of truth is `~/.melvin/config/shared_config/.agents/hooks/registry.js
 - `require-run-log-complete`
 - `session` (SessionStart)
 
-Codex has no workflow tool, so `deny-review-in-workflow` is not registered.
+The registry has no `codex` key for `deny-review-in-workflow`, so it is not registered for Codex.

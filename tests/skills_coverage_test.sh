@@ -12,30 +12,27 @@
 #   REGISTRY       hook registry (default shared_config/.agents/hooks/registry.json)
 #   TOOLS_DIR      vocabulary pages (default shared_config/.agents/agent-tools)
 #
-# Only .md files are read. Text inside YAML frontmatter is skipped.
+# Only .md files are read. Frontmatter is skipped in SKILL.md files only.
+# Table rows and link targets are invisible to all three rules, so a reviewer
+# must compare tables and links by hand.
 #
 # Rule 1, headings. The text of each baseline heading (any level, trailing
-# hashes and extra spaces ignored) must appear as a heading in some .md file of
-# the new skill directory. A "#" line inside a fenced block is not a heading.
+# hashes and extra spaces ignored, at most 3 leading spaces) must appear as a
+# heading in some .md file of the new skill directory. A "#" line inside a
+# fenced block is not a heading.
 #
 # Rule 2, code blocks. A fenced block is the opening fence line, the content
-# and the closing fence line. Each baseline block must appear verbatim as a
-# block in some .md file of the new skill directory. Repeated copies are not
-# counted, so a block that appears twice in the baseline needs one copy.
+# and the closing fence line. Blocks are counted. Each baseline block must
+# appear verbatim in the new skill's .md files at least as many times as it
+# appears in the baseline. Copies inside the moved section (below) count too.
 # A block that moved out of the skill text into a Claude-only workflow script
 # is declared in references/claude.md under the heading
 # "## Moved to the Claude workflow". The section runs to the next heading.
-# Each moved block is one bullet line:
-#
-#   - moved: <fence info> :: <first content line of the block>
-#
-# The fence info is the text after the opening backticks, such as "js" or
-# "bash". It is empty for a bare fence, which is written as "- moved: :: <line>".
-# The info must not contain "::". The first content line is the line right after
-# the opening fence. Both sides are compared after trimming spaces. A baseline
-# block that is not verbatim in the new directory is covered when one entry has
-# its info and first line. A bullet that matches no baseline block fails the
-# test, and so does a "- moved:" bullet with no "::".
+# Each moved block is quoted in full, verbatim and fenced, in that section.
+# An optional one-line note may precede each one. A fenced block in the
+# section that matches no baseline block fails the test. The quoted copy is
+# what accounts for the moved block, so two blocks that share a first line are
+# told apart by their whole text.
 #
 # Rule 3, sentences. This rule writes a report and never fails.
 # The report is REPORT_DIR/skills-coverage-<skill>.txt. It lists the baseline
@@ -87,9 +84,11 @@ function fence_end(line,   s, n) {
 '
 
 # AWK_BODY walks markdown. mode is headings, blocks or sentences.
+# In blocks mode each record is "section flag", a separator and the block with
+# newlines replaced by SEP. The flag is 1 inside the moved section.
 AWK_BODY='
 function flush_block() {
-  if (cur != "") print info US first US cur
+  if (cur != "") print insec US cur
   cur = ""
 }
 function flush_para(   s, sent) {
@@ -111,33 +110,43 @@ function strip_inline(s) {
   gsub(/[ \t]+/, " ", s)
   return s
 }
+function heading_text(line,   h, t) {
+  h = line; sub(/^ +/, "", h); sub(/[^#].*$/, "", h)
+  HLEVEL = length(h)
+  t = substr(line, RLENGTH + 1)
+  sub(/[ \t]+#+[ \t]*$/, "", t); gsub(/[ \t]+/, " ", t)
+  return trim(t)
+}
 FNR == 1 {
   if (infence && mode == "blocks") flush_block()
   if (mode == "sentences") flush_para()
-  infence = 0; infm = ($0 == "---")
+  infence = 0; insec = 0
+  infm = ($0 == "---" && FILENAME ~ /\/SKILL\.md$/)
   if (infm) next
 }
 infm { if ($0 == "---") infm = 0; next }
 infence {
   if (mode == "blocks") cur = cur SEP $0
   if (fence_end($0)) { infence = 0; if (mode == "blocks") flush_block() }
-  else if (mode == "blocks" && !havefirst) { first = trim($0); havefirst = 1 }
   next
 }
 fence_start($0) {
   infence = 1
   if (mode == "sentences") flush_para()
-  if (mode == "blocks") { cur = $0; info = F_INFO; first = ""; havefirst = 0 }
+  if (mode == "blocks") cur = $0
   next
 }
 mode == "headings" {
-  if (match($0, /^ *#+ +/)) {
-    hashes = $0; sub(/^ +/, "", hashes); sub(/[^#].*$/, "", hashes)
-    if (length(hashes) <= 6) {
-      t = substr($0, RLENGTH + 1)
-      sub(/[ \t]+#+[ \t]*$/, "", t); gsub(/[ \t]+/, " ", t); t = trim(t)
-      if (t != "") print t
-    }
+  if (match($0, /^ ? ? ?#+ +/)) {
+    t = heading_text($0)
+    if (HLEVEL <= 6 && t != "") print t
+  }
+  next
+}
+mode == "blocks" {
+  if (match($0, /^ ? ? ?#+ +/)) {
+    t = heading_text($0)
+    insec = (HLEVEL == 2 && t == "Moved to the Claude workflow" && FILENAME ~ /references\/claude\.md$/) ? 1 : 0
   }
   next
 }
@@ -169,24 +178,10 @@ extract() {
   awk -v mode="$mode" -v US="$US" -v SEP=$'\001' "$AWK_LIB$AWK_BODY" $files
 }
 
-# parse_moved <file> prints "info US first" per declared moved block, or
-# "ERR US <line>" for a malformed bullet.
-parse_moved() {
-  [[ -f "$1" ]] || return 0
-  awk -v US="$US" "$AWK_LIB"'
-    /^## +Moved to the Claude workflow[ \t]*$/ { insec = 1; next }
-    insec && /^#+ / { insec = 0 }
-    insec && /^- moved:/ {
-      rest = substr($0, 9); i = index(rest, "::")
-      if (i == 0) print "ERR" US $0
-      else print trim(substr(rest, 1, i - 1)) US trim(substr(rest, i + 2))
-    }' "$1"
-}
-
 # check_skill <skill> prints the verdict and returns 0 (pass), 1 (fail) or 2 (usage).
 check_skill() {
   local skill="$1" base="$BASELINE_ROOT/$1" new="$NEW_ROOT/$1" work fail=0
-  local info first full key out
+  local out
   if [[ ! -d "$base" ]]; then
     echo "ERROR: baseline skill directory not found: $base" >&2
     return 2
@@ -207,38 +202,32 @@ check_skill() {
     sed 's/^/  - /' <<<"$out"
   fi
 
-  extract blocks "$base" >"$work/base-blocks"
-  extract blocks "$new" | awk -F"$US" '{ print $3 }' | sort -u >"$work/new-blocks"
-  parse_moved "$new/references/claude.md" >"$work/moved"
-  : >"$work/used"
-  if grep -q "^ERR$US" "$work/moved"; then
-    fail=1
-    echo "FAIL $skill: malformed '- moved:' bullets in references/claude.md (need '- moved: <info> :: <first line>'):"
-    grep "^ERR$US" "$work/moved" | sed "s/^ERR$US/  - /"
-  fi
-  : >"$work/missing"
-  while IFS="$US" read -r info first full || [[ -n "$info$first$full" ]]; do
-    [[ -n "$full" ]] || continue
-    if grep -Fxq -- "$full" "$work/new-blocks"; then
-      continue
-    fi
-    key="$info$US$first"
-    if grep -Fxq -- "$key" "$work/moved"; then
-      printf '%s\n' "$key" >>"$work/used"
-      continue
-    fi
-    printf '  - ```%s  (first line: %s)\n' "$info" "$first" >>"$work/missing"
-  done <"$work/base-blocks"
+  extract blocks "$base" | awk -F"$US" '{ print $2 }' >"$work/base-blocks"
+  extract blocks "$new" >"$work/new-records"
+  awk -F"$US" '{ print $2 }' "$work/new-records" >"$work/new-blocks"
+  awk -F"$US" '$1 == 1 { print $2 }' "$work/new-records" >"$work/new-moved"
+  awk -v SEP=$'\001' '
+    NR == FNR { nb[$0]++; next }
+    { nn[$0]++ }
+    END {
+      for (k in nb) if (nn[k] < nb[k]) {
+        split(k, p, SEP)
+        printf "  - %s / %s / %s  (baseline has %d, new has %d)\n", p[1], p[2], p[3], nb[k], nn[k]
+      }
+    }' "$work/base-blocks" "$work/new-blocks" | sort >"$work/missing"
   if [[ -s "$work/missing" ]]; then
     fail=1
-    echo "FAIL $skill: code blocks missing from the new skill. Keep each verbatim, or list it under '## Moved to the Claude workflow' in references/claude.md:"
+    echo "FAIL $skill: code blocks missing from the new skill. Keep each verbatim, or quote it in full under '## Moved to the Claude workflow' in references/claude.md:"
     cat "$work/missing"
   fi
-  out="$(grep -v "^ERR$US" "$work/moved" | grep -Fxvf "$work/used" || true)"
-  if [[ -n "$out" ]]; then
+  awk -v SEP=$'\001' '
+    NR == FNR { nb[$0]++; next }
+    !($0 in nb) { split($0, p, SEP); printf "  - %s / %s / %s\n", p[1], p[2], p[3] }
+  ' "$work/base-blocks" "$work/new-moved" | sort >"$work/stale"
+  if [[ -s "$work/stale" ]]; then
     fail=1
-    echo "FAIL $skill: '- moved:' entries that match no baseline block:"
-    sed "s/$US/ :: /; s/^/  - /" <<<"$out"
+    echo "FAIL $skill: blocks under '## Moved to the Claude workflow' that match no baseline block:"
+    cat "$work/stale"
   fi
 
   mkdir -p "$REPORT_DIR"
@@ -337,6 +326,12 @@ const meta = { name: 'demo' }
 EOF
 }
 
+# replace_in <file> <sed pattern> <replacement> edits a fixture file in place.
+replace_in() {
+  sed -i.bak "s/$2/$3/" "$1"
+  rm -f "$1.bak"
+}
+
 # reset_new copies the baseline into the new tree.
 reset_new() {
   rm -rf "$FIX/new" "$FIX/report"
@@ -358,9 +353,34 @@ self_test() {
   assert_contains "identical verdict" "PASS demo" "$OUT"
   assert_contains "identical report empty" "# 0 of" "$(cat "$FIX/report/skills-coverage-demo.txt")"
 
-  # A "#" line inside a fence and in frontmatter is not a heading.
+  # A fenced "#" line is not a heading. Dropping its block fails the block rule only.
+  reset_new
+  awk '/^```bash$/ { skip = 1; next } skip && /^```$/ { skip = 0; next } !skip { print }' "$FIX/base/demo/SKILL.md" >"$FIX/new/demo/SKILL.md"
   run_case demo
-  assert_eq "fence hash rc" 0 "$RC"
+  assert_eq "fence hash rc" 1 "$RC"
+  assert_contains "fence hash block failure" "code blocks missing" "$OUT"
+  assert_contains "fence hash names block" "# not a heading" "$OUT"
+  if [[ "$OUT" == *"headings missing"* ]]; then
+    echo "[fence hash] a fenced # line was counted as a heading" >&2
+    exit 1
+  fi
+
+  # An indented code line that starts with "#" (4 spaces) is not a heading.
+  mkdir -p "$FIX/base/indent" "$FIX/new/indent"
+  printf '# Indent\n\n    # not a heading either\n' >"$FIX/base/indent/SKILL.md"
+  printf '# Indent\n' >"$FIX/new/indent/SKILL.md"
+  run_case indent
+  assert_eq "indented hash rc" 0 "$RC"
+
+  # A "---" first line is frontmatter in SKILL.md only.
+  mkdir -p "$FIX/base/fm" "$FIX/new/fm"
+  printf -- '---\nname: fm\n---\n# Fm\n' >"$FIX/base/fm/SKILL.md"
+  printf '# Fm\n' >"$FIX/new/fm/SKILL.md"
+  printf -- '---\n\n# Hidden heading\n' >"$FIX/base/fm/OTHER.md"
+  printf '# Fm\n' >"$FIX/new/fm/OTHER.md"
+  run_case fm
+  assert_eq "non-skill frontmatter rc" 1 "$RC"
+  assert_contains "non-skill frontmatter heading counted" "Hidden heading" "$OUT"
 
   # A dropped heading fails and is named.
   reset_new
@@ -377,48 +397,78 @@ self_test() {
   run_case demo
   assert_eq "heading moved to other file rc" 0 "$RC"
 
-  # A dropped code block fails and shows its info and first line.
+  # A dropped code block fails and shows its fence and first lines.
   reset_new
-  awk '/^```js$/ { skip = 1 } !skip { print }' "$FIX/base/demo/SKILL.md" >"$FIX/new/demo/SKILL.md"
+  awk '/^```js$/ { skip = 1; next } skip && /^```$/ { skip = 0; next } !skip { print }' "$FIX/base/demo/SKILL.md" >"$FIX/new/demo/SKILL.md"
   run_case demo
   assert_eq "dropped block rc" 1 "$RC"
   assert_contains "dropped block names it" "const meta" "$OUT"
 
   # An edited code block is a different block and fails.
   reset_new
-  sd 'echo setup' 'echo setup2' "$FIX/new/demo/SKILL.md"
+  replace_in "$FIX/new/demo/SKILL.md" 'echo setup' 'echo setup2'
   run_case demo
   assert_eq "edited block rc" 1 "$RC"
-  assert_contains "edited block names it" "first line: # not a heading" "$OUT"
+  assert_contains "edited block names it" "# not a heading" "$OUT"
 
-  # A block listed as moved passes.
+  # A block quoted in full under the moved heading passes.
   reset_new
-  awk '/^```js$/ { skip = 1 } !skip { print }' "$FIX/base/demo/SKILL.md" >"$FIX/new/demo/SKILL.md"
+  awk '/^```js$/ { skip = 1; next } skip && /^```$/ { skip = 0; next } !skip { print }' "$FIX/base/demo/SKILL.md" >"$FIX/new/demo/SKILL.md"
   mkdir -p "$FIX/new/demo/references"
-  printf '# Claude\n\n## Moved to the Claude workflow\n\n- moved: js :: const meta = { name: '"'demo'"' }\n' >"$FIX/new/demo/references/claude.md"
+  printf '# Claude\n\n## Moved to the Claude workflow\n\nThe meta block.\n\n```js\nconst meta = { name: '"'demo'"' }\n```\n' >"$FIX/new/demo/references/claude.md"
   run_case demo
   assert_eq "moved block rc" 0 "$RC"
 
-  # A moved entry with the wrong info does not cover the block.
-  sd 'moved: js ::' 'moved: ts ::' "$FIX/new/demo/references/claude.md"
+  # A moved quote that differs from the baseline block fails twice, as missing and as stale.
+  replace_in "$FIX/new/demo/references/claude.md" 'name:' 'title:'
   run_case demo
-  assert_eq "moved wrong info rc" 1 "$RC"
-  assert_contains "moved wrong info stale entry" "match no baseline block" "$OUT"
+  assert_eq "moved edited rc" 1 "$RC"
+  assert_contains "moved edited missing" "code blocks missing" "$OUT"
+  assert_contains "moved edited stale" "match no baseline block" "$OUT"
 
-  # A moved bullet with no "::" is malformed.
-  printf '# Claude\n\n## Moved to the Claude workflow\n\n- moved: js const meta\n' >"$FIX/new/demo/references/claude.md"
+  # A quote outside the moved section does not count as moved, but it still counts as a kept block.
+  reset_new
+  awk '/^```js$/ { skip = 1; next } skip && /^```$/ { skip = 0; next } !skip { print }' "$FIX/base/demo/SKILL.md" >"$FIX/new/demo/SKILL.md"
+  mkdir -p "$FIX/new/demo/references"
+  printf '# Claude\n\n## Other\n\n```js\nconst meta = { name: '"'demo'"' }\n```\n' >"$FIX/new/demo/references/claude.md"
   run_case demo
-  assert_eq "malformed moved rc" 1 "$RC"
-  assert_contains "malformed moved msg" "malformed" "$OUT"
+  assert_eq "quote outside section is a kept block rc" 0 "$RC"
 
-  # A moved entry outside the section is ignored.
-  printf '# Claude\n\n## Other\n\n- moved: js :: const meta = { name: '"'demo'"' }\n' >"$FIX/new/demo/references/claude.md"
-  run_case demo
-  assert_eq "moved outside section rc" 1 "$RC"
+  # Two baseline blocks share a first line. One is moved, the other is dropped. The test must fail.
+  mkdir -p "$FIX/base/dup" "$FIX/new/dup/references"
+  printf '# Dup\n\n```js\nfoo({\n  a: 1\n})\n```\n\n```js\nfoo({\n  b: 2\n})\n```\n' >"$FIX/base/dup/SKILL.md"
+  printf '# Dup\n' >"$FIX/new/dup/SKILL.md"
+  printf '# Claude\n\n## Moved to the Claude workflow\n\n```js\nfoo({\n  a: 1\n})\n```\n' >"$FIX/new/dup/references/claude.md"
+  run_case dup
+  assert_eq "collision rc" 1 "$RC"
+  assert_contains "collision names the dropped block" "b: 2" "$OUT"
+  if [[ "$OUT" == *"a: 1"* ]]; then
+    echo "[collision] the moved block was reported as missing" >&2
+    exit 1
+  fi
+  # Quoting both blocks passes.
+  printf '# Claude\n\n## Moved to the Claude workflow\n\n```js\nfoo({\n  a: 1\n})\n```\n\n```js\nfoo({\n  b: 2\n})\n```\n' >"$FIX/new/dup/references/claude.md"
+  run_case dup
+  assert_eq "collision both moved rc" 0 "$RC"
+
+  # A block that appears twice in the baseline needs two copies.
+  mkdir -p "$FIX/base/twice" "$FIX/new/twice/references"
+  printf '# Twice\n\n```sh\nmake\n```\n\nText.\n\n```sh\nmake\n```\n' >"$FIX/base/twice/SKILL.md"
+  printf '# Twice\n\n```sh\nmake\n```\n' >"$FIX/new/twice/SKILL.md"
+  run_case twice
+  assert_eq "one copy of two rc" 1 "$RC"
+  assert_contains "one copy of two counts" "baseline has 2, new has 1" "$OUT"
+  printf '# Twice\n\n```sh\nmake\n```\n\n```sh\nmake\n```\n' >"$FIX/new/twice/SKILL.md"
+  run_case twice
+  assert_eq "two copies rc" 0 "$RC"
+  printf '# Twice\n\n```sh\nmake\n```\n' >"$FIX/new/twice/SKILL.md"
+  printf '## Moved to the Claude workflow\n\n```sh\nmake\n```\n' >"$FIX/new/twice/references/claude.md"
+  run_case twice
+  assert_eq "one kept and one moved rc" 0 "$RC"
 
   # A reworded sentence passes and lands in the report. A kept sentence does not.
   reset_new
-  sd 'It takes a minute\.' 'This takes about one minute.' "$FIX/new/demo/SKILL.md"
+  replace_in "$FIX/new/demo/SKILL.md" 'It takes a minute\.' 'This takes about one minute.'
   run_case demo
   assert_eq "reworded rc" 0 "$RC"
   assert_contains "reworded in report" "It takes a minute." "$(cat "$FIX/report/skills-coverage-demo.txt")"
@@ -435,7 +485,7 @@ self_test() {
 
   # Joined paragraph lines and list items are split the documented way.
   reset_new
-  sd 'Run the setup first\.' 'Run the setup first, please.' "$FIX/new/demo/SKILL.md"
+  replace_in "$FIX/new/demo/SKILL.md" 'Run the setup first\.' 'Run the setup first, please.'
   run_case demo
   assert_contains "split report line" "Run the setup first." "$(cat "$FIX/report/skills-coverage-demo.txt")"
   assert_contains "split report unaffected" "# 1 of" "$(cat "$FIX/report/skills-coverage-demo.txt")"

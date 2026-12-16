@@ -17,9 +17,10 @@ This page says how to carry out each verb in Claude Code.
 
 ## Shell working directory
 
-The shell working directory persists between `Bash` calls.
-A `cd` in one call carries to the next call.
+In the main session, the shell working directory persists between `Bash` calls when the `cd` succeeds and ends inside the working directories.
 Run `cd` as its own call, then run the command that needs the directory.
+Sub-agent threads, including the review roles, do not get that guarantee.
+In a sub-agent, use absolute paths and do not rely on a `cd` from an earlier call.
 
 ## Registered hooks
 

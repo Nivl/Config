@@ -50,8 +50,14 @@ the angle brackets. Do not fall back to spawning `in-depth-review` or its roles 
 ## Step 0 item 7: the run marker, and SETUP.md's fallback home
 
 The fallback log home on Gemini is `/tmp/agy/review-and-fix-logs`. The session id is this
-conversation's id, from your environment context. The marker goes in the directory that became the
-log's home:
+conversation's id, from your environment context. When you cannot find that id in your context,
+do not guess one. The hooks would find no marker, so the case-list and run-log gates would not run.
+Write no marker, ask the user whether to continue without the gates or to stop, and log the answer
+as `user-decision iter=0 locus=gates chose=<continue-ungated|stop>`. An `ask_question` with no
+answer ends the run as the user-directed stop, per "Asking the user" above. On
+`chose=continue-ungated`, say that the gates are off in the iteration 1 announce line and in the
+Final Report's Coverage section. Otherwise the marker goes in the directory that became the log's
+home:
 
 ```
 printf '%s' <run_log_path> > <home>/.active-<conversation-id>

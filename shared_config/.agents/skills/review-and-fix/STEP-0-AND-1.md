@@ -235,8 +235,8 @@ run needs to see it. The batch appends the list to every role's prompt with an i
 again only on new evidence. GRO-19165's fifth iteration raised 15 findings, and 10 were repeats of
 drops or user decisions from iterations 1 to 4.
 
-Pass `args` as structured data, not as a string holding JSON. Your references page says why that
-matters on your agent.
+Pass `args` as structured data, not as a string holding JSON. Your references page says what that
+means on your agent.
 
 Pass no `model` and no `effort`. The batch spawns roles 4 and 10 as the `in-depth-review-role`
 agent and the rest as the `in-depth-review-role-lite` agent, and both agent definitions pin the
@@ -288,7 +288,7 @@ per role agent dispatched. The gh-style and scorer agents finish after the batch
 lines can land an iteration late, and the last iteration's need one more pass at the Final Report.
 A token total is not this line. It carries no per-agent stamp, so nothing downstream can read it.
 One line per agent, each naming its kind, instance, role, attempt, model, turn count and token
-sums, plus a priced estimate when your agent can price one. This is a record of what the fan-out
+sums where your references page's line format has them, plus a priced estimate when your agent can price one. This is a record of what the fan-out
 just cost, taken at the moment the cost is knowable and before the fix phase spends anything, so an
 interrupted run still has it. The per-iteration summary rolls these lines up and never replaces
 them. The `require-run-log-complete` hook checks for them at Step 4, per iteration.

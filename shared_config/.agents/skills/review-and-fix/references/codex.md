@@ -49,14 +49,19 @@ subagents. The reason in STEP-0-AND-1.md applies here too.
 ## Step 0 item 7: the run marker, and SETUP.md's fallback home
 
 The Codex SessionStart hook (`shared_config/.codex/hooks/session.py`) adds a line to your context
-that reads `review-and-fix active marker for this session: <path>`. That path is the marker. Write
+that reads `review-and-fix active marker for this session: <path>. Write a new marker only when
+starting review-and-fix.` The path ends before that period, and that path is the marker. Write
 it with `printf '%s' <run_log_path> > <path>`, and delete that same path at Step 4. It sits in a
 private `codex-review-<uid>` temp directory, since Codex session ids are not in any path you can
 see. Do not build the path yourself.
 
 When no such line is in your context, the hooks cannot find a marker for this session, so the
-case-list and run-log gates will not run. Write no marker. Say so in the iteration 1 announce
-line and in the Final Report's Coverage section.
+case-list and run-log gates will not run. Treat it as item 3b treats a model that is not
+accepted. Write no marker, then ask the user whether to continue without the gates or to stop.
+Log the answer in the run log as `user-decision iter=0 locus=gates chose=<continue-ungated|stop>`.
+A run with no user to answer ends as the user-directed stop, per "Asking the user" above. On
+`chose=continue-ungated`, say that the gates are off in the iteration 1 announce line and in the
+Final Report's Coverage section.
 
 The fallback log home on Codex is `/tmp/codex/review-and-fix-logs`. The Codex sandbox may refuse
 the write to `~/.melvin/config/logs/review-and-fix`, which is the case the fallback is for.
@@ -140,4 +145,6 @@ stamps still come from `date -u` output, never typed.
 
 Report agent count and the token counts from the `usage` lines, by kind and by model, with no dollar
 figure unless the rates were verified. The `orchestrator` row is `not recorded`. A run whose
-`usage` lines all carry `tokens=not-recorded` reports `spend: not recorded`.
+`usage` lines all carry `tokens=not-recorded` reports `spend: not recorded`. When only some carry
+it, mark each total that sums the counted lines as a `floor`, as the Claude Spend block does, and
+give the number of `tokens=not-recorded` lines beside it.

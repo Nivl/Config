@@ -1,6 +1,6 @@
 # Why the rules are drawn where they are
 
-Derivations behind rules that SKILL.md states as imperatives. Nothing here is needed to execute a
+Derivations behind rules that SKILL.md and its step pages state as imperatives. Nothing here is needed to execute a
 run. It is here for a reader deciding whether a rule can be relaxed, because each of these rules
 looks arbitrary until you have the argument for it.
 

@@ -67,7 +67,7 @@ told apart from a field nobody specified.
 record, and a reader who wants durations subtracts them. That summary has been specified three ways
 now, as an optional Final Report section, then a required one, then a fixed-shape row closing this
 block, and all three produced zero rows across seven runs. The pattern across those runs is that a
-rule stated inline in `SKILL.md` at the moment of the act gets followed and a rule stated in this
+rule stated inline in `SKILL.md` and its step pages at the moment of the act gets followed and a rule stated in this
 file for later assembly does not, so a fourth wording is not the missing piece. Recovering the
 timeline is a grep for a stamp, not a grep for an authored shape.
 

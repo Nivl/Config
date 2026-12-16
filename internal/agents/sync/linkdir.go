@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -210,32 +211,51 @@ func backupCollision(paths state.Paths, target string, now time.Time, out io.Wri
 	if err != nil {
 		return fmt.Errorf("place backup of %s: %w", target, err)
 	}
-	dest, err := freeBackupPath(filepath.Join(paths.StateDir, "backup", now.Format("20060102150405"), underHome))
-	if err != nil {
-		return err
-	}
+	base := filepath.Join(paths.StateDir, "backup", now.Format("20060102150405"), underHome)
 	if installOpts.DryRun {
+		dest, err := freeBackupPath(base)
+		if err != nil {
+			return err
+		}
 		installOpts.Reporter.FileChange(target, nil, nil, "would move to "+dest)
 		return nil
 	}
-	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil { //nolint:gosec // 0755 conventional mkdir -p default
+	if err := os.MkdirAll(filepath.Dir(base), 0o755); err != nil { //nolint:gosec // 0755 conventional mkdir -p default
 		return fmt.Errorf("mkdir backup dir: %w", err)
 	}
-	if err := os.Rename(target, dest); err != nil {
-		return fmt.Errorf("move %s to backup: %w", target, err)
+	for n := range maxBackupSuffix {
+		dest := withSuffix(base, n)
+		err := renameNoReplace(target, dest)
+		if errors.Is(err, fs.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("move %s to backup: %w", target, err)
+		}
+		_, _ = fmt.Fprintf(out, "%s: backed up %s to %s\n", paths.Target.Name, target, dest)
+		return nil
 	}
-	_, _ = fmt.Fprintf(out, "%s: backed up %s to %s\n", paths.Target.Name, target, dest)
-	return nil
+	return fmt.Errorf("move %s to backup: %d names under %s are taken", target, maxBackupSuffix, base)
+}
+
+// maxBackupSuffix bounds the "-N" names tried for one backup.
+const maxBackupSuffix = 1000
+
+// withSuffix returns base for n == 0 and base-n otherwise.
+func withSuffix(base string, n int) string {
+	if n == 0 {
+		return base
+	}
+	return base + "-" + strconv.Itoa(n)
 }
 
 // freeBackupPath returns dest, or dest with the first "-N" suffix
-// (N from 1) that names nothing yet. The stamp is per second, and
-// os.Rename silently replaces a file or an empty dir already at the
-// destination, so a second backup in the same second would erase the
-// first.
+// (N from 1) that names nothing yet. Only the dry run uses it, to name
+// the path a real run would most likely take. The real run claims its
+// name with renameNoReplace, so nothing can take it in between.
 func freeBackupPath(dest string) (string, error) {
-	candidate := dest
-	for n := 1; ; n++ {
+	for n := range maxBackupSuffix {
+		candidate := withSuffix(dest, n)
 		_, err := os.Lstat(candidate)
 		if errors.Is(err, os.ErrNotExist) {
 			return candidate, nil
@@ -243,8 +263,8 @@ func freeBackupPath(dest string) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("lstat %s: %w", candidate, err)
 		}
-		candidate = dest + "-" + strconv.Itoa(n)
 	}
+	return "", fmt.Errorf("%d names under %s are taken", maxBackupSuffix, dest)
 }
 
 // isLinkTo reports whether path is already a symlink pointing at

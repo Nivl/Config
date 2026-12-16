@@ -657,3 +657,22 @@ func TestBackupCollision_UniquePaths(t *testing.T) {
 	_, err = os.Lstat(collision)
 	assert.True(t, os.IsNotExist(err))
 }
+
+// TestRenameNoReplace_RefusesExisting checks that a file or an empty
+// dir at the destination is refused rather than replaced, and the
+// source stays.
+func TestRenameNoReplace_RefusesExisting(t *testing.T) {
+	tmp := t.TempDir()
+	src := filepath.Join(tmp, "src")
+	writeFiles(t, tmp, map[string]string{"src": "mine\n", "file": "theirs\n"})
+	require.NoError(t, os.Mkdir(filepath.Join(tmp, "emptydir"), 0o755))
+
+	for _, dest := range []string{"file", "emptydir"} {
+		err := renameNoReplace(src, filepath.Join(tmp, dest))
+		require.ErrorIs(t, err, fs.ErrExist, dest)
+		assertFile(t, src, "mine\n")
+	}
+	assertFile(t, filepath.Join(tmp, "file"), "theirs\n")
+	require.NoError(t, renameNoReplace(src, filepath.Join(tmp, "free")))
+	assertFile(t, filepath.Join(tmp, "free"), "mine\n")
+}

@@ -223,7 +223,7 @@ func TestCodexHooks_WritesAndAsksForRetrust(t *testing.T) {
 	path := filepath.Join(home, ".codex", "hooks.json")
 	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
 	require.NoError(t, os.WriteFile(path, []byte(existingHooks), 0o644))
-	opts := UpsertOpts{Reporter: dryrun.NewNullReporter(), StateDir: "", DryRun: false}
+	opts := UpsertOpts{Reporter: dryrun.NewNullReporter(), Out: nil, DryRun: false}
 
 	var out bytes.Buffer
 	require.NoError(t, CodexHooks(path, []byte(generatedHooks), home, opts, &out))
@@ -256,7 +256,7 @@ func TestCodexHooks_DryRunWritesNothing(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
 	require.NoError(t, os.WriteFile(path, []byte(existingHooks), 0o644))
 	var report, out bytes.Buffer
-	opts := UpsertOpts{Reporter: dryrun.NewReporter(&report), StateDir: "", DryRun: true}
+	opts := UpsertOpts{Reporter: dryrun.NewReporter(&report), Out: nil, DryRun: true}
 
 	require.NoError(t, CodexHooks(path, []byte(generatedHooks), tmp, opts, &out))
 

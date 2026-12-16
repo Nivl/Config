@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -38,21 +39,26 @@ func readTestdata(t *testing.T, name string) string {
 }
 
 // newCodexConfigFixture writes body as config.toml in a temp ~/.codex
-// and returns its path and a state dir.
-func newCodexConfigFixture(t *testing.T, body string) (path, stateDir string) {
+// and returns its path.
+func newCodexConfigFixture(t *testing.T, body string) string {
 	t.Helper()
-	tmp := t.TempDir()
-	path = filepath.Join(tmp, "home", ".codex", "config.toml")
+	path := filepath.Join(t.TempDir(), "home", ".codex", "config.toml")
 	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
 	require.NoError(t, os.WriteFile(path, []byte(body), 0o600))
-	stateDir = filepath.Join(tmp, "config", "shared_config", ".sync-state", "codex")
-	require.NoError(t, os.MkdirAll(stateDir, 0o755))
-	return path, stateDir
+	return path
 }
 
 // codexOpts returns non-dry-run options with a null reporter.
-func codexOpts(stateDir string) UpsertOpts {
-	return UpsertOpts{Reporter: dryrun.NewNullReporter(), StateDir: stateDir, DryRun: false}
+func codexOpts() UpsertOpts {
+	return UpsertOpts{Reporter: dryrun.NewNullReporter(), Out: nil, DryRun: false}
+}
+
+// configBackups returns the backups beside path.
+func configBackups(t *testing.T, path string) []string {
+	t.Helper()
+	backups, err := filepath.Glob(path + ".*.bkp")
+	require.NoError(t, err)
+	return backups
 }
 
 // wrappedBlock returns the managed block as managedblock writes it.
@@ -84,10 +90,10 @@ func tomlSection(content, header string) string {
 // the three keys, the managed block at the top sets sandbox_mode, and
 // the whole result is the hand-written expected file.
 func TestCodexConfig_MovesMisplacedKeys(t *testing.T) {
-	path, stateDir := newCodexConfigFixture(t, readTestdata(t, "config.toml"))
+	path := newCodexConfigFixture(t, readTestdata(t, "config.toml"))
 	managed := codexManaged(t)
 
-	require.NoError(t, CodexConfig(path, managed, codexOpts(stateDir)))
+	require.NoError(t, CodexConfig(path, managed, codexOpts()))
 
 	got, err := os.ReadFile(path)
 	require.NoError(t, err)
@@ -114,9 +120,9 @@ func TestCodexConfig_MovesMisplacedKeys(t *testing.T) {
 // the other tables the sync does not own, are byte-identical after.
 func TestCodexConfig_KeepsTrustMcpMarketplacesHooksState(t *testing.T) {
 	before := readTestdata(t, "config.toml")
-	path, stateDir := newCodexConfigFixture(t, before)
+	path := newCodexConfigFixture(t, before)
 
-	require.NoError(t, CodexConfig(path, codexManaged(t), codexOpts(stateDir)))
+	require.NoError(t, CodexConfig(path, codexManaged(t), codexOpts()))
 
 	got, err := os.ReadFile(path)
 	require.NoError(t, err)
@@ -166,11 +172,11 @@ func TestCodexConfig_KeepsMcpCredentialLines(t *testing.T) {
 		"\n" +
 		"[plugins.\"warp@codex-warp\"]\n" +
 		"sandbox_mode = \"workspace-write\"\n"
-	path, stateDir := newCodexConfigFixture(t, body)
+	path := newCodexConfigFixture(t, body)
 	before := tomlSection(body, "[mcp_servers.example]")
 	beforeEnv := tomlSection(body, "[mcp_servers.example.env]")
 
-	require.NoError(t, CodexConfig(path, codexManaged(t), codexOpts(stateDir)))
+	require.NoError(t, CodexConfig(path, codexManaged(t), codexOpts()))
 
 	got, err := os.ReadFile(path)
 	require.NoError(t, err)
@@ -185,15 +191,15 @@ func TestCodexConfig_KeepsMcpCredentialLines(t *testing.T) {
 // TestCodexConfig_Idempotent checks that a second run writes nothing,
 // keeps the mtime and takes no second backup.
 func TestCodexConfig_Idempotent(t *testing.T) {
-	path, stateDir := newCodexConfigFixture(t, readTestdata(t, "config.toml"))
+	path := newCodexConfigFixture(t, readTestdata(t, "config.toml"))
 	managed := codexManaged(t)
-	require.NoError(t, CodexConfig(path, managed, codexOpts(stateDir)))
+	require.NoError(t, CodexConfig(path, managed, codexOpts()))
 	first, err := os.ReadFile(path)
 	require.NoError(t, err)
 	past := time.Now().Add(-time.Hour).Truncate(time.Second)
 	require.NoError(t, os.Chtimes(path, past, past))
 
-	require.NoError(t, CodexConfig(path, managed, codexOpts(stateDir)))
+	require.NoError(t, CodexConfig(path, managed, codexOpts()))
 
 	second, err := os.ReadFile(path)
 	require.NoError(t, err)
@@ -201,17 +207,15 @@ func TestCodexConfig_Idempotent(t *testing.T) {
 	info, err := os.Stat(path)
 	require.NoError(t, err)
 	assert.True(t, info.ModTime().Equal(past), "mtime preserved")
-	backups, err := filepath.Glob(filepath.Join(stateDir, "backup", "config.toml.*.bkp"))
-	require.NoError(t, err)
-	assert.Len(t, backups, 1)
+	assert.Len(t, configBackups(t, path), 1)
 }
 
 // TestCodexConfig_ParsesAsToml checks the result with go-toml, and
 // with the codex binary when it is installed. codex runs with HOME and
 // CODEX_HOME set to the temp dir, so it never reads the real ~/.codex.
 func TestCodexConfig_ParsesAsToml(t *testing.T) {
-	path, stateDir := newCodexConfigFixture(t, readTestdata(t, "config.toml"))
-	require.NoError(t, CodexConfig(path, codexManaged(t), codexOpts(stateDir)))
+	path := newCodexConfigFixture(t, readTestdata(t, "config.toml"))
+	require.NoError(t, CodexConfig(path, codexManaged(t), codexOpts()))
 	got, err := os.ReadFile(path)
 	require.NoError(t, err)
 	var v map[string]any
@@ -228,31 +232,44 @@ func TestCodexConfig_ParsesAsToml(t *testing.T) {
 }
 
 // TestCodexConfig_BackupIsPrivate checks that the first run backs up
-// the whole original to a 0600 file in a 0700 dir, and tightens a
-// backup dir that already exists with a looser mode.
+// the whole original beside it, to a 0600 file.
 func TestCodexConfig_BackupIsPrivate(t *testing.T) {
 	original := readTestdata(t, "config.toml")
-	path, stateDir := newCodexConfigFixture(t, original)
-	require.NoError(t, os.Mkdir(filepath.Join(stateDir, "backup"), 0o755))
+	path := newCodexConfigFixture(t, original)
 
-	require.NoError(t, CodexConfig(path, codexManaged(t), codexOpts(stateDir)))
+	require.NoError(t, CodexConfig(path, codexManaged(t), codexOpts()))
 
-	backups, err := filepath.Glob(filepath.Join(stateDir, "backup", "config.toml.*.bkp"))
-	require.NoError(t, err)
+	backups := configBackups(t, path)
 	require.Len(t, backups, 1)
-	assert.Regexp(t, `config\.toml\.\d{14}\.bkp$`, backups[0])
+	assert.Equal(t, filepath.Dir(path), filepath.Dir(backups[0]))
+	assert.Regexp(t, `/config\.toml\.\d{14}\.bkp$`, backups[0])
 	assertFile(t, backups[0], original)
 	info, err := os.Stat(backups[0])
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
-	info, err = os.Stat(filepath.Dir(backups[0]))
-	require.NoError(t, err)
-	assert.Equal(t, os.FileMode(0o700), info.Mode().Perm())
 }
 
-// TestSyncStateDir_IsGitignored checks that the backup path is ignored
-// by the repo's .gitignore, since the backup can hold MCP credentials
-// and a later "git add -A" must not commit it.
+// TestBackupConfig_NeverReplaces checks that backups in the same
+// second take -1, -2 suffixes and leave the earlier ones alone.
+func TestBackupConfig_NeverReplaces(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	now := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
+	for i, body := range []string{"a\n", "b\n", "c\n"} {
+		dest, err := backupConfig(path, []byte(body), now)
+		require.NoError(t, err)
+		want := path + ".20261216100000.bkp"
+		if i > 0 {
+			want = path + ".20261216100000-" + strconv.Itoa(i) + ".bkp"
+		}
+		assert.Equal(t, want, dest)
+	}
+	assertFile(t, path+".20261216100000.bkp", "a\n")
+	assertFile(t, path+".20261216100000-2.bkp", "c\n")
+}
+
+// TestSyncStateDir_IsGitignored checks that the sync state dirs are
+// ignored by the repo's .gitignore, so a later "git add -A" does not
+// commit a target's state or its linked-dir backups.
 func TestSyncStateDir_IsGitignored(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is not installed")
@@ -260,7 +277,7 @@ func TestSyncStateDir_IsGitignored(t *testing.T) {
 	root, err := filepath.Abs(filepath.Join("..", "..", ".."))
 	require.NoError(t, err)
 	cmd := exec.CommandContext(t.Context(), "git", "check-ignore", "-q", "--no-index",
-		"shared_config/.sync-state/codex/backup/config.toml.20260101000000.bkp")
+		"shared_config/.sync-state/codex/last-sync-commit")
 	cmd.Dir = root
 	require.NoError(t, cmd.Run(), "shared_config/.sync-state/ must be gitignored")
 }
@@ -270,16 +287,15 @@ func TestSyncStateDir_IsGitignored(t *testing.T) {
 // expected lines and adds only the managed block.
 func TestCodexConfig_DryRunOnFixture(t *testing.T) {
 	original := readTestdata(t, "config.toml")
-	path, stateDir := newCodexConfigFixture(t, original)
+	path := newCodexConfigFixture(t, original)
 	managed := codexManaged(t)
 	var buf bytes.Buffer
-	opts := UpsertOpts{Reporter: dryrun.NewReporter(&buf), StateDir: stateDir, DryRun: true}
+	opts := UpsertOpts{Reporter: dryrun.NewReporter(&buf), Out: nil, DryRun: true}
 
 	require.NoError(t, CodexConfig(path, managed, opts))
 
 	assertFile(t, path, original)
-	_, err := os.Stat(filepath.Join(stateDir, "backup"))
-	assert.True(t, os.IsNotExist(err), "no backup in dry-run")
+	assert.Empty(t, configBackups(t, path), "no backup in dry-run")
 
 	removable := map[string]bool{
 		`default_permissions = "migration-pilot"`:                     true,
@@ -321,19 +337,16 @@ func TestCodexConfig_DryRunOnFixture(t *testing.T) {
 // TestCodexConfig_FreshFile checks that a missing config.toml gets the
 // block alone, private, with no backup.
 func TestCodexConfig_FreshFile(t *testing.T) {
-	tmp := t.TempDir()
-	path := filepath.Join(tmp, ".codex", "config.toml")
-	stateDir := filepath.Join(tmp, "state")
+	path := filepath.Join(t.TempDir(), ".codex", "config.toml")
 	managed := codexManaged(t)
 
-	require.NoError(t, CodexConfig(path, managed, codexOpts(stateDir)))
+	require.NoError(t, CodexConfig(path, managed, codexOpts()))
 
 	assertFile(t, path, wrappedBlock(t, managed))
 	info, err := os.Stat(path)
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
-	_, err = os.Stat(stateDir)
-	assert.True(t, os.IsNotExist(err))
+	assert.Empty(t, configBackups(t, path))
 }
 
 // TestCodexConfig_RefusesConflicts checks the cases CodexConfig will
@@ -363,8 +376,8 @@ func TestCodexConfig_RefusesConflicts(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			path, stateDir := newCodexConfigFixture(t, tc.body)
-			err := CodexConfig(path, codexManaged(t), codexOpts(stateDir))
+			path := newCodexConfigFixture(t, tc.body)
+			err := CodexConfig(path, codexManaged(t), codexOpts())
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), tc.want)
 			assert.NotContains(t, err.Error(), "EXAMPLE-VALUE")
@@ -381,10 +394,145 @@ func TestCodexConfig_MultilineValuesAreNotHeaders(t *testing.T) {
 		"matrix = [\n  [1, 2],\n  [3, 4],\n]\n" +
 		"lit = '''\n[permissions.migration-pilot.network]\n'''\n" +
 		"\n[tui]\nx = 1 # [not a header]\n"
-	path, stateDir := newCodexConfigFixture(t, body)
+	path := newCodexConfigFixture(t, body)
 	managed := codexManaged(t)
 
-	require.NoError(t, CodexConfig(path, managed, codexOpts(stateDir)))
+	require.NoError(t, CodexConfig(path, managed, codexOpts()))
 
 	assertFile(t, path, wrappedBlock(t, managed)+"\n"+body)
+}
+
+// TestCodexConfig_PilotSpanStopsAtMcpTable is the review probe: an MCP
+// table between two pilot tables. The second pilot table's removal
+// must start at its own header and leave the MCP table whole.
+func TestCodexConfig_PilotSpanStopsAtMcpTable(t *testing.T) {
+	body := "[permissions.migration-pilot]\na = 1\n\n[mcp_servers.s]\ntoken_env = \"EXAMPLE\"\n\n[permissions.migration-pilot.fs]\nb = 2\n"
+	path := newCodexConfigFixture(t, body)
+	managed := codexManaged(t)
+
+	require.NoError(t, CodexConfig(path, managed, codexOpts()))
+
+	assertFile(t, path, wrappedBlock(t, managed)+"\n[mcp_servers.s]\ntoken_env = \"EXAMPLE\"\n")
+}
+
+// TestCodexConfig_McpBetweenPilotAndWarp puts an MCP table between a
+// pilot table and the warp table, with a pilot table after both. Only
+// the pilot tables and the warp key go.
+func TestCodexConfig_McpBetweenPilotAndWarp(t *testing.T) {
+	mcp := "[mcp_servers.s]\nurl = \"https://example.invalid/mcp\"\nbearer_token_env_var = \"EXAMPLE\"\n"
+	body := "[permissions.migration-pilot]\na = 1\n\n" + mcp +
+		"\n[plugins.\"warp@codex-warp\"]\nenabled = true\nsandbox_mode = \"workspace-write\"\n" +
+		"\n[permissions.migration-pilot.network]\nenabled = false\n"
+	path := newCodexConfigFixture(t, body)
+	managed := codexManaged(t)
+
+	require.NoError(t, CodexConfig(path, managed, codexOpts()))
+
+	assertFile(t, path, wrappedBlock(t, managed)+"\n"+mcp+"\n[plugins.\"warp@codex-warp\"]\nenabled = true\n")
+}
+
+// TestCheckMcpUnchanged_Refuses checks the last guard before a write.
+// A result whose MCP lines differ is refused, with no line text in the
+// error, and a blank-line move is not a difference.
+func TestCheckMcpUnchanged_Refuses(t *testing.T) {
+	before := "mcp_servers.r.url = \"EXAMPLE-ROOT\"\n\n[mcp_servers.s]\ntoken_env = \"EXAMPLE\"\n\n[tui]\n"
+	err := checkMcpUnchanged(before, "mcp_servers.r.url = \"EXAMPLE-ROOT\"\n[mcp_servers.s]\ntoken_env = \"OTHER\"\n", "config.toml")
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "EXAMPLE")
+	assert.NotContains(t, err.Error(), "OTHER")
+	require.Error(t, checkMcpUnchanged(before, "[mcp_servers.s]\ntoken_env = \"EXAMPLE\"\n", "config.toml"), "a dropped root mcp key")
+	assert.NoError(t, checkMcpUnchanged(before, "mcp_servers.r.url = \"EXAMPLE-ROOT\"\n[mcp_servers.s]\ntoken_env = \"EXAMPLE\"\n[tui]\n", "config.toml"))
+}
+
+// TestCodexConfig_MovesForeignFencedKey checks that a key Codex wrote
+// inside the fence, which the payload does not set, lands just below
+// the end marker with its bytes kept. The stderr line names the key,
+// not its value, and the original is backed up first.
+func TestCodexConfig_MovesForeignFencedKey(t *testing.T) {
+	managed := codexManaged(t)
+	block := wrappedBlock(t, managed)
+	foreign := "model = \"value-codex-wrote\"\n"
+	withForeign := strings.Replace(block, managedblock.EndMarker, strings.TrimSuffix(foreign, "\n")+"\n"+managedblock.EndMarker, 1)
+	body := withForeign + "\n[tui]\nx = 1\n"
+	path := newCodexConfigFixture(t, body)
+	var out bytes.Buffer
+	opts := codexOpts()
+	opts.Out = &out
+
+	require.NoError(t, CodexConfig(path, managed, opts))
+
+	assertFile(t, path, block+foreign+"\n[tui]\nx = 1\n")
+	assert.Equal(t, "codex: moved model out of the managed block in "+path+", since the generated config does not set it\n", out.String())
+	assert.NotContains(t, out.String(), "value-codex-wrote")
+	backups := configBackups(t, path)
+	require.Len(t, backups, 1)
+	assertFile(t, backups[0], body)
+
+	out.Reset()
+	require.NoError(t, CodexConfig(path, managed, opts))
+	assert.Empty(t, out.String(), "the moved key stays put on a rerun")
+}
+
+// TestCodexConfig_DryRunMasksMcp makes a change right next to MCP
+// lines, so they show as diff context, and checks no MCP value, comment
+// or root dotted mcp value reaches the reporter's output.
+func TestCodexConfig_DryRunMasksMcp(t *testing.T) {
+	body := "mcp_servers.r.token = \"SENTINEL-ROOT\"\n" +
+		"approval_policy = \"never\"\n" +
+		"[mcp_servers.s]\n" +
+		"url = \"https://SENTINEL-URL.invalid\"\n" +
+		"headers = { Authorization = \"Bearer SENTINEL-TOKEN\" }\n" +
+		"args = [\n  \"SENTINEL-ARG\",\n]\n" +
+		"# SENTINEL-COMMENT\n" +
+		"[plugins.\"warp@codex-warp\"]\n" +
+		"sandbox_mode = \"workspace-write\"\n"
+	path := newCodexConfigFixture(t, body)
+	var buf bytes.Buffer
+	opts := UpsertOpts{Reporter: dryrun.NewReporter(&buf), Out: nil, DryRun: true}
+
+	require.NoError(t, CodexConfig(path, codexManaged(t), opts))
+
+	diff := buf.String()
+	assert.NotContains(t, diff, "SENTINEL")
+	assert.Contains(t, diff, " [mcp_servers.s]\n")
+	assert.Contains(t, diff, " headers = ***\n")
+	assert.Contains(t, diff, " mcp_servers.r.token = ***\n")
+	assert.Contains(t, diff, "-sandbox_mode = \"workspace-write\"\n")
+	assertFile(t, path, body)
+}
+
+// TestCodexConfig_RemovesDottedWarpKeys checks the two dotted
+// spellings of the misplaced warp keys. They are removed like the
+// table form, and the plugin's other keys stay.
+func TestCodexConfig_RemovesDottedWarpKeys(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+		want string
+	}{
+		{
+			name: "top level",
+			body: "plugins.\"warp@codex-warp\".sandbox_mode = \"workspace-write\"\nplugins.\"warp@codex-warp\".enabled = true\n",
+			want: "plugins.\"warp@codex-warp\".enabled = true\n",
+		},
+		{
+			name: "under plugins",
+			body: "[plugins]\n\"warp@codex-warp\".approval_policy = \"on-request\"\n\"warp@codex-warp\".enabled = true\n",
+			want: "[plugins]\n\"warp@codex-warp\".enabled = true\n",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			path := newCodexConfigFixture(t, tc.body)
+			managed := codexManaged(t)
+			require.NoError(t, CodexConfig(path, managed, codexOpts()))
+			assertFile(t, path, wrappedBlock(t, managed)+"\n"+tc.want)
+		})
+	}
+}
+
+// TestDottedName checks that a moved key is named as TOML writes it.
+func TestDottedName(t *testing.T) {
+	assert.Equal(t, `plugins."warp@codex-warp".enabled`, dottedName([]string{"plugins", "warp@codex-warp", "enabled"}))
+	assert.Equal(t, `a."".b-c_1`, dottedName([]string{"a", "", "b-c_1"}))
 }

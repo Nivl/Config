@@ -3,6 +3,8 @@ package sync
 import (
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -22,19 +24,19 @@ type UpsertOpts struct {
 	// Reporter is told about every write, or the would-be write in
 	// dry-run mode. Required. Pass dryrun.NewNullReporter() to ignore.
 	Reporter dryrun.Reporter
-	// StateDir is the target's state dir. CodexConfig keeps its backup
-	// of config.toml under <StateDir>/backup.
-	StateDir string
+	// Out receives the line CodexConfig prints for each key it moves
+	// out of the managed block. nil discards it.
+	Out io.Writer
 	// DryRun suppresses every write and backup.
 	DryRun bool
 }
 
-// warpPluginTable is the plugin table that carried the three
-// top-level keys by mistake.
-var warpPluginTable = []string{"plugins", "warp@codex-warp"}
+// warpPlugin is the plugin table that carried the three top-level keys
+// by mistake.
+var warpPlugin = []string{"plugins", "warp@codex-warp"}
 
-// misplacedWarpKeys are the keys removed from warpPluginTable. They
-// belong at the top level, where the managed block sets them.
+// misplacedWarpKeys are the keys removed from warpPlugin. They belong
+// at the top level, where the managed block sets them.
 var misplacedWarpKeys = []string{"approval_policy", "default_permissions", "sandbox_mode"}
 
 // pilotProfile is the permission profile the managed block now sets as
@@ -42,9 +44,9 @@ var misplacedWarpKeys = []string{"approval_policy", "default_permissions", "sand
 // outside the block would redefine it, which TOML refuses.
 var pilotProfile = []string{"permissions", "migration-pilot"}
 
-// mcpTable is the prefix of every MCP server table. Their lines can
-// hold credentials and are never removed.
-var mcpTable = []string{"mcp_servers"}
+// mcpServers is the key prefix of every MCP server. Their lines can
+// hold credentials, so they are never removed, changed or reported.
+var mcpServers = []string{"mcp_servers"}
 
 // tomlStmtKind tells what a statement of a TOML file is.
 type tomlStmtKind int
@@ -78,25 +80,47 @@ func (s tomlStmt) fullPath() []string {
 	return append(slices.Clone(s.table), s.key...)
 }
 
+// isMcp reports whether the statement is an MCP server line: a header,
+// key or comment in an [mcp_servers.*] table, or a dotted key under
+// mcp_servers anywhere.
+func (s tomlStmt) isMcp() bool {
+	return hasPrefix(s.fullPath(), mcpServers)
+}
+
 // CodexConfig upserts shared_config/.codex/config.managed.toml as a managed block at the top of
-// ~/.codex/config.toml. On the first run it also removes, after a .bkp backup in the target StateDir:
+// ~/.codex/config.toml. On the first run it also removes, after a .bkp backup beside the file:
 // the unfenced [permissions.migration-pilot*] tables, and approval_policy, default_permissions and
 // sandbox_mode inside [plugins."warp@codex-warp"]. The same keys at the top level outside the block
 // are also removed. Every other line is preserved byte for byte.
 //
-// "The same keys" means any unfenced top-level key that the block also
-// sets, or that is a prefix of one it sets, or the reverse. A dotted
-// key under permissions.migration-pilot in a [permissions] table goes
-// too. A [permissions] header outside the block is an error, since
-// TOML refuses it after the block's dotted keys and removing it could
-// drop other profiles. No line inside an [mcp_servers.*] table is ever
-// removed.
+// The removal is not gated to the first run. It runs on every sync, so
+// a key put back by hand or by Codex is removed again.
 //
-// The backup is taken whenever lines are removed or the block is new,
-// at <StateDir>/backup/config.toml.<YYYYMMDDHHMMSS>.bkp, mode 0600 in a
-// 0700 dir, because the whole file can hold MCP credentials. The
-// result must parse as TOML or nothing is written. Errors name line
-// numbers only, never a line's text.
+// The warp keys go in their table form and as dotted keys, at the top
+// level (plugins."warp@codex-warp".sandbox_mode) or under [plugins].
+// An inline-table value for the plugin is left alone. "The same keys"
+// means any unfenced top-level key that the block also sets, or that
+// is a prefix of one it sets, or the reverse. A dotted key under
+// permissions.migration-pilot in a [permissions] table goes too. A
+// [permissions] header outside the block is an error, since TOML
+// refuses it after the block's dotted keys and removing it could drop
+// other profiles.
+//
+// A key inside the fence that the payload does not set, such as one
+// Codex wrote there itself, is moved to just below the end marker with
+// its bytes kept, and a line naming the key goes to opts.Out.
+//
+// MCP server lines are never removed or changed. If the result would
+// differ from the original in any non-blank MCP line, CodexConfig
+// refuses and writes nothing. The before and after text given to the
+// reporter has every MCP value replaced by ***.
+//
+// Before any write over an existing file, the whole original is copied
+// to <path>.<YYYYMMDDHHMMSS>.bkp, mode 0600, with a -N suffix when that
+// name is taken. It sits beside the original, out of the repo checkout,
+// because it can hold MCP credentials. The result must parse as TOML
+// or nothing is written. Errors name line numbers only, never a line's
+// text.
 func CodexConfig(path string, managed []byte, opts UpsertOpts) error {
 	payload := strings.TrimRight(string(managed), "\n")
 	managedPaths, err := managedKeyPaths(payload)
@@ -110,11 +134,14 @@ func CodexConfig(path string, managed []byte, opts UpsertOpts) error {
 		return fmt.Errorf("read %s: %w", path, err)
 	}
 
-	stripped, removed, err := stripMisplaced(string(existing), managedPaths, path)
+	unfenced, moved, err := moveForeignFencedKeys(string(existing), managedPaths, path)
 	if err != nil {
 		return err
 	}
-	hadBlock := strings.Contains(string(existing), managedblock.BeginMarker)
+	stripped, _, err := stripMisplaced(unfenced, managedPaths, path)
+	if err != nil {
+		return err
+	}
 	next, err := managedblock.ComputeNextAt(stripped, payload, nil, path, managedblock.PositionTop)
 	if err != nil {
 		return fmt.Errorf("compute managed block: %w", err)
@@ -126,17 +153,29 @@ func CodexConfig(path string, managed []byte, opts UpsertOpts) error {
 	if err := checkParses(next, path); err != nil {
 		return err
 	}
+	if err := checkMcpUnchanged(string(existing), next, path); err != nil {
+		return err
+	}
 
-	opts.Reporter.FileChange(path, existing, []byte(next), "codex managed config")
+	opts.Reporter.FileChange(path, []byte(maskMcp(string(existing))), []byte(maskMcp(next)), "codex managed config")
+	out := opts.Out
+	if out == nil {
+		out = io.Discard
+	}
+	verb := "moved"
+	if opts.DryRun {
+		verb = "would move"
+	}
+	for _, name := range moved {
+		_, _ = fmt.Fprintf(out, "codex: %s %s out of the managed block in %s, since the generated config does not set it\n", verb, name, path)
+	}
 	if opts.DryRun {
 		return nil
 	}
 	perm := os.FileMode(0o600)
 	if !missing {
-		if removed || !hadBlock {
-			if err := backupConfig(path, existing, opts.StateDir, time.Now()); err != nil {
-				return err
-			}
+		if _, err := backupConfig(path, existing, time.Now()); err != nil {
+			return err
 		}
 		info, err := os.Stat(path)
 		if err != nil {
@@ -173,6 +212,71 @@ func managedKeyPaths(payload string) ([][]string, error) {
 	return out, nil
 }
 
+// moveForeignFencedKeys moves every key statement inside the fence
+// whose path the payload does not set to just below the end marker,
+// keeping its lines' bytes. It returns the new content and the moved
+// keys' dotted names.
+func moveForeignFencedKeys(content string, managedPaths [][]string, path string) (moved string, names []string, err error) {
+	stmts, lines, err := scanTOML(content)
+	if err != nil {
+		return "", nil, fmt.Errorf("parse %s: %w", path, err)
+	}
+	endLine := -1
+	var foreign []tomlStmt
+	for _, s := range stmts {
+		if !s.fenced {
+			continue
+		}
+		if strings.TrimSpace(lines[s.start]) == managedblock.EndMarker {
+			endLine = s.start
+			continue
+		}
+		if s.kind == stmtKey && !slices.ContainsFunc(managedPaths, func(m []string) bool { return slices.Equal(m, s.fullPath()) }) {
+			foreign = append(foreign, s)
+		}
+	}
+	if len(foreign) == 0 || endLine < 0 {
+		return content, nil, nil
+	}
+	skip := make([]bool, len(lines))
+	names = make([]string, 0, len(foreign))
+	var movedText strings.Builder
+	for _, s := range foreign {
+		for i := s.start; i < s.end; i++ {
+			skip[i] = true
+			movedText.WriteString(lines[i])
+		}
+		names = append(names, dottedName(s.fullPath()))
+	}
+	var b strings.Builder
+	for i, line := range lines {
+		if skip[i] {
+			continue
+		}
+		b.WriteString(line)
+		if i == endLine {
+			if !strings.HasSuffix(line, "\n") {
+				b.WriteString("\n")
+			}
+			b.WriteString(movedText.String())
+		}
+	}
+	return b.String(), names, nil
+}
+
+// dottedName renders a key path as TOML would write it, quoting any
+// segment that is not a bare key.
+func dottedName(path []string) string {
+	parts := make([]string, len(path))
+	for i, seg := range path {
+		parts[i] = seg
+		if !isBareKey(seg) {
+			parts[i] = strconv.Quote(seg)
+		}
+	}
+	return strings.Join(parts, ".")
+}
+
 // stripMisplaced returns content without the statements CodexConfig
 // removes, and whether it removed any. See CodexConfig for the set.
 func stripMisplaced(content string, managedPaths [][]string, path string) (stripped string, removed bool, err error) {
@@ -192,24 +296,27 @@ func stripMisplaced(content string, managedPaths [][]string, path string) (strip
 			}
 			continue
 		}
-		dropIt := false
-		switch s.kind {
-		case stmtHeader:
+		if s.kind == stmtHeader {
 			sawHeader = true
 			if slices.Equal(s.table, pilotProfile[:1]) {
 				return "", false, fmt.Errorf("%s line %d: a [permissions] table conflicts with the managed block's permissions keys; resolve manually", path, s.start+1)
 			}
+			// Every header starts a new span, so a dropped table never
+			// reaches back over the tables before it.
 			inDroppedTable = hasPrefix(s.table, pilotProfile)
+			lastDroppedEnd = -1
+		}
+		dropIt := false
+		switch s.kind {
+		case stmtHeader:
 			dropIt = inDroppedTable
 		case stmtKey:
 			dropIt = inDroppedTable || dropKey(s, managedPaths)
 		case stmtTrivia:
 			// Trivia inside a dropped table goes with it, up to its
-			// last key. What follows that key stays, see below.
+			// last key. What follows that key stays.
 		}
-		if hasPrefix(s.table, mcpTable) {
-			// The rules above cannot reach this table. The guard keeps
-			// a later rule from removing a credential line by mistake.
+		if s.isMcp() {
 			dropIt = false
 		}
 		if !dropIt {
@@ -217,15 +324,19 @@ func stripMisplaced(content string, managedPaths [][]string, path string) (strip
 		}
 		removed = true
 		start := s.start
-		if inDroppedTable && lastDroppedEnd >= 0 {
+		if s.kind == stmtKey && inDroppedTable && lastDroppedEnd >= 0 {
 			start = lastDroppedEnd
 		}
 		for i := start; i < s.end; i++ {
 			drop[i] = true
 		}
-		lastDroppedEnd = -1
 		if inDroppedTable {
 			lastDroppedEnd = s.end
+		}
+	}
+	for _, s := range stmts {
+		if s.isMcp() && slices.Contains(drop[s.start:s.end], true) {
+			return "", false, fmt.Errorf("%s line %d: refusing a change that would remove an MCP server line; nothing was written", path, s.start+1)
 		}
 	}
 	if !removed {
@@ -257,12 +368,12 @@ func stripMisplaced(content string, managedPaths [][]string, path string) (strip
 }
 
 // dropKey reports whether an unfenced key statement is one CodexConfig
-// removes: a misplaced key in the warp plugin table, anything under
+// removes: a misplaced warp key in any of its spellings, anything under
 // the pilot profile, or a top-level key that collides with a key the
 // managed block sets.
 func dropKey(s tomlStmt, managedPaths [][]string) bool {
 	full := s.fullPath()
-	if slices.Equal(s.table, warpPluginTable) && len(s.key) == 1 && slices.Contains(misplacedWarpKeys, s.key[0]) {
+	if len(full) == len(warpPlugin)+1 && hasPrefix(full, warpPlugin) && slices.Contains(misplacedWarpKeys, full[len(full)-1]) {
 		return true
 	}
 	if hasPrefix(full, pilotProfile) {
@@ -302,6 +413,86 @@ func hasPrefix(path, prefix []string) bool {
 	return len(path) >= len(prefix) && slices.Equal(path[:len(prefix)], prefix)
 }
 
+// mcpLines returns the non-blank lines of every MCP statement in
+// content, in order.
+func mcpLines(content string) ([]string, error) {
+	stmts, lines, err := scanTOML(content)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, s := range stmts {
+		if !s.isMcp() {
+			continue
+		}
+		for _, line := range lines[s.start:s.end] {
+			if !isBlank(line) {
+				out = append(out, strings.TrimRight(line, "\n"))
+			}
+		}
+	}
+	return out, nil
+}
+
+// checkMcpUnchanged refuses a result whose MCP lines differ from the
+// original's. It is the last check before a write, whatever rule
+// produced the change. Blank lines are not compared, since the blank
+// collapse can move one across a table boundary.
+func checkMcpUnchanged(before, after, path string) error {
+	want, err := mcpLines(before)
+	if err != nil {
+		return fmt.Errorf("parse %s: %w", path, err)
+	}
+	got, err := mcpLines(after)
+	if err != nil {
+		return fmt.Errorf("parse the merged %s: %w", path, err)
+	}
+	if !slices.Equal(want, got) {
+		return fmt.Errorf("%s: refusing a change that would alter an MCP server line; nothing was written", path)
+	}
+	return nil
+}
+
+// maskMcp returns content with the value of every MCP key replaced by
+// ***, and every comment in an MCP table by "# ***". Headers, key names
+// and blank lines are kept. A multi-line value becomes one line. It is
+// for the dry-run reporter, which prints diff context around changes.
+func maskMcp(content string) string {
+	stmts, lines, err := scanTOML(content)
+	if err != nil {
+		return "# (not shown: the file does not scan as TOML)\n"
+	}
+	var b strings.Builder
+	for _, s := range stmts {
+		if !s.isMcp() || s.kind == stmtHeader {
+			for _, line := range lines[s.start:s.end] {
+				b.WriteString(line)
+			}
+			continue
+		}
+		first := lines[s.start]
+		lead := first[:len(first)-len(strings.TrimLeft(first, " \t"))]
+		body := strings.TrimLeft(first, " \t")
+		switch s.kind {
+		case stmtTrivia:
+			if isBlank(first) {
+				b.WriteString(first)
+			} else {
+				b.WriteString(lead + "# ***\n")
+			}
+		case stmtKey:
+			_, rest, err := parseKey(body, '=')
+			if err != nil {
+				b.WriteString(lead + "***\n")
+				continue
+			}
+			b.WriteString(lead + body[:len(body)-len(rest)] + " ***\n")
+		case stmtHeader:
+		}
+	}
+	return b.String()
+}
+
 // checkParses returns an error when content is not valid TOML. The
 // error carries the position only, since the decoder's message can
 // quote the file.
@@ -319,38 +510,31 @@ func checkParses(content, path string) error {
 	return fmt.Errorf("%s: the merged config does not parse as TOML; nothing was written", path)
 }
 
-// backupConfig writes content to a new file under <stateDir>/backup,
-// mode 0600, and makes that dir 0700. The name never replaces an
-// earlier backup.
-func backupConfig(path string, content []byte, stateDir string, now time.Time) error {
-	if stateDir == "" {
-		return fmt.Errorf("back up %s: no state dir set", path)
+// backupConfig writes content to a new file beside path, named
+// <path>.<YYYYMMDDHHMMSS>.bkp with a -N suffix when taken, mode 0600.
+// O_EXCL claims the name, so it never replaces an earlier backup. It
+// returns the backup's path.
+func backupConfig(path string, content []byte, now time.Time) (string, error) {
+	stem := path + "." + now.Format("20060102150405")
+	for n := range maxBackupSuffix {
+		dest := withSuffix(stem, n) + ".bkp"
+		f, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // dest is built from the caller's path
+		if errors.Is(err, fs.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return "", fmt.Errorf("create backup %s: %w", dest, err)
+		}
+		if _, err := f.Write(content); err != nil {
+			_ = f.Close()
+			return "", fmt.Errorf("write backup %s: %w", dest, err)
+		}
+		if err := f.Close(); err != nil {
+			return "", fmt.Errorf("close backup %s: %w", dest, err)
+		}
+		return dest, nil
 	}
-	dir := filepath.Join(stateDir, "backup")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("mkdir %s: %w", dir, err)
-	}
-	// MkdirAll leaves the mode of a dir that already exists, such as one
-	// a linked-dir backup made at 0755.
-	if err := os.Chmod(dir, 0o700); err != nil { //nolint:gosec // a dir needs its exec bit, 0700 is owner-only
-		return fmt.Errorf("chmod %s: %w", dir, err)
-	}
-	dest, err := freeBackupPath(filepath.Join(dir, filepath.Base(path)+"."+now.Format("20060102150405")+".bkp"))
-	if err != nil {
-		return err
-	}
-	f, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // dest is built under the target's state dir
-	if err != nil {
-		return fmt.Errorf("create backup %s: %w", dest, err)
-	}
-	if _, err := f.Write(content); err != nil {
-		_ = f.Close()
-		return fmt.Errorf("write backup %s: %w", dest, err)
-	}
-	if err := f.Close(); err != nil {
-		return fmt.Errorf("close backup %s: %w", dest, err)
-	}
-	return nil
+	return "", fmt.Errorf("back up %s: %d names are taken", path, maxBackupSuffix)
 }
 
 // scanTOML splits content into lines, each keeping its "\n", and into
@@ -592,4 +776,17 @@ func (l *tomlLexer) scan(s string) error {
 		}
 	}
 	return nil
+}
+
+// isBareKey reports whether seg can be written as a bare TOML key.
+func isBareKey(seg string) bool {
+	if seg == "" {
+		return false
+	}
+	for i := range len(seg) {
+		if !isBareKeyByte(seg[i]) {
+			return false
+		}
+	}
+	return true
 }

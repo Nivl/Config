@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -22,6 +23,9 @@ const agentsPermsRelPath = "shared_config/.agents/permissions.json"
 
 // claudeCutoverNote is printed after a change that reaches Claude.
 const claudeCutoverNote = "Note: Claude reads this after the Phase 8 cutover. Until then the live ~/.claude/settings.json is unchanged."
+
+// errAgentsPermsNotPersonal is returned off a personal computer.
+var errAgentsPermsNotPersonal = errors.New("agents perms commands only run on a personal computer (PERSONAL_COMPUTER=true)")
 
 // agentsPermsParams carries the resolved arguments of one `agents perms` run.
 type agentsPermsParams struct {
@@ -55,9 +59,15 @@ regenerate every agent's permission files, and commit the change.
 
 --scope picks the lists written: shared (the default, read by every agent),
 claude, codex or gemini. A claude ask or deny change is also applied to
-per_agent.codex. A rule an agent cannot express is printed and recorded in
-that agent's PERMISSION-GAPS.md. The command only runs on a personal
-computer (PERSONAL_COMPUTER=true).`,
+per_agent.codex. --force moves a rule out of the other lists. Under the
+shared scope it clears the rule from shared and from every per-agent list.
+Under an agent scope it clears that agent's lists, and codex's for a
+mirrored claude change. A rule an agent cannot express is printed and
+recorded in that agent's PERMISSION-GAPS.md. A Codex allow written as a
+prompt is printed as downgraded. The command refuses to run while
+permissions.json or a generated file has uncommitted changes, and puts every
+file back when the regeneration or the commit fails. It only runs on a
+personal computer (PERSONAL_COMPUTER=true).`,
 	}
 	cmd.PersistentFlags().Bool("dry-run", false,
 		"preview changes without writing files or making a commit (also MELVIN_DRY_RUN env)")
@@ -113,8 +123,8 @@ func newAgentsPermsLeafCmd(cfg *appConfig, list perms.ListName, remove bool) *co
 // the agent files and commits both. Under dry-run it reports the file diffs
 // and the git commands and writes nothing.
 func runAgentsPerms(ctx context.Context, cfg *appConfig, p agentsPermsParams) error {
-	if err := requirePersonalComputer(); err != nil {
-		return err
+	if requirePersonalComputer() != nil {
+		return errAgentsPermsNotPersonal
 	}
 	if len(p.Ops) == 0 {
 		return errors.New("at least one of --bash, --read, --fetch, or --skill is required")
@@ -132,6 +142,9 @@ func runAgentsPerms(ctx context.Context, cfg *appConfig, p agentsPermsParams) er
 	if len(stale) > 0 {
 		return fmt.Errorf("check generated files before the change: %d stale, run `melvin-config agents generate` and commit first: %w",
 			len(stale), errGeneratedStale)
+	}
+	if err := checkPermsFilesClean(ctx, configDir); err != nil {
+		return err
 	}
 
 	permPath := filepath.Join(configDir, agentsPermsRelPath)
@@ -170,20 +183,53 @@ func runAgentsPerms(ctx context.Context, cfg *appConfig, p agentsPermsParams) er
 	if cfg.dryRun {
 		return previewAgentsPerms(cfg, configDir, file, p, diff)
 	}
-	if err := file.Save(permPath); err != nil {
-		return fmt.Errorf("save permissions: %w", err)
+	if err := writeAndCommit(ctx, cfg, configDir, file, p, diff); err != nil {
+		return err
 	}
-	changed, err := generatedStale(configDir)
+	if p.Scope == permset.ScopeShared || p.Scope == permset.ScopeClaude {
+		_, _ = fmt.Fprintln(stderr, claudeCutoverNote)
+	}
+	return nil
+}
+
+// writeAndCommit saves file, regenerates the agent files and commits them.
+// On any failure it puts back the bytes every touched file had before,
+// unstages what it staged, and returns the original error.
+func writeAndCommit(ctx context.Context, cfg *appConfig, configDir string, file *permset.File, p agentsPermsParams, diff perms.Diff) (err error) {
+	permPath := filepath.Join(configDir, agentsPermsRelPath)
+	permBefore, err := os.ReadFile(permPath) //nolint:gosec // fixed path under the config dir
+	if err != nil {
+		return fmt.Errorf("read %s: %w", permPath, err)
+	}
+	outputs, err := buildAgentOutputsFrom(filepath.Join(configDir, "shared_config"), file)
 	if err != nil {
 		return err
 	}
-	if err := agentsGenerate(ctx, cfg, agentsGenerateParams{Check: false}); err != nil {
-		return fmt.Errorf("regenerate agent files: %w", err)
+	changed, err := staleOutputs(configDir, outputs)
+	if err != nil {
+		return err
 	}
 	paths, err := commitPaths(configDir, changed)
 	if err != nil {
 		return err
 	}
+	staged := false
+	defer func() {
+		if err == nil {
+			return
+		}
+		if rerr := rollbackAgentsPerms(ctx, cfg, configDir, permBefore, changed, paths, staged); rerr != nil {
+			err = errors.Join(err, fmt.Errorf("roll back: %w", rerr))
+		}
+	}()
+
+	if err := file.Save(permPath); err != nil {
+		return fmt.Errorf("save permissions: %w", err)
+	}
+	if err := agentsGenerate(ctx, cfg, agentsGenerateParams{Check: false}); err != nil {
+		return fmt.Errorf("regenerate agent files: %w", err)
+	}
+	staged = true
 	if err := runGit(ctx, cfg, configDir, append([]string{"add", "--"}, paths...)...); err != nil {
 		return fmt.Errorf("git add: %w", err)
 	}
@@ -194,10 +240,81 @@ func runAgentsPerms(ctx context.Context, cfg *appConfig, p agentsPermsParams) er
 	if err := runGit(ctx, cfg, configDir, append([]string{"commit", "-m", msg, "--"}, paths...)...); err != nil {
 		return fmt.Errorf("git commit: %w", err)
 	}
-	if p.Scope == permset.ScopeShared || p.Scope == permset.ScopeClaude {
-		_, _ = fmt.Fprintln(stderr, claudeCutoverNote)
+	return nil
+}
+
+// rollbackAgentsPerms restores permissions.json and each changed generated
+// file to its bytes before the run, removing a file that did not exist, then
+// unstages paths when the run staged them. It keeps going past a failure so
+// one bad file does not leave the others changed.
+func rollbackAgentsPerms(ctx context.Context, cfg *appConfig, configDir string, permBefore []byte, changed []staleFile, paths []string, staged bool) error {
+	var errs []error
+	if err := writeFileAtomic(filepath.Join(configDir, agentsPermsRelPath), permBefore); err != nil {
+		errs = append(errs, err)
+	}
+	for _, s := range changed {
+		if s.missing {
+			if err := os.Remove(s.path); err != nil && !errors.Is(err, os.ErrNotExist) {
+				errs = append(errs, fmt.Errorf("remove %s: %w", s.path, err))
+			}
+			continue
+		}
+		if err := writeFileAtomic(s.path, s.before); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if staged {
+		if err := runGit(ctx, cfg, configDir, append([]string{"reset", "-q", "--"}, paths...)...); err != nil {
+			errs = append(errs, fmt.Errorf("unstage: %w", err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// errDirtyPermsFiles is returned when permissions.json or a generated file
+// has uncommitted changes before the run.
+var errDirtyPermsFiles = errors.New("permission files have uncommitted changes, commit or restore them first")
+
+// checkPermsFilesClean refuses to start while permissions.json or a
+// generated file is modified or staged, since the commit would sweep that
+// change in and a rollback would erase it.
+func checkPermsFilesClean(ctx context.Context, configDir string) error {
+	outputs, err := buildAgentOutputs(filepath.Join(configDir, "shared_config"))
+	if err != nil {
+		return err
+	}
+	paths := []string{agentsPermsRelPath}
+	for rel := range outputs {
+		paths = append(paths, rel)
+	}
+	for _, d := range generatedAgentDirs {
+		paths = append(paths, d.dir)
+	}
+	slices.Sort(paths)
+	out, err := gitOutput(ctx, configDir, append([]string{"status", "--porcelain", "--untracked-files=no", "--"}, paths...)...)
+	if err != nil {
+		return err
+	}
+	var dirty []string
+	for line := range strings.SplitSeq(strings.TrimRight(out, "\n"), "\n") {
+		if len(line) > 3 {
+			dirty = append(dirty, line[3:])
+		}
+	}
+	if len(dirty) > 0 {
+		return fmt.Errorf("check permission files: %s: %w", strings.Join(dirty, ", "), errDirtyPermsFiles)
 	}
 	return nil
+}
+
+// gitOutput runs `git -C <configDir> <args...>` and returns its stdout.
+func gitOutput(ctx context.Context, configDir string, args ...string) (string, error) {
+	full := append([]string{"-C", configDir}, args...)
+	out, err := exec.CommandContext(ctx, "git", full...).Output() //nolint:gosec // binary is the fixed literal "git" and args flow through argv
+	if err != nil {
+		return "", fmt.Errorf("git %s: %w", strings.Join(args, " "), err)
+	}
+	return string(out), nil
 }
 
 // previewAgentsPerms reports, through cfg.reporter, the permissions.json
@@ -274,7 +391,11 @@ func printGaps(out io.Writer, file *permset.File, p agentsPermsParams, diff perm
 	for _, a := range p.Scope.Agents(p.List) {
 		for _, g := range agentGaps(file, a) {
 			if g.List == string(p.List) && slices.Contains(written, g.Rule) {
-				_, _ = fmt.Fprintf(out, "Not expressible for %s: %s (%s)\n", a, g.Rule, g.Reason)
+				label := "Not expressible"
+				if a == permset.Codex && strings.HasPrefix(g.Reason, gen.ReasonPromptDowngrade) {
+					label = "Downgraded"
+				}
+				_, _ = fmt.Fprintf(out, "%s for %s: %s (%s)\n", label, a, g.Rule, g.Reason)
 			}
 		}
 	}
@@ -300,14 +421,14 @@ func agentGaps(file *permset.File, a permset.Agent) []gen.Gap {
 }
 
 // agentsPermsSubject builds the commit subject, for example
-// `agents(perms): shared allow add 2 bash rules`. The count matches
+// `feat(agents,perms): shared allow add 2 bash rules`. The count matches
 // buildCommitSubject and the kinds come from summarizeKinds, lowercased.
 func agentsPermsSubject(p agentsPermsParams, diff perms.Diff) string {
 	count := len(diff.Added) + len(diff.Moved)
 	if p.Remove {
 		count = len(diff.Removed)
 	}
-	subject := fmt.Sprintf("agents(perms): %s %s %s %d", p.Scope, p.List, p.verb(), count)
+	subject := fmt.Sprintf("feat(agents,perms): %s %s %s %d", p.Scope, p.List, p.verb(), count)
 	if kinds := summarizeKinds(diff); kinds != "" {
 		subject += " " + strings.ToLower(kinds)
 	}

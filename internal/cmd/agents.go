@@ -127,6 +127,8 @@ type staleFile struct {
 	after []byte
 	// remove marks an orphan file that generate deletes.
 	remove bool
+	// missing marks a file that does not exist on disk yet.
+	missing bool
 }
 
 // staleOutputs compares outputs (keyed by path relative to the config dir)
@@ -138,11 +140,11 @@ func staleOutputs(configDir string, outputs map[string][]byte) ([]staleFile, err
 		have, err := os.ReadFile(path) //nolint:gosec // path is a fixed generated-output path under the config dir
 		switch {
 		case errors.Is(err, os.ErrNotExist):
-			stale = append(stale, staleFile{path: path, summary: "missing generated file", before: nil, after: want, remove: false})
+			stale = append(stale, staleFile{path: path, summary: "missing generated file", before: nil, after: want, remove: false, missing: true})
 		case err != nil:
 			return nil, fmt.Errorf("read %s: %w", path, err)
 		case !bytes.Equal(have, want):
-			stale = append(stale, staleFile{path: path, summary: "generated file is out of date", before: have, after: want, remove: false})
+			stale = append(stale, staleFile{path: path, summary: "generated file is out of date", before: have, after: want, remove: false, missing: false})
 		}
 	}
 	for _, d := range generatedAgentDirs {
@@ -166,7 +168,7 @@ func staleOutputs(configDir string, outputs map[string][]byte) ([]staleFile, err
 			if err != nil {
 				return nil, fmt.Errorf("read %s: %w", path, err)
 			}
-			stale = append(stale, staleFile{path: path, summary: "no source produces this file", before: have, after: nil, remove: true})
+			stale = append(stale, staleFile{path: path, summary: "no source produces this file", before: have, after: nil, remove: true, missing: false})
 		}
 	}
 	sort.Slice(stale, func(i, j int) bool { return stale[i].path < stale[j].path })

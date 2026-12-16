@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 
 	"github.com/Nivl/config/internal/claude/perms"
 )
@@ -183,10 +184,8 @@ func Add(f *File, scope Scope, list perms.ListName, ops []perms.Op, force bool) 
 	locs := writeLocs(scope, list)
 	var diff perms.Diff
 	for _, rule := range rules {
-		if slices.Contains(work.get(locs[0], list), rule) {
-			diff.Skipped = append(diff.Skipped, rule)
-			continue
-		}
+		// The mirror and the force-move run even when the scope's own list
+		// already holds the rule, so a codex copy that drifted is repaired.
 		moved := false
 		for _, other := range perms.AllLists() {
 			if other == list {
@@ -206,21 +205,42 @@ func Add(f *File, scope Scope, list perms.ListName, ops []perms.Op, force bool) 
 				moved = true
 			}
 		}
+		added := false
 		for _, loc := range locs {
 			if !slices.Contains(work.get(loc, list), rule) {
 				work.set(loc, list, append(work.get(loc, list), rule))
+				added = true
 			}
 		}
-		if !moved {
+		switch {
+		case moved:
+		case added:
 			diff.Added = append(diff.Added, rule)
+		default:
+			diff.Skipped = append(diff.Skipped, rule)
 		}
 	}
 
 	if left := findConflicts(work, agents, list, rules); len(left) > 0 {
-		return perms.Diff{}, &ForceError{Conflict: &perms.ConflictError{Conflicts: left}, Scope: scope}
+		return perms.Diff{}, &ForceError{
+			Conflict: &perms.ConflictError{Conflicts: left},
+			Scope:    scope,
+			Held:     heldBy(work, agents, left),
+		}
 	}
 	*f = *work
 	return diff, nil
+}
+
+// HeldRule is one rule --force could not clear, with the place that holds it.
+type HeldRule struct {
+	// Rule is the rule in Claude syntax.
+	Rule string
+	// List is the list holding it.
+	List perms.ListName
+	// Location is the scope whose lists hold it, which is the scope that can
+	// clear it.
+	Location Scope
 }
 
 // ForceError is returned by Add when --force leaves a conflict it cannot
@@ -230,12 +250,45 @@ type ForceError struct {
 	Conflict *perms.ConflictError
 	// Scope is the scope the add ran in.
 	Scope Scope
+	// Held names where each remaining rule sits.
+	Held []HeldRule
 }
 
-// Error names the conflicts and the scope that can move them.
+// Error names each rule left, the list holding it and the scope to clear it from.
 func (e *ForceError) Error() string {
-	return fmt.Sprintf("--force from scope %s cannot move these rules, use --scope shared for a shared rule: %s",
-		e.Scope, e.Conflict.Error())
+	parts := make([]string, 0, len(e.Held))
+	for _, h := range e.Held {
+		where := "shared"
+		if h.Location != ScopeShared {
+			where = "per_agent." + string(h.Location)
+		}
+		parts = append(parts, fmt.Sprintf("%s is in %s %s, clear it with --scope %s", h.Rule, where, h.List, h.Location))
+	}
+	return fmt.Sprintf("--force from scope %s cannot move every rule: %s", e.Scope, strings.Join(parts, "; "))
+}
+
+// heldBy returns, for each conflict, the shared or per-agent location among
+// agents' sources whose list still holds the rule.
+func heldBy(f *File, agents []Agent, conflicts []perms.Conflict) []HeldRule {
+	locs := make([]location, 0, 1+len(agents))
+	locs = append(locs, sharedLoc)
+	for _, a := range agents {
+		locs = append(locs, location{agent: a})
+	}
+	var out []HeldRule
+	for _, c := range conflicts {
+		for _, loc := range locs {
+			if !slices.Contains(f.get(loc, c.In), c.Rule) {
+				continue
+			}
+			where := ScopeShared
+			if loc.agent != "" {
+				where = Scope(loc.agent)
+			}
+			out = append(out, HeldRule{Rule: c.Rule, List: c.In, Location: where})
+		}
+	}
+	return out
 }
 
 // Unwrap returns the underlying *perms.ConflictError.

@@ -100,7 +100,7 @@ func TestAgentsPerms_SharedAddRegeneratesAllThree(t *testing.T) {
 	assert.Contains(t, files, "shared_config/claude_new/settings.json")
 	assert.Contains(t, files, "shared_config/.codex/rules/melvin.rules")
 	assert.Contains(t, files, "shared_config/.gemini/PERMISSION-GAPS.md")
-	assert.Equal(t, "agents(perms): shared allow add 2 bash rules", gitLogSubject(t, dir))
+	assert.Equal(t, "feat(agents,perms): shared allow add 2 bash rules", gitLogSubject(t, dir))
 	assertClean(t, dir)
 	assert.Contains(t, stderr.String(), claudeCutoverNote)
 	require.NoError(t, agentsGenerate(t.Context(), cfg, agentsGenerateParams{Check: true}))
@@ -117,7 +117,7 @@ func TestAgentsPerms_ClaudeScopeOnlyTouchesClaude(t *testing.T) {
 	assert.Contains(t, f.PerAgent[permset.Claude].Allow, "Bash(ack *)")
 	assert.NotContains(t, f.Shared.Allow, "Bash(ack *)")
 	assert.ElementsMatch(t, []string{agentsPermsRelPath, "shared_config/claude_new/settings.json"}, headFiles(t, dir))
-	assert.Equal(t, "agents(perms): claude allow add 2 bash rules", gitLogSubject(t, dir))
+	assert.Equal(t, "feat(agents,perms): claude allow add 2 bash rules", gitLogSubject(t, dir))
 	assertClean(t, dir)
 }
 
@@ -214,7 +214,7 @@ func TestAgentsPerms_DryRunWritesNothing(t *testing.T) {
 	out := stderr.String()
 	assert.Contains(t, out, "would add")
 	assert.Contains(t, out, filepath.Join(dir, "shared_config", "claude_new", "settings.json"))
-	assert.Contains(t, out, "agents(perms): shared allow add 2 bash rules")
+	assert.Contains(t, out, "feat(agents,perms): shared allow add 2 bash rules")
 	assert.NotContains(t, out, claudeCutoverNote)
 }
 
@@ -260,11 +260,149 @@ func TestAgentsPerms_CobraWiring(t *testing.T) {
 	cmd.SetOut(&bytes.Buffer{})
 	cmd.SetErr(&bytes.Buffer{})
 	require.NoError(t, cmd.ExecuteContext(t.Context()))
-	assert.Equal(t, "agents(perms): gemini deny add 1 read rule", gitLogSubject(t, dir))
+	assert.Equal(t, "feat(agents,perms): gemini deny add 1 read rule", gitLogSubject(t, dir))
 
 	cmd = newAgentsCmd(cfg)
 	cmd.SetArgs([]string{"perms", "deny", "add", "--scope", "nope", "--read", "x"})
 	cmd.SetOut(&bytes.Buffer{})
 	cmd.SetErr(&bytes.Buffer{})
 	require.Error(t, cmd.ExecuteContext(t.Context()))
+}
+
+// snapshotTree returns every file under dir except .git, keyed by path.
+func snapshotTree(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	require.NoError(t, filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if d.Name() == ".git" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		out[path] = string(data)
+		return nil
+	}))
+	return out
+}
+
+// runGitFixture runs git in the fixture dir and fails the test on error.
+func runGitFixture(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	out, err := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+	require.NoError(t, err, "git %v: %s", args, out)
+}
+
+func TestAgentsPerms_FailedCommitRollsBack(t *testing.T) {
+	dir, cfg, stderr := setupAgentsPermsRepo(t)
+	hooks := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(hooks, "pre-commit"), []byte("#!/bin/sh\nexit 1\n"), 0o755))
+	runGitFixture(t, dir, "config", "core.hooksPath", hooks)
+	before := snapshotTree(t, dir)
+	head := headSHA(t, dir)
+
+	err := runAgentsPerms(t.Context(), cfg, agentsPermsParams{
+		List: perms.ListAllow, Scope: permset.ScopeShared, Ops: bashOp("ack *"), Remove: false, Force: false,
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "git commit")
+	assert.Equal(t, before, snapshotTree(t, dir), "every file must be back to its pre-run bytes")
+	assert.Equal(t, head, headSHA(t, dir))
+	assertClean(t, dir)
+	assert.NotContains(t, stderr.String(), claudeCutoverNote)
+}
+
+func TestAgentsPerms_FailedCommitRemovesNewFile(t *testing.T) {
+	dir, cfg, _ := setupAgentsPermsRepo(t)
+	gone := filepath.Join(dir, "shared_config", ".gemini", "PERMISSION-GAPS.md")
+	runGitFixture(t, dir, "rm", "-q", "shared_config/.gemini/PERMISSION-GAPS.md")
+	runGitFixture(t, dir, "commit", "-q", "-m", "drop gaps file")
+	hooks := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(hooks, "pre-commit"), []byte("#!/bin/sh\nexit 1\n"), 0o755))
+	runGitFixture(t, dir, "config", "core.hooksPath", hooks)
+
+	// The missing file makes the generated set stale, which the gate refuses,
+	// so call the write step directly.
+	f, err := permset.Load(filepath.Join(dir, agentsPermsRelPath))
+	require.NoError(t, err)
+	p := agentsPermsParams{List: perms.ListAllow, Scope: permset.ScopeShared, Ops: bashOp("ack *"), Remove: false, Force: false}
+	diff, err := permset.Add(f, p.Scope, p.List, p.Ops, p.Force)
+	require.NoError(t, err)
+	require.Error(t, writeAndCommit(t.Context(), cfg, dir, f, p, diff))
+	_, statErr := os.Stat(gone)
+	require.ErrorIs(t, statErr, os.ErrNotExist, "a file the run created must be removed")
+	assertClean(t, dir)
+}
+
+func TestAgentsPerms_DirtyFilesRefused(t *testing.T) {
+	dir, cfg, _ := setupAgentsPermsRepo(t)
+	perm := filepath.Join(dir, agentsPermsRelPath)
+	data, err := os.ReadFile(perm)
+	require.NoError(t, err)
+	reformatted := strings.Replace(string(data), "{\n", "{\n\n", 1)
+	require.NoError(t, os.WriteFile(perm, []byte(reformatted), 0o644))
+	head := headSHA(t, dir)
+
+	err = runAgentsPerms(t.Context(), cfg, agentsPermsParams{
+		List: perms.ListAllow, Scope: permset.ScopeShared, Ops: bashOp("ack *"), Remove: false, Force: false,
+	})
+	require.ErrorIs(t, err, errDirtyPermsFiles)
+	assert.Contains(t, err.Error(), agentsPermsRelPath)
+	assert.Equal(t, reformatted, readFixture(t, dir, agentsPermsRelPath), "a refused run must not touch the file")
+	assert.Equal(t, head, headSHA(t, dir))
+}
+
+func TestAgentsPerms_StagedGeneratedFileRefused(t *testing.T) {
+	dir, cfg, _ := setupAgentsPermsRepo(t)
+	rel := "shared_config/.codex/PERMISSION-GAPS.md"
+	// A staged mode change leaves the bytes as generated, so only the dirty
+	// gate can catch it.
+	runGitFixture(t, dir, "update-index", "--chmod=+x", rel)
+
+	err := runAgentsPerms(t.Context(), cfg, agentsPermsParams{
+		List: perms.ListAllow, Scope: permset.ScopeShared, Ops: bashOp("ack *"), Remove: false, Force: false,
+	})
+	require.ErrorIs(t, err, errDirtyPermsFiles)
+	assert.Contains(t, err.Error(), rel)
+}
+
+func TestAgentsPerms_NoteLinePerScope(t *testing.T) {
+	for _, tc := range []struct {
+		scope permset.Scope
+		note  bool
+	}{
+		{permset.ScopeClaude, true},
+		{permset.ScopeCodex, false},
+		{permset.ScopeGemini, false},
+	} {
+		t.Run(string(tc.scope), func(t *testing.T) {
+			_, cfg, stderr := setupAgentsPermsRepo(t)
+			require.NoError(t, runAgentsPerms(t.Context(), cfg, agentsPermsParams{
+				List: perms.ListDeny, Scope: tc.scope, Ops: []perms.Op{{Kind: perms.KindRead, Value: "secret.txt"}}, Remove: false, Force: false,
+			}))
+			if tc.note {
+				assert.Contains(t, stderr.String(), claudeCutoverNote)
+			} else {
+				assert.NotContains(t, stderr.String(), claudeCutoverNote)
+			}
+		})
+	}
+}
+
+func TestAgentsPerms_CodexDowngradePrinted(t *testing.T) {
+	_, cfg, stderr := setupAgentsPermsRepo(t)
+	require.NoError(t, runAgentsPerms(t.Context(), cfg, agentsPermsParams{
+		List: perms.ListAllow, Scope: permset.ScopeShared, Ops: bashOp("ack *"), Remove: false, Force: false,
+	}))
+	out := stderr.String()
+	assert.Contains(t, out, "Downgraded for codex: Bash(/opt/homebrew/bin/ack *) (written as a prompt, ")
+	assert.NotContains(t, out, "Not expressible for codex: Bash(/opt/homebrew/bin/ack *)")
+	assert.Contains(t, out, "Not expressible for gemini: Bash(/opt/homebrew/bin/ack *)")
 }

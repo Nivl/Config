@@ -142,3 +142,44 @@ func TestRemove_OtherScopeIsSkipped(t *testing.T) {
 	assert.Equal(t, []string{"Bash(ls *)"}, diff.Skipped)
 	assert.Equal(t, []string{"Bash(ls *)"}, f.Shared.Allow)
 }
+
+func TestAdd_ForceErrorNamesHolder(t *testing.T) {
+	noLookPath(t)
+	f := fixture()
+	f.PerAgent[permset.Codex] = permset.Lists{
+		Allow: []string{"Bash(make *)"}, Ask: f.PerAgent[permset.Codex].Ask, Deny: f.PerAgent[permset.Codex].Deny,
+	}
+	_, err := permset.Add(f, permset.ScopeClaude, perms.ListAsk, bash("make *"), true)
+	var forceErr *permset.ForceError
+	require.ErrorAs(t, err, &forceErr)
+	assert.Equal(t, []permset.HeldRule{{Rule: "Bash(make *)", List: perms.ListAllow, Location: permset.ScopeCodex}}, forceErr.Held)
+	assert.Contains(t, err.Error(), "per_agent.codex allow")
+	assert.Contains(t, err.Error(), "--scope codex")
+	assert.NotContains(t, err.Error(), "--scope shared")
+}
+
+func TestAdd_PresentInOwnListStillRepairsMirror(t *testing.T) {
+	noLookPath(t)
+	f := fixture()
+	f.PerAgent[permset.Claude] = permset.Lists{
+		Allow: nil, Ask: append(f.PerAgent[permset.Claude].Ask, "Bash(wget *)"), Deny: f.PerAgent[permset.Claude].Deny,
+	}
+	diff, err := permset.Add(f, permset.ScopeClaude, perms.ListAsk, bash("wget *"), false)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"Bash(wget *)"}, diff.Added)
+	assert.Empty(t, diff.Skipped)
+	assert.Contains(t, f.PerAgent[permset.Codex].Ask, "Bash(wget *)")
+}
+
+func TestAdd_PresentInOwnListStillForceClears(t *testing.T) {
+	noLookPath(t)
+	f := fixture()
+	f.PerAgent[permset.Claude] = permset.Lists{
+		Allow: []string{"Bash(curl *)"}, Ask: f.PerAgent[permset.Claude].Ask, Deny: f.PerAgent[permset.Claude].Deny,
+	}
+	diff, err := permset.Add(f, permset.ScopeClaude, perms.ListAllow, bash("curl *"), true)
+	require.NoError(t, err)
+	assert.Equal(t, []perms.MovedRule{{Rule: "Bash(curl *)", From: perms.ListAsk}}, diff.Moved)
+	assert.Empty(t, f.PerAgent[permset.Claude].Ask)
+	assert.Empty(t, f.PerAgent[permset.Codex].Ask)
+}

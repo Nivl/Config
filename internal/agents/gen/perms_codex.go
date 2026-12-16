@@ -12,6 +12,10 @@ import (
 	"github.com/Nivl/config/internal/agents/permset"
 )
 
+// ReasonPromptDowngrade starts the reason of a Codex gap whose allow rule is
+// still written, as a prompt rather than an allow.
+const ReasonPromptDowngrade = "written as a prompt, "
+
 // codexDecision maps a Claude list to the Codex prefix_rule decision.
 var codexDecision = map[string]string{"allow": "allow", "ask": "prompt", "deny": "forbidden"}
 
@@ -55,7 +59,7 @@ func CodexRules(eff permset.Lists) ([]byte, []Gap) {
 				if l.name == "allow" {
 					if n := firstUncoveredNarrower(tokens, narrowers, covered); n != "" {
 						decision = "prompt"
-						gaps = append(gaps, Gap{Rule: rule, List: l.name, Reason: "written as a prompt, " + n + " narrows it and Codex does not enforce that rule"})
+						gaps = append(gaps, Gap{Rule: rule, List: l.name, Reason: ReasonPromptDowngrade + n + " narrows it and Codex does not enforce that rule"})
 					}
 				}
 				fmt.Fprintf(&buf, "prefix_rule(pattern=%s, decision=%q)\n", starlarkList(tokens), decision)

@@ -565,3 +565,19 @@ func TestCodexConfig_DropsConflictingFencedKeys(t *testing.T) {
 		out.String())
 	assert.NotContains(t, out.String(), "value-")
 }
+
+// TestCodexConfig_QuotedMcpHeaderKeyWithHash checks a quoted table key
+// holding a "#". The mask must keep the key and mask only the real
+// comment, and CodexConfig must keep the table's lines byte for byte.
+func TestCodexConfig_QuotedMcpHeaderKeyWithHash(t *testing.T) {
+	table := "[mcp_servers.\"a#b\"] # c\nurl = \"https://example.invalid/mcp\"\n"
+	assert.Equal(t, "[mcp_servers.\"a#b\"] # ***\nurl = ***\n", maskMcp(table))
+
+	body := "[permissions.migration-pilot]\na = 1\n\n" + table
+	path := newCodexConfigFixture(t, body)
+	managed := codexManaged(t)
+
+	require.NoError(t, CodexConfig(path, managed, codexOpts()))
+
+	assertFile(t, path, wrappedBlock(t, managed)+"\n"+table)
+}

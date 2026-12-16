@@ -7,7 +7,7 @@
 #   RUN_LOG_OK=1, another session's marker, not a delete   -> silent
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-HOOK="$SCRIPT_DIR/shared_config/.claude/hooks/require-run-log-complete.py"
+HOOK="${HOOK_ROOT:-$SCRIPT_DIR/shared_config/.claude/hooks}/require-run-log-complete.py"
 
 . "$(cd "$(dirname "$0")" && pwd)/test_helpers.sh"
 
@@ -17,7 +17,7 @@ MARKER_DIR="$HOME/.melvin/config/logs/review-and-fix"
 MARKER="$MARKER_DIR/.active-$SESSION"
 mkdir -p "$FIX" "$MARKER_DIR"
 LOG="$FIX/run.md"
-printf '%s' "$LOG" > "$MARKER"
+printf '%s' "$LOG" >"$MARKER"
 trap 'rm -f "$MARKER"; rm -rf "$FIX"' EXIT
 
 RM="rm -f ~/.melvin/config/logs/review-and-fix/.active-$SESSION ~/.melvin/config/logs/review-and-fix/.active-$SESSION.seen"
@@ -32,7 +32,7 @@ reason() {
 }
 
 complete_log() {
-  cat > "$LOG" <<'EOF'
+  cat >"$LOG" <<'EOF'
 # review-and-fix run log
 orchestrator model=claude-opus-5-5
 ## Iteration 1
@@ -111,7 +111,7 @@ assert_eq "silent_fixed_only_needs_no_scoring" "0" "$(reason "$RM" | grep -c 'sc
 complete_log
 sd 'kept: critical=0 major=1 minor=0' 'kept: critical=0 major=1 minor=2' "$LOG"
 assert_contains "reason_kept_not_fixed" "iteration 1: 2 kept finding(s) neither fixed nor on a" "$(reason "$RM")"
-printf 'not-fixed iter=1 finding=A reason="out of scope"\nnot-fixed iter=1 finding=B reason="user chose to leave it"\n' >> "$LOG"
+printf 'not-fixed iter=1 finding=A reason="out of scope"\nnot-fixed iter=1 finding=B reason="user chose to leave it"\n' >>"$LOG"
 assert_contains "reason_not_fixed_after_report" "(2 such line(s) sit after the Final Report" "$(reason "$RM")"
 complete_log
 sd 'kept: critical=0 major=1 minor=0' 'kept: critical=0 major=1 minor=2' "$LOG"
@@ -127,7 +127,7 @@ assert_contains "reason_names_orchestrator_line" "orchestrator model=<id>" "$(re
 
 # ---- Stamps: on the minute everywhere, or after the session's last turn ----
 TR="$FIX/session.jsonl"
-printf '%s\n' '{"type":"assistant","timestamp":"2026-09-26T06:31:51.276Z","message":{}}' > "$TR"
+printf '%s\n' '{"type":"assistant","timestamp":"2026-09-26T06:31:51.276Z","message":{}}' >"$TR"
 treason() {
   jq -nc --arg c "$1" --arg s "$SESSION" --arg t "$TR" '{session_id: $s, transcript_path: $t, tool_input: {command: $c}}' | python3 "$HOOK" | jq -r '.hookSpecificOutput.permissionDecisionReason'
 }
@@ -148,14 +148,14 @@ assert_eq "silent_real_stamps" "" "$(treason "$RM" | sd '^null$' '')"
   printf '%s\n' '{"type":"user","timestamp":"2026-09-26T05:44:31Z","message":{"content":[{"type":"tool_result","tool_use_id":"d2","content":[{"type":"text","text":"2026-09-26T05:44:31Z"}]}]}}'
   printf '%s\n' '{"type":"assistant","timestamp":"2026-09-26T06:31:51Z","message":{"content":[{"type":"tool_use","id":"e1","name":"Bash","input":{"command":"echo 2026-09-26T05:50:00Z"}}]}}'
   printf '%s\n' '{"type":"user","timestamp":"2026-09-26T06:31:51Z","message":{"content":[{"type":"tool_result","tool_use_id":"e1","content":"2026-09-26T05:50:00Z"}]}}'
-} > "$TR"
+} >"$TR"
 complete_log
 sd 'stamps: iter=1 t0=a t_fix=b t1=c t2=d' 'stamps: iter=1 t0=2026-09-26T05:41:12Z t_fix=2026-09-26T05:44:31Z' "$LOG"
 assert_eq "silent_stamps_match_date_output" "" "$(treason "$RM" | sd '^null$' '')"
 complete_log
 sd 'stamps: iter=1 t0=a t_fix=b t1=c t2=d' 'stamps: iter=1 t0=2026-09-26T05:41:12Z t_fix=2026-09-26T05:50:00Z' "$LOG"
 assert_contains "reason_stamp_not_from_date" "wrote before any tool printed them: 2026-09-26T05:50:00Z" "$(treason "$RM")"
-printf '%s\n' '{"type":"assistant","timestamp":"2026-09-26T06:31:51.276Z","message":{}}' > "$TR"
+printf '%s\n' '{"type":"assistant","timestamp":"2026-09-26T06:31:51.276Z","message":{}}' >"$TR"
 
 complete_log
 sd 'stamps: iter=1 t0=a t_fix=b t1=c t2=d' 'stamps: iter=1 t0=a t_fix=2026-09-26T05:44:00Z(est) t1=c t2=d' "$LOG"
@@ -165,7 +165,7 @@ assert_contains "reason_stamp_marked_est" "marked as estimates" "$(reason "$RM")
 complete_log
 sd '^### Iteration 2 summary$' '' "$LOG"
 sd '^stamps: iter=2 .*$' '' "$LOG"
-printf 'stamps: iter=2 t0=a t_fix=b t1=c t2=d\n### Iteration 2 summary\nlate\n' >> "$LOG"
+printf 'stamps: iter=2 t0=a t_fix=b t1=c t2=d\n### Iteration 2 summary\nlate\n' >>"$LOG"
 assert_contains "reason_stamps_after_report" "\`stamps: iter=2\` sits after the Final Report" "$(reason "$RM")"
 assert_contains "reason_summary_after_report" "\`### Iteration 2 summary\` block sits after the Final Report" "$(reason "$RM")"
 
@@ -177,16 +177,16 @@ stopped, resumed below
 ## Iteration 2" "$LOG"
 assert_eq "silent_two_reports" "silent" "$(decision "$RM")"
 
-printf '# review-and-fix run log\nREVIEW_UNAVAILABLE_NO_FANOUT: no Agent tool\n' > "$LOG"
+printf '# review-and-fix run log\nREVIEW_UNAVAILABLE_NO_FANOUT: no Agent tool\n' >"$LOG"
 assert_eq "silent_row0_abort" "silent" "$(decision "$RM")"
 
-printf '# review-and-fix run log\nuser-decision iter=0 locus=session chose=restart-fresh\n' > "$LOG"
+printf '# review-and-fix run log\nuser-decision iter=0 locus=session chose=restart-fresh\n' >"$LOG"
 assert_eq "silent_user_stop_before_iter1" "silent" "$(decision "$RM")"
 
-printf '# review-and-fix run log\nuser-decision iter=0 locus=session chose=restart-fresh\nt0 iter=1 2026-10-26T03:55:00Z\n' > "$LOG"
+printf '# review-and-fix run log\nuser-decision iter=0 locus=session chose=restart-fresh\nt0 iter=1 2026-10-26T03:55:00Z\n' >"$LOG"
 assert_eq "deny_user_stop_after_iter1_started" "deny" "$(decision "$RM")"
 
-printf '# review-and-fix run log\nuser-decision iter=0 locus=session chose=restart-fresh\nt0=2026-10-26T03:55:00Z\n' > "$LOG"
+printf '# review-and-fix run log\nuser-decision iter=0 locus=session chose=restart-fresh\nt0=2026-10-26T03:55:00Z\n' >"$LOG"
 assert_eq "deny_user_stop_after_bare_t0" "deny" "$(decision "$RM")"
 
 rm -f "$MARKER"

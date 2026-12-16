@@ -8,7 +8,7 @@
 # without having to mutate environment variables.
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-HOOK="$SCRIPT_DIR/shared_config/.claude/hooks/write-under-roots.py"
+HOOK="${HOOK_ROOT:-$SCRIPT_DIR/shared_config/.claude/hooks}/write-under-roots.py"
 
 . "$(cd "$(dirname "$0")" && pwd)/test_helpers.sh"
 

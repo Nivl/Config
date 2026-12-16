@@ -5,7 +5,7 @@
 #   --global config, other git subcommands, non-git commands -> silent
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-HOOK="$SCRIPT_DIR/shared_config/.claude/hooks/deny-git-init-in-repo.py"
+HOOK="${HOOK_ROOT:-$SCRIPT_DIR/shared_config/.claude/hooks}/deny-git-init-in-repo.py"
 
 . "$(cd "$(dirname "$0")" && pwd)/test_helpers.sh"
 
@@ -22,7 +22,9 @@ decision() {
   if [[ -z "$out" ]]; then echo "silent"; else jq -r '.hookSpecificOutput.permissionDecision' <<<"$out"; fi
 }
 
-R="$FIX/repo"; S="$FIX/repo/sub"; P="$FIX/plain"
+R="$FIX/repo"
+S="$FIX/repo/sub"
+P="$FIX/plain"
 
 assert_eq "deny_init_root" "deny" "$(decision 'git init' "$R")"
 assert_eq "deny_init_subdir" "deny" "$(decision 'git init -q .' "$S")"

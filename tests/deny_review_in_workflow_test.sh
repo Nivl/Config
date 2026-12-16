@@ -5,7 +5,7 @@
 #   anything else                                     -> silent
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-HOOK="$SCRIPT_DIR/shared_config/.claude/hooks/deny-review-in-workflow.py"
+HOOK="${HOOK_ROOT:-$SCRIPT_DIR/shared_config/.claude/hooks}/deny-review-in-workflow.py"
 
 . "$(cd "$(dirname "$0")" && pwd)/test_helpers.sh"
 
@@ -209,7 +209,10 @@ assert_eq "deny_within_read_cap" "deny" \
 # the real file rather than a quote is what makes a later edit that adds a
 # denied name fail here instead of at run time.
 REAL_SCRIPT="$(cd "$(dirname "$0")/.." && pwd)/shared_config/.claude/workflows/review-roles.js"
-[[ -f "$REAL_SCRIPT" ]] || { echo "FAIL: real script missing at $REAL_SCRIPT"; exit 1; }
+[[ -f "$REAL_SCRIPT" ]] || {
+  echo "FAIL: real script missing at $REAL_SCRIPT"
+  exit 1
+}
 assert_eq "silent_real_review_roles_script" "silent" \
   "$(decision scriptPath "$REAL_SCRIPT")"
 assert_eq "silent_real_review_roles_by_name" "silent" \
@@ -218,9 +221,12 @@ assert_eq "silent_real_review_roles_by_name" "silent" \
 # ---- Allow: work-on's real Step 2 script, cut from its javascript fence ----
 # work-on passes that fence as the call's script, so a denied name added to one
 # of its comments would kill Step 2. Cutting the real fence catches that here.
-VALIDATION_MD="$(cd "$(dirname "$0")/.." && pwd)/shared_config/.claude/skills/work-on/VALIDATION.md"
+VALIDATION_MD="${SKILLS_ROOT:-$(cd "$(dirname "$0")/.." && pwd)/shared_config/.claude/skills}/work-on/VALIDATION.md"
 sed -n '/^```javascript$/,/^```$/p' "$VALIDATION_MD" | sed '1d;$d' >"$FIXTURES/work-on-validate.js"
-[[ -s "$FIXTURES/work-on-validate.js" ]] || { echo "FAIL: no javascript fence in $VALIDATION_MD"; exit 1; }
+[[ -s "$FIXTURES/work-on-validate.js" ]] || {
+  echo "FAIL: no javascript fence in $VALIDATION_MD"
+  exit 1
+}
 assert_eq "silent_real_work_on_validate_script" "silent" \
   "$(decision scriptPath "$FIXTURES/work-on-validate.js")"
 

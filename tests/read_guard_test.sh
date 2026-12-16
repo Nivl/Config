@@ -7,7 +7,7 @@
 #   anything else                          -> silent (default prompt)
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-HOOK="$SCRIPT_DIR/shared_config/.claude/hooks/read-guard.py"
+HOOK="${HOOK_ROOT:-$SCRIPT_DIR/shared_config/.claude/hooks}/read-guard.py"
 
 . "$(cd "$(dirname "$0")" && pwd)/test_helpers.sh"
 

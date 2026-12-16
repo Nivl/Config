@@ -11,7 +11,7 @@
 #   no staged changes and a clean message                      -> silent
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-HOOK="$SCRIPT_DIR/shared_config/.claude/hooks/ask-prose-claims.py"
+HOOK="${HOOK_ROOT:-$SCRIPT_DIR/shared_config/.claude/hooks}/ask-prose-claims.py"
 
 . "$(cd "$(dirname "$0")" && pwd)/test_helpers.sh"
 
@@ -22,8 +22,8 @@ cd "$FIX"
 git init -q .
 git config user.email t@example.com
 git config user.name t
-printf 'export const a = 1\n' > src/a.ts
-printf '# notes\n' > docs/notes.md
+printf 'export const a = 1\n' >src/a.ts
+printf '# notes\n' >docs/notes.md
 git add -A
 git commit -qm init
 
@@ -40,7 +40,10 @@ reason() {
   printf '%s' "$payload" | python3 "$HOOK" | jq -r '.hookSpecificOutput.permissionDecisionReason'
 }
 
-stage() { printf '%s\n' "$2" >> "$1"; git add "$1"; }
+stage() {
+  printf '%s\n' "$2" >>"$1"
+  git add "$1"
+}
 unstage_all() { git reset -q --hard HEAD; }
 
 # ---- Silent: not a commit, or nothing staged ----
@@ -94,7 +97,7 @@ assert_eq "silent_not_pointers" "silent" "$(decision 'git commit -m x')"
 unstage_all
 
 # ---- Comment naming a symbol the file's code lacks -> deny; one the code names -> silent ----
-printf 'export const paymentStatus = 1\nfunction refreshCache() {}\n' > src/a.ts
+printf 'export const paymentStatus = 1\nfunction refreshCache() {}\n' >src/a.ts
 git add src/a.ts && git commit -qm base
 stage src/a.ts '// updateSubscriptionWithNewData would mail the subscriber here'
 assert_eq "deny_ident_missing" "deny" "$(decision 'git commit -m x')"
@@ -109,14 +112,14 @@ unstage_all
 stage src/a.ts '// payment_status is read after refreshCache runs'
 assert_eq "silent_ident_normalised" "silent" "$(decision 'git commit -m x')"
 unstage_all
-printf 'const total = base\n  * 2\n  * scaleFactor;\n// scaleFactor doubles the result\n' > src/star.ts
+printf 'const total = base\n  * 2\n  * scaleFactor;\n// scaleFactor doubles the result\n' >src/star.ts
 git add src/star.ts
 assert_eq "silent_star_continuation" "silent" "$(decision 'git commit -m x')"
 unstage_all
 stage src/a.ts '// JSON.parse and Promise.all and console.log and useEffect are fine here'
 assert_eq "silent_builtins" "silent" "$(decision 'git commit -m x')"
 unstage_all
-printf '/**\n * Doc block naming onlyInComment.\n */\nexport const real = 1\n// onlyInComment is not code\n' > src/blk.ts
+printf '/**\n * Doc block naming onlyInComment.\n */\nexport const real = 1\n// onlyInComment is not code\n' >src/blk.ts
 git add src/blk.ts
 assert_eq "deny_block_comment_not_code" "deny" "$(decision 'git commit -m x')"
 unstage_all
@@ -128,25 +131,25 @@ assert_eq "silent_ident_markdown" "silent" "$(decision 'git commit -m x')"
 unstage_all
 
 # ---- Comment block length ----
-for i in 1 2 3 4 5 6 7 8 9; do printf '// line %s of a comment block\n' "$i" >> src/a.ts; done
+for i in 1 2 3 4 5 6 7 8 9; do printf '// line %s of a comment block\n' "$i" >>src/a.ts; done
 git add src/a.ts
 assert_eq "deny_long_block" "deny" "$(decision 'git commit -m x')"
 assert_contains "reason_long_block" "added comment block of 9 lines" "$(reason 'git commit -m x')"
 unstage_all
-for i in 1 2 3 4 5 6 7 8; do printf '// line %s of a comment block\n' "$i" >> src/a.ts; done
+for i in 1 2 3 4 5 6 7 8; do printf '// line %s of a comment block\n' "$i" >>src/a.ts; done
 git add src/a.ts
 assert_eq "silent_block_at_limit" "silent" "$(decision 'git commit -m x')"
 unstage_all
 
 # ---- An added line that itself starts with ++ is content, not a file header ----
-printf '++ not a header\nThis helper is the only reader.\n' > docs/patch.md
+printf '++ not a header\nThis helper is the only reader.\n' >docs/patch.md
 git add docs/patch.md
 assert_eq "deny_plusplus_content" "deny" "$(decision 'git commit -m x')"
 assert_contains "reason_plusplus_path_kept" "docs/patch.md:2" "$(reason 'git commit -m x')"
 unstage_all
 
 # ---- Hit cap ----
-for i in 1 2 3 4 5 6 7 8 9 10 11 12; do printf 'only %s\n' "$i" >> docs/notes.md; done
+for i in 1 2 3 4 5 6 7 8 9 10 11 12; do printf 'only %s\n' "$i" >>docs/notes.md; done
 git add docs/notes.md
 assert_contains "reason_capped" "... and 2 more" "$(reason 'git commit -m x')"
 unstage_all
@@ -181,7 +184,7 @@ unstage_all
 stage docs/notes.md 'The literal `a → b` is quoted output.'
 assert_eq "silent_glyph_in_backticks" "silent" "$(decision 'git commit -m x')"
 unstage_all
-printf '\n```\n$ run\nstep one → step two\n```\n' >> docs/notes.md
+printf '\n```\n$ run\nstep one → step two\n```\n' >>docs/notes.md
 git add docs/notes.md
 assert_eq "silent_glyph_in_fence" "silent" "$(decision 'git commit -m x')"
 unstage_all
@@ -195,11 +198,11 @@ stage src/a.ts '// retry once for the cancel path (GRO-16779)'
 assert_eq "deny_ticket_ts_comment" "deny" "$(decision 'git commit -m x')"
 assert_contains "reason_ticket" "\`GRO-16779\` is a ticket key in a comment" "$(reason 'git commit -m x')"
 unstage_all
-printf '{\n  /**\n   * Pinned for the dahlia bump, GRO-16779.\n   */\n  "a": 1\n}\n' > src/versions.json
+printf '{\n  /**\n   * Pinned for the dahlia bump, GRO-16779.\n   */\n  "a": 1\n}\n' >src/versions.json
 git add src/versions.json
 assert_eq "deny_ticket_jsonc_comment" "deny" "$(decision 'git commit -m x')"
 unstage_all
-printf '{\n  "key": "GRO-16779"\n}\n' > src/data.json
+printf '{\n  "key": "GRO-16779"\n}\n' >src/data.json
 git add src/data.json
 assert_eq "silent_ticket_json_value" "silent" "$(decision 'git commit -m x')"
 unstage_all

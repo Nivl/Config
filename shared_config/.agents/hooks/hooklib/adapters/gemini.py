@@ -102,7 +102,7 @@ def _inside(path: str, root: str) -> bool:
 
 
 def parse(raw: dict):
-    """Parse an Antigravity hook payload, or None without a toolCall or when the command moves outside the workspace."""
+    """Parse an Antigravity hook payload, or None without a toolCall. Marks git_cwd as revoked when the command moves outside the workspace."""
     if not isinstance(raw, dict):
         return None
     tool_call = raw.get("toolCall")
@@ -115,12 +115,13 @@ def parse(raw: dict):
     command = args.get("CommandLine")
     command = command if isinstance(command, str) else ""
     cwd = raw.get("cwd") or ""
+    revoked = frozenset()
     if tool == "shell" and command:
         resolved = effective_cwd(command, cwd)
-        # The command text picks where hook git runs, and it is not approved yet.
-        # A directory outside the workspace root, by real path, gets no decision.
+        # The command text picks where hook git would run, and it is not approved yet.
+        # Outside the workspace root, by real path, the cores must run no git there.
         if not _inside(resolved, cwd or os.getcwd()):
-            return None
+            revoked = frozenset({"git_cwd"})
         cwd = resolved
     return Request(
         agent="gemini",
@@ -133,6 +134,7 @@ def parse(raw: dict):
         session_id=raw.get("conversationId") or "",
         transcript_path=raw.get("transcriptPath") or None,
         raw=raw,
+        revoked=revoked,
     )
 
 

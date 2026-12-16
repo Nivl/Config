@@ -257,19 +257,22 @@ def decide(req: Request) -> Decision:
         problem = "cases"
     unasked = _unasked_reopens(log_text, it)
     cwd = req.cwd or os.getcwd()
-    diff = _staged_diff(cwd)
+    git_ok = req.has("git_cwd")
+    diff = _staged_diff(cwd) if git_ok else ""
+    # With no git to run, whether the commit changes anything is unknown, so it counts as a fix.
+    has_diff = bool(diff.strip()) or not git_ok
     # Every fix commit needs this iteration's findings scored, prose and
     # test commits included, since unscored findings reach those too. Inside
     # a run only Step 2 commits, so a commit here is a fix unless the user
     # asked for it, and the reason below says how to pass that one.
-    unscored = not _scored(log_text, it) and bool(diff.strip())
+    unscored = not _scored(log_text, it) and has_diff
     try:
-        stamp = _t_fix_problem(log_text, it, req.transcript_path if req.has("transcript") else None) if diff.strip() else None
+        stamp = _t_fix_problem(log_text, it, req.transcript_path if req.has("transcript") else None) if has_diff else None
     except Exception:
         stamp = None
     if not problem and not unasked and not unscored and not stamp:
         return Decision("none")
-    path = _changes_code(diff)
+    path = _changes_code(diff) if git_ok else None
     if not path:
         problem, unasked = None, []
         if not unscored and not stamp:
@@ -319,6 +322,8 @@ def decide(req: Request) -> Decision:
         "earlier run that did not reach its Final Report. Delete it and commit again.")
     if not req.has("transcript"):
         parts.append(f"Not checked on {req.agent}: typed t_fix stamp.")
+    if not git_ok:
+        parts.append(f"Not checked on {req.agent}: staged code diff.")
     return Decision("deny", " ".join(parts))
 
 

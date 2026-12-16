@@ -377,10 +377,11 @@ def decide(req: Request) -> Decision:
     if any(t.startswith("PROSE_CLAIMS_OK=") for t in tokens):
         return Decision("none")
     cwd = req.cwd or os.getcwd()
-    top = _toplevel(cwd)
-    if not top:
+    git_ok = req.has("git_cwd")
+    top = _toplevel(cwd) if git_ok else None
+    if git_ok and not top:
         return Decision("none")
-    roots = [top, cwd]
+    roots = [top, cwd] if top else [cwd]
 
     quant, ptrs, idents, blocks, glyphs, tickets = [], [], [], [], [], []
     code_cache = {}
@@ -391,7 +392,7 @@ def decide(req: Request) -> Decision:
         if run_len > MAX_COMMENT_BLOCK:
             blocks.append(f"{run_path}:{run_start}: added comment block of {run_len} lines (limit {MAX_COMMENT_BLOCK})")
 
-    for path, ln, text in _added_lines(_staged_diff(cwd)):
+    for path, ln, text in _added_lines(_staged_diff(cwd) if git_ok else ""):
         prose = _is_prose(path, text)
         is_code_file = os.path.splitext(path)[1].lower() not in PROSE_EXTS
         # Comment block length, code files only. Consecutive added comment
@@ -460,6 +461,8 @@ def decide(req: Request) -> Decision:
         "an aside about people, or literal content), say which carve-out each one is and rerun the "
         "commit prefixed with PROSE_CLAIMS_OK=1, which puts the override in front of the user."
     )
+    if not git_ok:
+        reason += f" Not checked on {req.agent}: staged diff."
     return Decision("deny", reason)
 
 

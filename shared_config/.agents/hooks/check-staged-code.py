@@ -208,6 +208,8 @@ def decide(req: Request) -> Decision:
         return Decision("none")
     if any(t.startswith("CODE_CHECKS_OK=") for t in tokens):
         return Decision("none")
+    if not req.has("git_cwd"):
+        return Decision("none")
     top = pc._toplevel(req.cwd or os.getcwd())
     if not top:
         return Decision("none")

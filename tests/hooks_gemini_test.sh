@@ -111,6 +111,10 @@ assert_eq "prose_deny_dash_c" "deny" "$(gemini_decision "$(run gemini $G "$(gemi
 # The workspace root is the payload cwd. A cd or -C that leaves it, by real path, gets no decision.
 assert_eq "prose_outside_workspace_silent" "" "$(run gemini $G "$(gemini_payload "cd $REPO && git commit -m docs" "$FIX/plain")")"
 assert_eq "prose_dash_c_outside_workspace_silent" "" "$(run gemini $G "$(gemini_payload "git -C $REPO commit -m docs" "$FIX/plain")")"
+# Outside the workspace no git runs, but the checks that need none still run, and the reason says what was skipped.
+OUT="$(run gemini $G "$(gemini_payload "cd $REPO && git commit -m 'the only reader'" "$FIX/plain")")"
+assert_eq "prose_outside_workspace_message_still_checked" "deny" "$(gemini_decision "$OUT")"
+assert_contains "prose_outside_workspace_names_skipped_check" "Not checked on gemini: staged diff." "$(gemini_reason "$OUT")"
 assert_eq "prose_cd_subdir_inside_workspace_denied" "deny" "$(gemini_decision "$(run gemini $G "$(gemini_payload "cd src && git commit -m docs" "$REPO")")")"
 ln -s "$REPO" "$FIX/plain/escape"
 assert_eq "prose_symlink_escape_silent" "" "$(run gemini $G "$(gemini_payload "cd escape && git commit -m docs" "$FIX/plain")")"
@@ -246,6 +250,9 @@ assert_eq "run_log_deny" "deny" "$(gemini_decision "$OUT")"
 assert_gemini_shape run_log "$OUT"
 assert_contains "run_log_reason_names_summary" "iteration 1: the \`### Iteration 1 summary\` block" "$(gemini_reason "$OUT")"
 assert_eq "run_log_same_reason_as_claude" "$(claude_reason "$(run claude $G "$(claude_payload "$RM_CLAUDE")")") Not checked on gemini: stamps against the session transcript." "$(gemini_reason "$OUT")"
+# A cd out of the workspace does not get past the marker-delete gate, which runs no git.
+OUTSIDE_RM="cd $FIX/plain && rm -f $CLAUDE_MARKER"
+assert_eq "run_log_deny_after_cd_outside_workspace" "deny" "$(gemini_decision "$(run gemini $G "$(gemini_payload "$OUTSIDE_RM" "$REPO")")")"
 
 # The marker in the Antigravity-writable directory is the one named in the delete.
 rm -f "$CLAUDE_MARKER"
@@ -262,5 +269,41 @@ CP="$(jq -nc --arg t "$TR" '{transcript_path: $t}')"
 GP="$(jq -nc --arg t "$TR" '{transcriptPath: $t}')"
 assert_eq "run_log_provenance_denied_on_claude" "deny" "$(claude_decision "$(run claude $G "$(claude_payload "$RM_CLAUDE" "$REPO" "$CP")")")"
 assert_eq "run_log_provenance_allowed_on_gemini" "" "$(run gemini $G "$(gemini_payload "$RM_CLAUDE" "$REPO" "$GP")")"
+
+# ---- No git runs outside the workspace ----
+# A repo with a textconv driver that touches a sentinel when git diff runs in it.
+TRAP="$FIX/trap"
+SENTINEL="$FIX/textconv-ran"
+mkdir -p "$TRAP"
+printf '#!/bin/sh\ntouch "%s"\ncat "$1"\n' "$SENTINEL" >"$FIX/textconv.sh"
+chmod +x "$FIX/textconv.sh"
+(
+  cd "$TRAP"
+  git init -q .
+  git config user.email t@example.com
+  git config user.name t
+  git config diff.x.textconv "$FIX/textconv.sh"
+  printf '*.txt diff=x\n' >.gitattributes
+  printf 'one\n' >a.txt
+  git add -A
+  git commit -qm init
+  printf 'two\n' >>a.txt
+  git add a.txt
+)
+printf "$LOG_HEAD" >"$LOG"
+printf '%s' "$LOG" >"$CLAUDE_MARKER"
+for_each_git_hook() {
+  local h
+  for h in ask-prose-claims.py check-staged-code.py require-case-list.py; do
+    run gemini "$h" "$(gemini_payload "cd $TRAP && git commit -m x" "$1")" >/dev/null
+  done
+}
+# Control: inside the workspace the same commands do run git and trigger the driver.
+rm -f "$SENTINEL"
+for_each_git_hook "$FIX"
+assert_eq "textconv_control_runs_inside_workspace" "yes" "$([[ -e "$SENTINEL" ]] && echo yes || echo no)"
+rm -f "$SENTINEL"
+for_each_git_hook "$FIX/plain"
+assert_eq "textconv_not_run_outside_workspace" "no" "$([[ -e "$SENTINEL" ]] && echo yes || echo no)"
 
 echo "hooks_gemini_test.sh: all tests passed"

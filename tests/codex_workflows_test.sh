@@ -38,7 +38,10 @@ done
 
 cat >"$WORK/fake_leaf.py" <<'FAKE'
 #!/usr/bin/env -S python3 -I
-"""Fake leaf. argv is label, leaf type, model, effort. The prompt is on stdin."""
+"""Fake leaf. argv is label, leaf type, model and effort. The prompt is on stdin.
+
+The Gemini engines pass no effort, which lets the cross-engine check run them on this fake too.
+"""
 import json
 import os
 import re
@@ -46,7 +49,8 @@ import subprocess
 import sys
 import time
 
-label, leaf_type, model, effort = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+label, leaf_type, model = sys.argv[1], sys.argv[2], sys.argv[3]
+effort = sys.argv[4] if len(sys.argv) > 4 else None
 prompt = sys.stdin.read()
 first = prompt.split("\n", 1)[0]
 stamp = dict(re.findall(r"(\w+)=(\S*)", first)) if first.startswith("<!-- review-roles ") else {}
@@ -84,6 +88,13 @@ if stamp:
         with open(os.environ["FAKE_HELPERS"], "a", encoding="utf-8") as fh:
             fh.write(f"{helper.pid}\n")
         time.sleep(5)
+    if role == 8 and stamp["target"] == "linger":
+        # A helper that keeps the leaf's stdout open after the leaf exits with a good answer.
+        helper = subprocess.Popen(["sleep", "30"])
+        with open(os.environ["FAKE_HELPERS"], "a", encoding="utf-8") as fh:
+            fh.write(f"{helper.pid}\n")
+        print(json.dumps({"findings": [finding("r8")]}), flush=True)
+        os._exit(0)
     if role == 6:
         emit({"findings": [finding("r6", 2.0)]})
     out = {"findings": [finding(f"r{role}-i{stamp['inst']}")]}
@@ -158,6 +169,16 @@ run_engine() {
 leaves() { jq -s -r "$2" "$WORK/$1.leaves.jsonl"; }
 out() { jq -r "$2" "$WORK/$1.out.json"; }
 
+# The dir a caller fills for roles 4 and 10. WORK sits under /tmp, which the engine requires.
+PREFETCH="$WORK/prefetch"
+mkdir "$PREFETCH"
+PREFETCH_REAL="$(cd "$PREFETCH" && pwd -P)"
+# with_prefetch <args json file> sets prefetch_dir in that file.
+with_prefetch() {
+  jq --arg d "$PREFETCH" '.prefetch_dir = $d' "$1" >"$1.tmp"
+  mv "$1.tmp" "$1"
+}
+
 # ---------------- run.mjs ----------------
 echo '{}' >"$WORK/empty.json"
 set +e
@@ -178,6 +199,7 @@ cat >"$WORK/rr1.json" <<'ARGS'
  "role_prompts": {"1": "ROLE 1 PROMPT", "3": "ROLE 3 PROMPT", "7": "ROLE 7 PROMPT", "10": "ROLE 10 PROMPT"},
  "common_fragment": "COMMON FRAGMENT", "instance_models": {"2": "gpt-other"}}
 ARGS
+with_prefetch "$WORK/rr1.json"
 run_engine review-roles "$WORK/rr1.json" rr1
 
 assert_eq "rr_eight_results" "8" "$(out rr1 '.results | length')"
@@ -209,27 +231,32 @@ P10="$(leaves rr1 '[.[] | select(.stamp.role == "10" and .stamp.inst == "1") | .
 assert_contains "rr_lite_persona_in_prompt" "This role needs no MCP server." "$P1"
 assert_contains "rr_common_fragment_in_prompt" "COMMON FRAGMENT" "$P1"
 assert_contains "rr_role_prompt_in_prompt" "ROLE 10 PROMPT" "$P10"
+assert_contains "rr_mcp_prompt_names_prefetch" "PREFETCHED CONTEXT: $PREFETCH_REAL" "$P10"
+assert_eq "rr_lite_prompt_no_prefetch" "no" "$([[ "$P1" == *'PREFETCHED CONTEXT'* ]] && echo yes || echo no)"
 assert_contains "rr_target_section" "4242 (pr mode). You are instance 1 of 2. Other instances" "$P1"
 assert_contains "rr_missing_logged" "role(s) missing after retry: inst1:role7, inst2:role7" "$(cat "$WORK/rr1.err.txt")"
 assert_contains "rr_retry_logged" "inst1 role3 returned nothing, retrying once" "$(cat "$WORK/rr1.err.txt")"
 assert_contains "rr_twice_logged" "inst1 role7 returned nothing twice, recorded as missing" "$(cat "$WORK/rr1.err.txt")"
 
 # With the persona block taken out, each prompt is byte for byte the one Claude's run() builds. The
-# persona is the developer_instructions line of the leaf's generated toml.
+# persona is the developer_instructions line of the leaf's generated toml, plus the prefetch block
+# on the MCP leaf.
 {
   printf 'export function load(args, agent, log) {\n'
   awk '/^const FINDING = \{/,/^  \)$/' "$WORKFLOWS_ROOT/review-roles.js"
   printf 'return { run }\n}\n'
 } >"$WORK/rr.mjs"
 cat >"$WORK/rr_prompts.mjs" <<'JS'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { load } from './rr.mjs'
-const [work, agentsDir] = process.argv.slice(2)
+const [work, agentsDir, engines] = process.argv.slice(2)
+const { prefetchBlock } = await import(`${engines}/review-roles.mjs`)
 const args = JSON.parse(readFileSync(`${work}/rr1.json`, 'utf8'))
 const M = load(args, (prompt) => ({ prompt }), () => {})
 const persona = (type) => {
   const line = readFileSync(`${agentsDir}/${type}.toml`, 'utf8').split('\n').find((l) => l.startsWith('developer_instructions = '))
-  return JSON.parse(line.slice('developer_instructions = '.length))
+  const text = JSON.parse(line.slice('developer_instructions = '.length))
+  return type === 'in-depth-review-role' ? `${text}\n\n${prefetchBlock(realpathSync(args.prefetch_dir))}` : text
 }
 const rows = readFileSync(`${work}/rr1.leaves.jsonl`, 'utf8').trim().split('\n').map((l) => JSON.parse(l))
 let bad = 0
@@ -239,13 +266,14 @@ for (const r of rows) {
 }
 writeFileSync(`${work}/rr_prompt_diffs.txt`, `${rows.length}:${bad}`)
 JS
-node "$WORK/rr_prompts.mjs" "$WORK" "$AGENTS_DIR"
+node "$WORK/rr_prompts.mjs" "$WORK" "$AGENTS_DIR" "$ENGINES_ROOT"
 assert_eq "rr_prompt_equals_claude_prompt" "12:0" "$(cat "$WORK/rr_prompt_diffs.txt" 2>/dev/null || echo missing)"
 
 cat >"$WORK/rr2.json" <<'ARGS'
 {"target": "abc..HEAD", "mode": "branch", "instances": 1, "active_roles": [2, 4, 10, 11], "skip_ticket": true,
  "role_prompts": {"2": "R2", "4": "R4", "10": "R10", "11": "R11"}, "common_fragment": "C"}
 ARGS
+with_prefetch "$WORK/rr2.json"
 run_engine review-roles "$WORK/rr2.json" rr2
 assert_eq "rr_skip_ticket_drops_role10" '{"1":[2,4,11]}' "$(out rr2 '.roles_by_instance | tojson')"
 assert_eq "rr_skip_ticket_no_role10_leaf" "0" "$(leaves rr2 '[.[] | select(.stamp.role == "10")] | length')"
@@ -261,6 +289,7 @@ cat >"$WORK/rr2s.json" <<'ARGS'
 {"target": "9", "mode": "pr", "instances": 1, "active_roles": [1, "10"], "skip_ticket": true,
  "role_prompts": {"1": "R1", "10": "R10"}, "common_fragment": "C"}
 ARGS
+with_prefetch "$WORK/rr2s.json"
 run_engine review-roles "$WORK/rr2s.json" rr2s
 assert_eq "rr_string_role_survives_skip_ticket" '{"1":[1,"10"]}' "$(out rr2s '.roles_by_instance | tojson')"
 assert_eq "rr_string_role_gets_mcp_leaf" "in-depth-review-role" "$(leaves rr2s '[.[] | select(.stamp.role == "10") | .leaf_type] | unique | join(",")')"
@@ -307,6 +336,41 @@ while read -r pid; do
 done <"$FAKE_HELPERS"
 assert_eq "rr_timeout_kills_process_group" "" "$alive"
 
+# Without prefetch_dir, roles 4 and 10 are recorded as missing and never launched. A prefetch_dir
+# outside /tmp is ignored with a log line, so it fails closed the same way.
+cat >"$WORK/rr6.json" <<'ARGS'
+{"target": "9", "mode": "pr", "instances": 1, "active_roles": [1, 4, 10], "role_prompts": {"1": "R1", "4": "R4", "10": "R10"},
+ "common_fragment": "C"}
+ARGS
+run_engine review-roles "$WORK/rr6.json" rr6
+assert_eq "rr_no_prefetch_null" "4:null:null,10:null:null" "$(out rr6 '[.results[] | select(.role != 1) | "\(.role):\(.findings):\(.tickets_examined)"] | join(",")')"
+assert_eq "rr_no_prefetch_not_launched" "1" "$(leaves rr6 '[.[].stamp.role] | unique | join(",")')"
+assert_eq "rr_no_prefetch_other_role_ran" "r1-i1" "$(out rr6 '.results[] | select(.role == 1) | .findings[0].id')"
+assert_contains "rr_no_prefetch_logged_4" "inst1 role4 needs network, recorded as unavailable on codex (pass prefetch_dir)" "$(cat "$WORK/rr6.err.txt")"
+assert_contains "rr_no_prefetch_logged_10" "inst1 role10 needs network, recorded as unavailable on codex (pass prefetch_dir)" "$(cat "$WORK/rr6.err.txt")"
+jq --arg d "$SCRIPT_DIR" '.prefetch_dir = $d' "$WORK/rr6.json" >"$WORK/rr6b.json"
+run_engine review-roles "$WORK/rr6b.json" rr6b
+assert_contains "rr_bad_prefetch_logged" "is not a directory under /tmp, ignored" "$(cat "$WORK/rr6b.err.txt")"
+assert_eq "rr_bad_prefetch_not_launched" "1" "$(leaves rr6b '[.[].stamp.role] | unique | join(",")')"
+
+# A leaf that exits with a good answer while a helper still holds its stdout keeps that answer. The
+# group is killed when the leader exits, so the run does not wait for the timeout.
+: >"$FAKE_HELPERS"
+cat >"$WORK/rr11.json" <<'ARGS'
+{"target": "linger", "mode": "pr", "instances": 1, "active_roles": [8], "role_prompts": {"8": "R8"}, "common_fragment": "C",
+ "role_timeout_s": 4}
+ARGS
+SECONDS=0
+run_engine review-roles "$WORK/rr11.json" rr11
+rr11_secs=$SECONDS
+assert_eq "rr_linger_result_kept" "r8" "$(out rr11 '.results[0].findings[0].id')"
+assert_eq "rr_linger_one_attempt" "1" "$(leaves rr11 'length')"
+assert_eq "rr_linger_not_timed_out" "0" "$(grep -c 'timed out' "$WORK/rr11.err.txt" || true)"
+assert_eq "rr_linger_fast" "yes" "$([[ $rr11_secs -lt 4 ]] && echo yes || echo "no ($rr11_secs s)")"
+sleep 0.3
+linger_pid="$(head -1 "$FAKE_HELPERS")"
+assert_eq "rr_linger_helper_killed" "dead" "$(kill -0 "$linger_pid" 2>/dev/null && echo alive || echo dead)"
+
 # role_agreement as 2.0 is an integer. A role_timeout_s that is not a number falls back to the
 # default with a log line, and the run goes on.
 cat >"$WORK/rr7.json" <<'ARGS'
@@ -318,13 +382,16 @@ assert_eq "rr_integral_float_accepted" "r6" "$(out rr7 '.results[0].findings[0].
 assert_eq "rr_integral_float_one_attempt" "1" "$(leaves rr7 'length')"
 assert_contains "rr_bad_timeout_logged" 'role_timeout_s="soon" is not a number, using the default 600s' "$(cat "$WORK/rr7.err.txt")"
 
-# 30 jobs, each 0.5s long. No more than 20 leaves run at once, and the cap is reached.
+# 30 jobs, each 0.5s long. No more than 20 leaves run at once, and the run comes near the cap. A
+# slow machine can start the 20th leaf after the first has ended, so the floor is 15.
 jq -n '{target: "conc", mode: "pr", instances: 3, active_roles: [range(1; 11)], common_fragment: "C",
   role_prompts: ([range(1; 11) | {key: tostring, value: "R"}] | from_entries)}' >"$WORK/rr8.json"
+with_prefetch "$WORK/rr8.json"
 run_engine review-roles "$WORK/rr8.json" rr8
 assert_eq "rr_conc_jobs" "30" "$(wc -l <"$FAKE_TIMES" | tr -d ' ')"
 peak="$(jq -s '[.[] | {t: .start, d: 1}, {t: .end, d: -1}] | sort_by(.t, .d) | reduce .[] as $e ({c: 0, m: 0}; .c += $e.d | .m = ([.m, .c] | max)) | .m' "$FAKE_TIMES")"
-assert_eq "rr_conc_peak_is_cap" "20" "$peak"
+assert_eq "rr_conc_peak_at_most_cap" "yes" "$([[ $peak -le 20 ]] && echo yes || echo "no ($peak)")"
+assert_eq "rr_conc_peak_near_cap" "yes" "$([[ $peak -ge 15 ]] && echo yes || echo "no ($peak)")"
 
 # ---------------- the real launcher, with a fake codex on PATH ----------------
 mkdir "$WORK/bin"
@@ -334,7 +401,9 @@ cat >"$WORK/bin/codex" <<'CODEX'
 import json
 import os
 import re
+import subprocess
 import sys
+import time
 
 argv = sys.argv[1:]
 prompt = sys.stdin.read()
@@ -343,9 +412,15 @@ final = argv[argv.index("--output-last-message") + 1]
 with open(argv[argv.index("--output-schema") + 1], encoding="utf-8") as fh:
     schema = json.load(fh)
 with open(os.environ["FAKE_CODEX_LOG"], "a", encoding="utf-8") as fh:
-    fh.write(json.dumps({"argv": argv, "role": stamp.get("role"), "schema": schema,
+    fh.write(json.dumps({"argv": argv, "role": stamp.get("role"), "schema": schema, "prompt": prompt,
                          "leaf_env": os.environ.get("MELVIN_CODEX_LEAF")}) + "\n")
 role = stamp.get("role")
+if stamp.get("target") == "hang":
+    # Never answers. The runner is killed while this and its helper run.
+    helper = subprocess.Popen(["sleep", "60"])
+    with open(os.environ["FAKE_HANG"], "a", encoding="utf-8") as fh:
+        fh.write(json.dumps({"pid": os.getpid(), "helper": helper.pid, "dir": os.path.dirname(final)}) + "\n")
+    time.sleep(60)
 print(json.dumps({"type": "thread.started", "thread_id": f"th-{role}"}))
 print(json.dumps({"type": "turn.started"}))
 if role == "2":
@@ -366,6 +441,7 @@ cat >"$WORK/rr9.json" <<'ARGS'
 {"target": "9", "mode": "pr", "instances": 1, "active_roles": [1, 2, 4], "role_prompts": {"1": "R1", "2": "R2", "4": "R4"},
  "common_fragment": "C"}
 ARGS
+with_prefetch "$WORK/rr9.json"
 export FAKE_CODEX_LOG="$WORK/codex.jsonl"
 : >"$FAKE_CODEX_LOG"
 MELVIN_WORKFLOW_FAKE_LEAF='' PATH="$WORK/bin:$PATH" node "$RUN" review-roles --args "$WORK/rr9.json" --out "$WORK/rr9.out.json" 2>"$WORK/rr9.err.txt"
@@ -390,11 +466,55 @@ assert_contains "real_env_files_denied" '"**/.env" = "deny"' "$ARGV1"
 assert_contains "real_ssh_denied" '"~/.ssh" = "deny"' "$ARGV1"
 assert_contains "real_config_denied" '"~/.config" = "deny"' "$ARGV1"
 assert_contains "real_codex_home_denied" '"~/.codex" = "deny"' "$ARGV1"
+assert_contains "real_claude_home_denied" '"~/.claude" = "deny"' "$ARGV1"
+assert_contains "real_gemini_home_denied" '"~/.gemini" = "deny"' "$ARGV1"
+assert_contains "real_leaf_env_set_in_shell" 'shell_environment_policy.set = { MELVIN_CODEX_LEAF = "1" }' "$ARGV1"
 assert_contains "real_lite_network_off" "network = { enabled = false }" "$ARGV1"
-assert_eq "real_lite_no_gh_read" "no" "$([[ "$ARGV1" == *'"~/.config/gh" = "read"'* ]] && echo yes || echo no)"
-assert_contains "real_mcp_network_on" "network = { enabled = true }" "$ARGV4"
-assert_contains "real_mcp_gh_read" '"~/.config/gh" = "read"' "$ARGV4"
+assert_eq "real_lite_no_prefetch_read" "no" "$([[ "$ARGV1" == *"\"$PREFETCH_REAL\" = \"read\""* ]] && echo yes || echo no)"
+assert_contains "real_mcp_network_off" "network = { enabled = false }" "$ARGV4"
+assert_contains "real_mcp_reads_prefetch" "\"$PREFETCH_REAL\" = \"read\"" "$ARGV4"
+assert_contains "real_mcp_prompt_names_prefetch" "PREFETCHED CONTEXT: $PREFETCH_REAL" "$(codex_rows '[.[] | select(.role == "4") | .prompt] | first')"
+assert_eq "real_no_network_on" "0" "$(codex_rows '[.[].argv[] | select(test("enabled = true"))] | length')"
+assert_eq "real_no_gh_read" "0" "$(codex_rows '[.[].argv[] | select(test("config/gh"))] | length')"
 assert_eq "real_no_mcp_servers" "0" "$(codex_rows '[.[].argv[] | select(test("mcp_servers"))] | length')"
+left=""
+for f in $(codex_rows '.[].argv as $a | $a[($a | index("--output-schema")) + 1]'); do
+  if [[ -e "$(dirname "$f")" ]]; then left="$left $f"; fi
+done
+assert_eq "real_leaf_dirs_removed" "" "$left"
+
+# A runner killed mid-batch kills each live leaf group and removes each leaf dir.
+cat >"$WORK/rr10.json" <<'ARGS'
+{"target": "hang", "mode": "pr", "instances": 1, "active_roles": [1, 2, 3], "role_prompts": {"1": "R1", "2": "R2", "3": "R3"},
+ "common_fragment": "C", "role_timeout_s": 0}
+ARGS
+export FAKE_HANG="$WORK/hang.jsonl"
+: >"$FAKE_HANG"
+MELVIN_WORKFLOW_FAKE_LEAF='' PATH="$WORK/bin:$PATH" node "$RUN" review-roles --args "$WORK/rr10.json" --out "$WORK/rr10.out.json" 2>"$WORK/rr10.err.txt" &
+runner=$!
+for _ in $(seq 1 100); do
+  [[ "$(wc -l <"$FAKE_HANG" | tr -d ' ')" == 3 ]] && break
+  sleep 0.1
+done
+assert_eq "kill_leaves_started" "3" "$(wc -l <"$FAKE_HANG" | tr -d ' ')"
+kill -TERM "$runner"
+set +e
+wait "$runner"
+kill_rc=$?
+set -e
+sleep 0.3
+assert_eq "kill_runner_exit" "143" "$kill_rc"
+alive=""
+for pid in $(jq -r '.pid, .helper' "$FAKE_HANG"); do
+  if kill -0 "$pid" 2>/dev/null; then alive="$alive $pid"; fi
+done
+assert_eq "kill_leaf_groups_gone" "" "$alive"
+left=""
+for dir in $(jq -r '.dir' "$FAKE_HANG"); do
+  if [[ -e "$dir" ]]; then left="$left $dir"; fi
+done
+assert_eq "kill_leaf_dirs_removed" "" "$left"
+assert_eq "kill_no_output" "no" "$([[ -e "$WORK/rr10.out.json" ]] && echo yes || echo no)"
 
 # ---------------- work-on-validate ----------------
 cat >"$WORK/wv1.json" <<'ARGS'
@@ -538,5 +658,22 @@ awk '/\\$/ {sub(/\\$/, ""); buf = buf $0; next} {print buf $0; buf = ""}' "$JS_T
   sed -nE 's/^assert_eq "[^"]*" +"([^"]*)" +"\$\(result ([a-z_]+)\)"$/\2=\1/p' >"$WORK/js_expected.txt"
 assert_eq "js_expected_count" "49" "$(wc -l <"$WORK/js_expected.txt" | tr -d ' ')"
 assert_eq "codex_reducer_meets_js_expected" "" "$(grep -vxF -f "$WORK/codex_reducer.txt" "$WORK/js_expected.txt" || true)"
+
+# ---------------- Codex against Gemini ----------------
+# One scenario per workflow runs through the Gemini engine on the same fake leaf. The outputs must
+# match once usage is dropped and numbers are normalised, since Python writes 2.0 where node writes 2.
+GEMINI_ENGINES="$SCRIPT_DIR/shared_config/.gemini/workflows"
+GEMINI_RUNTIME="$SCRIPT_DIR/tests/gemini_workflow_runtime.py"
+norm='del(.usage) | walk(if type == "number" then . + 0 else . end)'
+FAKE_LEAF_LOG="$WORK/rr1.gemini.leaves.jsonl" python3 -I "$GEMINI_RUNTIME" "$GEMINI_ENGINES/review_roles.py" "$WORK/rr1.json" >"$WORK/rr1.gemini.json" 2>"$WORK/rr1.gemini.err.txt"
+FAKE_LEAF_LOG="$WORK/wv1.gemini.leaves.jsonl" python3 -I "$GEMINI_RUNTIME" "$GEMINI_ENGINES/work_on_validate.py" "$WORK/wv1.json" >"$WORK/wv1.gemini.json" 2>"$WORK/wv1.gemini.err.txt"
+for name in rr1 wv1; do
+  jq -S "$norm" "$WORK/$name.out.json" >"$WORK/$name.codex.norm.json"
+  jq -S "$norm" "$WORK/$name.gemini.json" >"$WORK/$name.gemini.norm.json"
+  if ! cmp -s "$WORK/$name.codex.norm.json" "$WORK/$name.gemini.norm.json"; then
+    diff "$WORK/$name.codex.norm.json" "$WORK/$name.gemini.norm.json" >&2 || true
+  fi
+  assert_eq "${name}_codex_equals_gemini" "same" "$(cmp -s "$WORK/$name.codex.norm.json" "$WORK/$name.gemini.norm.json" && echo same || echo differs)"
+done
 
 echo "codex_workflows_test: ok"

@@ -61,13 +61,26 @@ editing the checkout.
 If an agent file is missing from `shared_config/.codex/agents/`, every role that type serves comes
 back `null`. Report it as SKILL.md's "If either role agent type does not resolve" paragraph says.
 
-**Network for roles 4 and 10.** Codex workers run with network off by default. Role 4 needs GitHub
-and role 10 needs Jira, and the decision in row U2 of `future/AUDIT.md` gives the
-`in-depth-review-role` leaves network plus a read exception for `~/.config/gh`, which the runner
-sets on their `codex exec` profile. Whether Codex lets that exception through the `~/.config` deny
-is not yet verified. When it does not, role 4 reports its citations unverified and role 10 returns
-`TICKET_REVIEW_UNAVAILABLE`, per their own prompts. Treat both as the prompts say. Neither is a
-clean result.
+**Network for roles 4 and 10.** No leaf gets network or a credential read. Roles 4 and 10 read PR
+and ticket text that anyone can write, and row C108 of `future/AUDIT.md` keeps that text away from
+a leaf that could send something out. You fetch it instead, with this session's own gh and Jira
+access, into a fresh directory made with `mktemp -d /tmp/codex/prefetch.XXXXXX`, and pass that
+path as `prefetch_dir` in `args`. Write these files there:
+
+- `prior-prs.md`, for role 4. For each of the ten largest changed files, the merged PRs that
+  `gh pr list --search "<file>" --state merged --limit 10 --json number,title,url` returns. For at
+  most three of them per file, the review comments `gh pr view <N> --comments` prints, each under
+  its PR number, title and URL.
+- `tickets.md`, for role 10. Every ticket ID found in the commit messages in scope and, in PR mode,
+  in the PR title and body. For each ticket, its title, description and acceptance criteria from
+  `acli jira workitem view <ID>` or the Jira MCP, then the tickets it links to. Mark a ticket that
+  could not be read as unread. When there is no ticket ID, write a file that says so.
+
+The runner gives the role 4 and 10 leaves read access to that directory and nothing else outside
+the checkout, and adds a block after their persona that points at it. Without `prefetch_dir`, or
+with one that is not a directory under `/tmp`, the runner records both roles as missing without a
+launch and logs `needs network, recorded as unavailable on codex (pass prefetch_dir)`. Count them
+missing in coverage. Remove the directory once the batch returns.
 
 ## Scorers
 

@@ -79,10 +79,11 @@ The runner spawns roles 4 and 10 as `in-depth-review-role` and the rest as
 `in-depth-review-role-lite`, from `~/.codex/agents/`. Both run on `gpt-6.2-sol` at medium reasoning
 effort, the user's choice in row U1 of `future/AUDIT.md`. Pass no `model` and no `effort`.
 
-**Network for roles 4 and 10.** Codex workers run with network off by default. Row U2 of
-`future/AUDIT.md` gives the `in-depth-review-role` agent network plus a read exception for
-`~/.config/gh`. Until that setting is in place, role 4 reports its citations unverified and role 10
-returns `TICKET_REVIEW_UNAVAILABLE`, per their own prompts. Neither is a clean result.
+**Network for roles 4 and 10.** No leaf has network or a credential read (row C108 of
+`future/AUDIT.md`). Before each run of the runner, fill a fresh `prefetch_dir` and pass it in
+`args`, as the "Network for roles 4 and 10" paragraph of `in-depth-review/references/codex.md`
+says. Without it the runner records both roles as missing without a launch, and coverage counts
+them missing.
 
 **`--ab-model`.** The value is a Codex model slug. Iteration 1 then runs instance 2 on that slug
 and instance 1 on the agents' `gpt-6.2-sol`.

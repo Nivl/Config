@@ -7,7 +7,7 @@
 // prints. Real and faked results both go through the same schema check, timeout and cap.
 
 import { spawn, execFileSync } from 'node:child_process'
-import { existsSync, readFileSync, realpathSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -172,35 +172,82 @@ export const parallel = (thunks) => Promise.all(thunks.map((t) => t()))
 
 const detached = process.platform !== 'win32'
 
-/** Kills a leaf's whole process group, so a helper it started cannot outlive it. */
+/**
+ * Kills a leaf's whole process group, so a helper it started cannot outlive it. Returns the error
+ * when the kill failed for a reason other than the group being gone, and never throws, because a
+ * throw from a timer or an exit handler would crash the runner and orphan the other leaves.
+ */
 function killGroup(child) {
-  if (!child.pid) return
+  if (!child.pid) return null
   try {
     if (detached) process.kill(-child.pid, 'SIGKILL')
     else child.kill('SIGKILL')
   } catch (error) {
-    if (error.code !== 'ESRCH') throw error
+    if (error.code !== 'ESRCH') return error
   }
+  return null
+}
+
+// Leaves still running and their scratch dirs. The leaves are detached, so a runner killed by a
+// signal would leave them running and their dirs behind without this.
+const liveChildren = new Set()
+const liveDirs = new Set()
+let cleanupInstalled = false
+
+/** Kills every live leaf group and removes every live scratch dir. Safe to call more than once. */
+function cleanupLive() {
+  // A failed kill here has nobody left to report to, and the process is exiting anyway.
+  for (const child of liveChildren) killGroup(child)
+  liveChildren.clear()
+  for (const dir of liveDirs) rmSync(dir, { recursive: true, force: true })
+  liveDirs.clear()
+}
+
+/** Installs the exit and signal handlers once per process. */
+function installCleanup() {
+  if (cleanupInstalled) return
+  cleanupInstalled = true
+  process.on('exit', cleanupLive)
+  // A handler replaces the default exit on these signals, so it has to exit itself.
+  process.on('SIGINT', () => {
+    cleanupLive()
+    process.exit(130)
+  })
+  process.on('SIGTERM', () => {
+    cleanupLive()
+    process.exit(143)
+  })
 }
 
 /**
  * Runs one leaf process with the prompt on stdin. Resolves to { code, stdout, stderr, timedOut }.
- * The leaf is started in its own process group, and a timeout kills the group.
+ * The leaf is started in its own process group. The group is killed once, on a timeout or when the
+ * leader exits, and never after that, since a reaped leader's id can be reused.
  */
-function execute(command, argv, prompt, timeoutMs, onLine) {
+function execute(command, argv, prompt, timeoutMs, onLine, log) {
   return new Promise((resolveRun) => {
     const child = spawn(command, argv, {
       detached,
       env: { ...process.env, [LEAF_ENV]: '1' },
       stdio: ['pipe', 'pipe', 'pipe'],
     })
+    liveChildren.add(child)
     let stdout = ''
     let stderr = ''
     let timedOut = false
     let spawnError = null
+    let exitCode = null
+    let killed = false
+    const killOnce = () => {
+      if (killed) return
+      killed = true
+      liveChildren.delete(child)
+      const error = killGroup(child)
+      if (error) log(`could not kill leaf process group ${child.pid}: ${error.code || error.message}`)
+    }
     const timer = timeoutMs > 0 ? setTimeout(() => {
       timedOut = true
-      killGroup(child)
+      killOnce()
     }, timeoutMs) : null
     createInterface({ input: child.stdout, crlfDelay: Infinity }).on('line', (line) => {
       stdout += line + '\n'
@@ -213,20 +260,27 @@ function execute(command, argv, prompt, timeoutMs, onLine) {
     child.on('error', (error) => {
       spawnError = error
     })
+    child.on('exit', (code) => {
+      // The leader is done, so its result stands. A helper still holding stdout would otherwise
+      // keep 'close' from firing until the timer turned a good result into a timeout.
+      exitCode = code
+      if (timer) clearTimeout(timer)
+      killOnce()
+    })
     child.on('close', (code) => {
       if (timer) clearTimeout(timer)
-      // A helper can stay in the group after the leaf closed its streams.
-      killGroup(child)
-      resolveRun({ code, stdout, stderr: spawnError ? spawnError.message : stderr, timedOut })
+      liveChildren.delete(child)
+      resolveRun({ code: exitCode ?? code, stdout, stderr: spawnError ? spawnError.message : stderr, timedOut })
     })
     child.stdin.end(prompt)
   })
 }
 
-// Read access the leaves never get. ~/.codex is denied whole so its login state is never in reach.
+// Read access the leaves never get. ~/.codex is denied whole so its login state is never in reach,
+// and ~/.claude and ~/.gemini hold the other agents' login state.
 const DENIED_HOME_PATHS = [
   '~/.aws', '~/.config', '~/.docker', '~/.gnupg', '~/.kube', '~/.netrc', '~/.ssh', '~/.codex',
-  '~/.melvin/config/shared_config/.emacs.d/elpa',
+  '~/.claude', '~/.gemini', '~/.melvin/config/shared_config/.emacs.d/elpa',
 ]
 const DENIED_CHECKOUT_PATTERNS = [
   '.env', '*.env', '.env.*', 'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519',
@@ -247,11 +301,11 @@ function gitCommonDir(cwd) {
 }
 
 /**
- * Returns the codex exec argv for one leaf. The workspace is read-only and the secret paths are
- * denied. Network stays off unless `network` is set, which row U2 of future/AUDIT.md gives roles 4
- * and 10 along with a read exception for the gh login under ~/.config.
+ * Returns the codex exec argv for one leaf. The workspace is read-only, the secret paths are denied
+ * and the network is off for every leaf. `readDirs` adds read access to directories outside the
+ * checkout, such as a caller's prefetch dir.
  */
-export function codexArgs({ cwd, schemaFile, finalFile, model, effort, network }) {
+export function codexArgs({ cwd, schemaFile, finalFile, model, effort, readDirs = [] }) {
   const workspaceRules = [
     '"." = "read"',
     ...DENIED_CHECKOUT_PATTERNS.flatMap((p) => [p, `**/${p}`].map((path) => `${JSON.stringify(path)} = "deny"`)),
@@ -264,16 +318,18 @@ export function codexArgs({ cwd, schemaFile, finalFile, model, effort, network }
     `":workspace_roots" = { ${workspaceRules.join(', ')} }`,
     ...[...new Set(denied)].map((path) => `${JSON.stringify(path)} = "deny"`),
   ]
-  if (network) filesystem.push('"~/.config/gh" = "read"')
+  for (const dir of readDirs) filesystem.push(`${JSON.stringify(dir)} = "read"`)
   const gitDir = gitCommonDir(cwd)
   // A worktree's git metadata sits outside the checkout, and git cannot read history without it.
   if (gitDir && gitDir !== cwd && !gitDir.startsWith(cwd + '/')) filesystem.push(`${JSON.stringify(gitDir)} = "read"`)
-  const profile = `{ filesystem = { ${filesystem.join(', ')} }, network = { enabled = ${network ? 'true' : 'false'} } }`
+  const profile = `{ filesystem = { ${filesystem.join(', ')} }, network = { enabled = false } }`
   return [
     '-a', 'never', 'exec', '--ignore-user-config', '--skip-git-repo-check', '--ephemeral',
     '-c', 'default_permissions = "melvin-leaf"',
     '-c', `permissions.melvin-leaf = ${profile}`,
     '-c', 'shell_environment_policy.inherit = "core"',
+    // inherit = "core" drops LEAF_ENV from the leaf's shell, and run.mjs's nested-batch check reads it.
+    '-c', `shell_environment_policy.set = { ${LEAF_ENV} = "1" }`,
     '-c', 'shell_environment_policy.ignore_default_excludes = false',
     '-c', 'shell_environment_policy.experimental_use_profile = false',
     '-c', `projects = { ${JSON.stringify(cwd)} = { trust_level = "untrusted" } }`,
@@ -309,15 +365,16 @@ function eventCollector() {
 }
 
 /** Runs one real codex exec leaf. Resolves to { output, threadId, usage, error }. */
-async function runCodexLeaf(prompt, { schema, cwd, model, effort, network, timeoutMs }) {
+async function runCodexLeaf(prompt, { schema, cwd, model, effort, readDirs, timeoutMs, log }) {
   const dir = await mkdtemp('/tmp/codex-leaf-')
+  liveDirs.add(dir)
   try {
     const strict = schemaForCodex(schema)
     const schemaFile = join(dir, 'schema.json')
     const finalFile = join(dir, 'final.json')
     await writeFile(schemaFile, JSON.stringify(strict))
     const events = eventCollector()
-    const run = await execute('codex', codexArgs({ cwd, schemaFile, finalFile, model, effort, network }), prompt, timeoutMs, events.push)
+    const run = await execute('codex', codexArgs({ cwd, schemaFile, finalFile, model, effort, readDirs }), prompt, timeoutMs, events.push, log)
     const base = { threadId: events.state.threadId, usage: events.state.usage }
     if (run.timedOut) return { ...base, output: null, timedOut: true }
     if (run.code !== 0) return { ...base, output: null, error: run.stderr.trim() || `codex exited with status ${run.code}` }
@@ -335,12 +392,13 @@ async function runCodexLeaf(prompt, { schema, cwd, model, effort, network, timeo
     }
   } finally {
     await rm(dir, { recursive: true, force: true })
+    liveDirs.delete(dir)
   }
 }
 
 /** Runs the test leaf. Resolves to { output, timedOut } like runCodexLeaf. */
-async function runFakeLeaf(command, prompt, { label, leafType, model, effort, timeoutMs }) {
-  const run = await execute(command, [label, leafType, model, effort], prompt, timeoutMs)
+async function runFakeLeaf(command, prompt, { label, leafType, model, effort, timeoutMs, log }) {
+  const run = await execute(command, [label, leafType, model, effort], prompt, timeoutMs, null, log)
   if (run.timedOut) return { output: null, timedOut: true, threadId: null, usage: null }
   if (run.code !== 0 || !run.stdout.trim()) return { output: null, threadId: null, usage: null }
   try {
@@ -359,13 +417,14 @@ async function runFakeLeaf(command, prompt, { label, leafType, model, effort, ti
 export function createLeafRunner({ log, timeoutS, cwd = process.cwd(), limit = MAX_CONCURRENT_LEAVES }) {
   const fake = process.env.MELVIN_WORKFLOW_FAKE_LEAF
   if (fake) log('MELVIN_WORKFLOW_FAKE_LEAF is set, leaves are faked')
+  installCleanup()
   const limited = createLimiter(limit)
   const realCwd = realpathSync(cwd)
   const usage = []
   const timeoutMs = timeoutS > 0 ? timeoutS * 1000 : 0
-  const leaf = (prompt, schema, { label, leafType = 'default', model = CODEX_MODEL, effort = 'medium', network = false, row = {} }) =>
+  const leaf = (prompt, schema, { label, leafType = 'default', model = CODEX_MODEL, effort = 'medium', readDirs = [], row = {} }) =>
     limited(async () => {
-      const opts = { schema, cwd: realCwd, label, leafType, model, effort, network, timeoutMs }
+      const opts = { schema, cwd: realCwd, label, leafType, model, effort, readDirs, timeoutMs, log }
       let r
       try {
         r = fake ? await runFakeLeaf(fake, prompt, opts) : await runCodexLeaf(prompt, opts)

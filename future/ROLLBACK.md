@@ -30,3 +30,21 @@ To undo, with `<stamp>` taken from the sync's output (or the only dir under `.sy
 
 4. Keep `gemini` out of `MELVIN_AGENTS` so `setup` does not sync it again. While it is out, a manual
    `melvin-config agents sync --agent gemini` would retire `melvin-dev-kit` again.
+
+### Gemini follow-up: skills in `~/.agents/skills`
+
+The plugin no longer carries skills. The Gemini sync (and later the Codex sync) links the 11 repo skills
+into `~/.agents/skills/<name>`. The old entries there, links into `~/.codex/claude-migration/project/.agents/skills/<name>`,
+are moved as links to `~/.melvin/config/shared_config/.sync-state/gemini/backup/<stamp>/.agents/skills/<name>`.
+Entries the repo does not carry (mlflow, difit, find-skills and the rest) are not touched.
+
+To undo, for each of the 11 names (fix-pr, gh-style-review, in-depth-review, open-pr, open-ticket, pr-review,
+review-and-fix, rpe, take-over, work-on, writing-work-docs), with `<stamp>` from the sync's output:
+
+```
+/bin/rm ~/.agents/skills/fix-pr
+mv ~/.melvin/config/shared_config/.sync-state/gemini/backup/<stamp>/.agents/skills/fix-pr ~/.agents/skills/
+```
+
+Undoing this alone brings back the duplicate skills in Antigravity. To return to the state before the Gemini
+cutover, also run the steps above.

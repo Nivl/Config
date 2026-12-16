@@ -138,6 +138,15 @@
             "command": "$HOME/.melvin/config/shared_config/.agents/hooks/require-run-log-complete.py"
           }
         ]
+      },
+      {
+        "matcher": "Workflow",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$HOME/.melvin/config/shared_config/.agents/hooks/require-review-ask.py"
+          }
+        ]
       }
     ]
   },

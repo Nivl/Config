@@ -57,18 +57,17 @@ func TestRegistry_ClaudeOrderAndFiles(t *testing.T) {
 	}
 	assert.Equal(t, []string{
 		"deny-git-init-in-repo", "write-under-roots", "read-guard", "deny-review-in-workflow",
-		"ask-prose-claims", "require-case-list", "check-staged-code", "require-run-log-complete", "usage-lines",
+		"ask-prose-claims", "require-case-list", "check-staged-code", "require-run-log-complete", "require-review-ask", "usage-lines",
 	}, claude)
 }
 
 // TestGeminiHooks_MatchesPortShape checks GeminiHooks reproduces the port's hook
-// names, events, matchers and timeouts. require-review-ask is adopted later.
+// names, events, matchers and timeouts.
 func TestGeminiHooks_MatchesPortShape(t *testing.T) {
 	var port map[string]map[string][]portGroup
 	data, err := os.ReadFile("testdata/gemini-port/hooks.json")
 	require.NoError(t, err)
 	require.NoError(t, json.Unmarshal(data, &port))
-	delete(port, "require-review-ask")
 
 	var got map[string]map[string][]portGroup
 	require.NoError(t, json.Unmarshal(GeminiHooks(loadRegistry(t)), &got))
@@ -88,7 +87,8 @@ func TestGeminiHooks_MatchesPortShape(t *testing.T) {
 
 // TestCodexHooks_MatchesPortRegistrations checks CodexHooks registers the same
 // hooks, events and matchers as the port, less the user's own herdr hook and
-// checkout-root, which the audit drops.
+// checkout-root, which the audit drops, plus require-review-ask, which the port
+// did not have.
 func TestCodexHooks_MatchesPortRegistrations(t *testing.T) {
 	collect := func(data []byte) []string {
 		var f struct {
@@ -117,7 +117,9 @@ func TestCodexHooks_MatchesPortRegistrations(t *testing.T) {
 	}
 	port, err := os.ReadFile("testdata/codex-port/hooks.json")
 	require.NoError(t, err)
-	assert.Equal(t, collect(port), collect(CodexHooks(loadRegistry(t))))
+	want := append(collect(port), "PreToolUse|^Bash$|require-review-ask")
+	sort.Strings(want)
+	assert.Equal(t, want, collect(CodexHooks(loadRegistry(t))))
 }
 
 // TestCodexHooks_ExactSessionAndBashCommand checks the exact command strings.
@@ -135,11 +137,10 @@ func TestCodexHooks_ExactSessionAndBashCommand(t *testing.T) {
 		f.Hooks["PreToolUse"][0].Hooks[0].Command)
 }
 
-// TestRegistry_OmitsDeniedAndUserHooks checks require-review-ask and the user's
-// herdr hook are not registered anywhere.
-func TestRegistry_OmitsDeniedAndUserHooks(t *testing.T) {
+// TestRegistry_OmitsUserHooks checks the user's herdr hook is not registered
+// anywhere and Codex gets no Workflow hook.
+func TestRegistry_OmitsUserHooks(t *testing.T) {
 	for _, e := range loadRegistry(t) {
-		assert.NotEqual(t, "require-review-ask", e.Hook)
 		assert.NotContains(t, e.File, "herdr")
 	}
 	assert.NotContains(t, string(CodexHooks(loadRegistry(t))), "herdr")

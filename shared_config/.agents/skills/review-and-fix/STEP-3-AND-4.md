@@ -106,6 +106,10 @@ that asked after iterations 4, 7, 9 and 12, the windows between asks held 2, 2 a
 at $73, $54 and $148 of spend, most of them role 11 naming call sites the fix's intent implied. The
 yield was real and its price varied threefold, and both numbers are the user's to weigh.
 
+Log a continue or stop answer as `user-decision iter=<N> locus=run chose=<continue|stop>`, right
+after the answer. The `require-review-ask` hook denies the next `review-roles` launch until a
+`locus=run` or `locus=loop` decision, or an `ask-suppressed` line, follows the trigger.
+
 The ask also lists the commits no reviewer has read yet, every class, with their sha and title. When
 that list is not empty, the ask offers three choices, with the first as the recommendation: one
 last pass with the next iteration's pruned set and then stop whatever it finds, continue, or stop

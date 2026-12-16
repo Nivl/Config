@@ -23,7 +23,7 @@ func TestClaudeSettings_Parity(t *testing.T) {
 	pf, err := permset.Load(repoPath("shared_config/.agents/permissions.json"))
 	require.NoError(t, err)
 
-	got, err := ClaudeSettings(base, pf.Effective(permset.Claude), pf.AdditionalDirectories, loadRegistry(t))
+	got, err := ClaudeSettings(base, pf.Effective(permset.Claude), pf.AdditionalDirectories, baselineRegistry(t))
 	require.NoError(t, err)
 
 	var want, have map[string]any
@@ -65,6 +65,37 @@ func TestClaudeSettings_Parity(t *testing.T) {
 	delete(want, "permissions")
 	delete(have, "permissions")
 	assert.Equal(t, want, have)
+}
+
+// baselineRegistry is the registry without the hooks adopted after the frozen
+// shared_config/.claude/settings.json, which the parity test compares against.
+func baselineRegistry(t *testing.T) []HookEntry {
+	t.Helper()
+	var out []HookEntry
+	for _, e := range loadRegistry(t) {
+		if e.Hook != "require-review-ask" {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// TestClaudeSettings_RegistersReviewAsk checks the adopted require-review-ask
+// hook is the last Claude PreToolUse group, on Workflow.
+func TestClaudeSettings_RegistersReviewAsk(t *testing.T) {
+	base, err := os.ReadFile(repoPath("shared_config/claude_new/settings.base.json"))
+	require.NoError(t, err)
+	got, err := ClaudeSettings(base, lists(nil, nil), nil, loadRegistry(t))
+	require.NoError(t, err)
+	var have struct {
+		Hooks map[string][]portGroup `json:"hooks"`
+	}
+	require.NoError(t, json.Unmarshal(got, &have))
+	pre := have.Hooks["PreToolUse"]
+	require.NotEmpty(t, pre)
+	last := pre[len(pre)-1]
+	assert.Equal(t, "Workflow", last.Matcher)
+	assert.Equal(t, "$HOME/.melvin/config/shared_config/.agents/hooks/require-review-ask.py", last.Hooks[0].Command)
 }
 
 // TestClaudeSettings_PermissionsAndHooksReplaceBase checks the lists and hooks

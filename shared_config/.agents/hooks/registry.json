@@ -51,6 +51,13 @@
     "gemini": {"event": "PreToolUse", "matcher": "run_command", "timeout": 15}
   },
   {
+    "hook": "require-review-ask",
+    "file": ".agents/hooks/require-review-ask.py",
+    "claude": {"event": "PreToolUse", "matcher": "Workflow"},
+    "codex": {"event": "PreToolUse", "matcher": "^Bash$", "timeout": 10},
+    "gemini": {"event": "PreToolUse", "matcher": "run_workflow", "timeout": 10}
+  },
+  {
     "hook": "usage-lines",
     "file": "claude_new/hooks/usage-lines.py",
     "claude": {"event": "PostToolUse", "matcher": "Workflow|Bash"}

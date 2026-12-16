@@ -69,6 +69,20 @@
       }
     ]
   },
+  "require-review-ask": {
+    "PreToolUse": [
+      {
+        "matcher": "run_workflow",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 $HOME/.melvin/config/shared_config/.agents/hooks/require-review-ask.py --agent gemini",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
   "require-run-log-complete": {
     "PreToolUse": [
       {

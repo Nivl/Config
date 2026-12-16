@@ -47,6 +47,7 @@ These hooks read the staged diff or the run log and deny with a `file:line` or r
 - `check-staged-code.py`, on every `git commit`. It flags a symbol removed from code that a doc or comment still names, a test whose assertions are all absence or bare existence, and an added `as unknown as` outside tests. `CODE_CHECKS_OK=1` overrides, for a doc that records history or a test whose point is that nothing is called.
 - `require-case-list.py`, on a `git commit` during a `review-and-fix` run. It denies a code commit with no `cases ... reaches=` line for the iteration (and no `invariant=` line when the cases touch paired state), any fix commit before the iteration has a score or a `t_fix` stamp copied from `date -u` output, and a code commit on a locus reopened a second time with no `user-decision` line for it. Its reason names what is missing. `CASE_LIST_OK=1` overrides.
 - `require-run-log-complete.py`, on deleting a `review-and-fix` run marker. It lists what the run log still lacks. `RUN_LOG_OK=1` overrides.
+- `require-review-ask.py`, on a `review-roles` launch during a `review-and-fix` run. It denies the launch when a Step 3 ask trigger fired and the log has no `user-decision iter=<N> locus=run` or `ask-suppressed iter=<N>` line after it. Ask the user, log the answer, and launch again.
 
 ## TypeScript: narrow with type guards, don't cast
 

@@ -193,6 +193,17 @@ jobs:
           HOOK_ROOT: ${{ matrix.hook_root == 'new' && format('{0}/shared_config/.agents/hooks', github.workspace) || '' }}
         run: bash tests/require_run_log_complete_test.sh
 
+  require-review-ask-hook:
+    name: require-review-ask hook test
+    runs-on: macos-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Run require-review-ask test
+        run: bash tests/require_review_ask_test.sh
+
   usage-lines-hook:
     name: "usage-lines hook test (matrix: ${{ matrix.hook_root }}, ${{ matrix.skills_root }})"
     runs-on: macos-latest

@@ -454,5 +454,19 @@ func TestManagedblock_PositionTop(t *testing.T) {
 	require.NoError(t, Upsert(bottom, "b", nil, UpsertOpts{Reporter: dryrun.NewNullReporter()}))
 	got, err = os.ReadFile(bottom)
 	require.NoError(t, err)
-	assert.Equal(t, "a\n"+wrap("b"), string(got), "the zero value appends")
+	assert.Equal(t, "a\n"+wrap("b", noticeLine), string(got), "the zero value appends")
+}
+
+// TestComputeNextNotice checks that the caller's notice replaces the
+// default one, in a new block and in a rewrite of an existing block.
+func TestComputeNextNotice(t *testing.T) {
+	const notice = "# custom notice"
+	got, err := ComputeNextNotice("", "a = 1", nil, "x", PositionTop, notice)
+	require.NoError(t, err)
+	assert.Equal(t, BeginMarker+"\n"+notice+"\na = 1\n"+EndMarker+"\n", got)
+
+	again, err := ComputeNextNotice(wrap("a = 1", noticeLine)+"b = 2\n", "a = 1", nil, "x", PositionTop, notice)
+	require.NoError(t, err)
+	assert.Equal(t, got+"b = 2\n", again)
+	assert.NotContains(t, again, noticeLine)
 }

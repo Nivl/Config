@@ -64,7 +64,7 @@ func configBackups(t *testing.T, path string) []string {
 // wrappedBlock returns the managed block as managedblock writes it.
 func wrappedBlock(t *testing.T, managed []byte) string {
 	t.Helper()
-	block, err := managedblock.ComputeNextAt("", strings.TrimRight(string(managed), "\n"), nil, "x", managedblock.PositionTop)
+	block, err := managedblock.ComputeNextNotice("", strings.TrimRight(string(managed), "\n"), nil, "x", managedblock.PositionTop, CodexConfigNotice)
 	require.NoError(t, err)
 	return block
 }
@@ -98,7 +98,9 @@ func TestCodexConfig_MovesMisplacedKeys(t *testing.T) {
 	got, err := os.ReadFile(path)
 	require.NoError(t, err)
 	assert.Equal(t, wrappedBlock(t, managed)+"\n"+readTestdata(t, "config.stripped.toml"), string(got))
-	assert.True(t, strings.HasPrefix(string(got), managedblock.BeginMarker+"\n"))
+	assert.True(t, strings.HasPrefix(string(got), managedblock.BeginMarker+"\n"+
+		"# Do not edit this block by hand. It is rewritten by `melvin-config agents sync --agent codex`.\n"))
+	assert.NotContains(t, string(got), "melvin-config setup")
 
 	var v map[string]any
 	require.NoError(t, toml.Unmarshal(got, &v))
@@ -580,4 +582,21 @@ func TestCodexConfig_QuotedMcpHeaderKeyWithHash(t *testing.T) {
 	require.NoError(t, CodexConfig(path, managed, codexOpts()))
 
 	assertFile(t, path, wrappedBlock(t, managed)+"\n"+table)
+}
+
+// TestCodexConfig_ReplacesOldNotice checks that a block written with
+// the setup notice gets the Codex notice on the next sync, and that the
+// old notice line is not kept or moved out of the fence.
+func TestCodexConfig_ReplacesOldNotice(t *testing.T) {
+	managed := codexManaged(t)
+	old, err := managedblock.ComputeNextAt("", strings.TrimRight(string(managed), "\n"), nil, "x", managedblock.PositionTop)
+	require.NoError(t, err)
+	path := newCodexConfigFixture(t, old+"\nmodel = \"example-model\"\n")
+
+	require.NoError(t, CodexConfig(path, managed, codexOpts()))
+
+	got, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, wrappedBlock(t, managed)+"\nmodel = \"example-model\"\n", string(got))
+	assert.NotContains(t, string(got), "melvin-config setup")
 }

@@ -98,7 +98,7 @@ func Upsert(path, payload string, priorLine *regexp.Regexp, opts UpsertOpts) err
 	reporter := opts.Reporter
 	existing, err := os.ReadFile(path) //nolint:gosec // caller-supplied config-file path, read-by-design
 	if errors.Is(err, os.ErrNotExist) {
-		next := wrap(payload)
+		next := wrap(payload, noticeLine)
 		reporter.FileChange(path, nil, []byte(next), "fresh write")
 		if opts.DryRun {
 			return nil
@@ -109,7 +109,7 @@ func Upsert(path, payload string, priorLine *regexp.Regexp, opts UpsertOpts) err
 		return fmt.Errorf("read %s: %w", path, err)
 	}
 
-	next, err := computeNext(string(existing), payload, priorLine, path, opts.Position)
+	next, err := computeNext(string(existing), payload, priorLine, path, opts.Position, noticeLine)
 	if err != nil {
 		return err
 	}
@@ -138,13 +138,21 @@ func Upsert(path, payload string, priorLine *regexp.Regexp, opts UpsertOpts) err
 // Error semantics match Upsert: malformed marker states return a
 // wrapped error.
 func ComputeNext(existing, payload string, priorLine *regexp.Regexp, path string) (string, error) {
-	return computeNext(existing, payload, priorLine, path, PositionBottom)
+	return computeNext(existing, payload, priorLine, path, PositionBottom, noticeLine)
 }
 
 // ComputeNextAt is ComputeNext with the insertion position of a new
 // block made explicit.
 func ComputeNextAt(existing, payload string, priorLine *regexp.Regexp, path string, pos Position) (string, error) {
-	return computeNext(existing, payload, priorLine, path, pos)
+	return computeNext(existing, payload, priorLine, path, pos, noticeLine)
+}
+
+// ComputeNextNotice is ComputeNextAt with the notice line inside the
+// block given by the caller, for a file that a command other than
+// `melvin-config setup` rewrites. notice is one line, starting with
+// the file's comment marker.
+func ComputeNextNotice(existing, payload string, priorLine *regexp.Regexp, path string, pos Position, notice string) (string, error) {
+	return computeNext(existing, payload, priorLine, path, pos, notice)
 }
 
 // WriteFileAtomic writes data to path through a sibling tempfile and a
@@ -159,20 +167,20 @@ func WriteFileAtomic(path, data string, perm os.FileMode) error {
 // payload is the new managed-block body (without markers/notice);
 // priorLine optionally enables migration; path is included in errors
 // for context; pos places a block that is neither present nor migrated.
-func computeNext(existing, payload string, priorLine *regexp.Regexp, path string, pos Position) (string, error) {
+func computeNext(existing, payload string, priorLine *regexp.Regexp, path string, pos Position, notice string) (string, error) {
 	begin := strings.Count(existing, BeginMarker)
 	end := strings.Count(existing, EndMarker)
 
 	switch {
 	case begin == 0 && end == 0:
-		return migrateOrInsert(existing, payload, priorLine, pos), nil
+		return migrateOrInsert(existing, payload, priorLine, pos, notice), nil
 	case begin == 1 && end == 1:
 		beginIdx := strings.Index(existing, BeginMarker)
 		endIdx := strings.Index(existing, EndMarker)
 		if beginIdx > endIdx {
 			return "", fmt.Errorf("%s: malformed managed block: EndMarker appears before BeginMarker; resolve manually", path)
 		}
-		return splice(existing, payload, beginIdx, endIdx), nil
+		return splice(existing, payload, notice, beginIdx, endIdx), nil
 	case begin == 1 && end == 0:
 		return "", fmt.Errorf("%s: malformed managed block: found BeginMarker without EndMarker; resolve manually", path)
 	case begin == 0 && end == 1:
@@ -190,39 +198,39 @@ func computeNext(existing, payload string, priorLine *regexp.Regexp, path string
 // existing content does not already end in one). With PositionTop it
 // is put first, followed by one blank line, and leading blank lines of
 // the existing content collapse into that one.
-func migrateOrInsert(existing, payload string, priorLine *regexp.Regexp, pos Position) string {
+func migrateOrInsert(existing, payload string, priorLine *regexp.Regexp, pos Position, notice string) string {
 	if priorLine != nil {
 		if loc := priorLine.FindStringIndex(existing); loc != nil {
 			beginLineStart := lineStart(existing, loc[0])
 			endLineEnd := lineEnd(existing, loc[1]-1)
 			before := normalizeBefore(existing[:beginLineStart])
 			after := normalizeAfter(existing[endLineEnd:])
-			return before + wrap(payload) + after
+			return before + wrap(payload, notice) + after
 		}
 	}
 	if existing == "" {
-		return wrap(payload)
+		return wrap(payload, notice)
 	}
 	if pos == PositionTop {
-		return wrap(payload) + normalizeAfter("\n"+existing)
+		return wrap(payload, notice) + normalizeAfter("\n"+existing)
 	}
 	leadingNL := ""
 	if !strings.HasSuffix(existing, "\n") {
 		leadingNL = "\n"
 	}
-	return existing + leadingNL + wrap(payload)
+	return existing + leadingNL + wrap(payload, notice)
 }
 
 // splice replaces the existing wrapped block (the lines containing
 // BeginMarker / EndMarker) with the new wrap(payload). Surrounding
 // blank lines are normalized so that at most one blank line remains
 // between the wrapped block and surrounding content on each side.
-func splice(existing, payload string, beginIdx, endIdx int) string {
+func splice(existing, payload, notice string, beginIdx, endIdx int) string {
 	beginLineStart := lineStart(existing, beginIdx)
 	endLineEnd := lineEnd(existing, endIdx)
 	before := normalizeBefore(existing[:beginLineStart])
 	after := normalizeAfter(existing[endLineEnd:])
-	return before + wrap(payload) + after
+	return before + wrap(payload, notice) + after
 }
 
 // lineStart returns the byte offset of the first character on the
@@ -280,9 +288,9 @@ func normalizeAfter(s string) string {
 
 // wrap returns the complete managed-block region (markers + notice +
 // payload + trailing newline) for a given payload.
-func wrap(payload string) string {
+func wrap(payload, notice string) string {
 	return BeginMarker + "\n" +
-		noticeLine + "\n" +
+		notice + "\n" +
 		payload + "\n" +
 		EndMarker + "\n"
 }

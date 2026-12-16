@@ -31,6 +31,10 @@ type UpsertOpts struct {
 	DryRun bool
 }
 
+// CodexConfigNotice is the notice line inside the managed block of
+// ~/.codex/config.toml. It names the command that rewrites the block.
+const CodexConfigNotice = "# Do not edit this block by hand. It is rewritten by `melvin-config agents sync --agent codex`."
+
 // warpPlugin is the plugin table that carried the three top-level keys
 // by mistake.
 var warpPlugin = []string{"plugins", "warp@codex-warp"}
@@ -142,7 +146,7 @@ func CodexConfig(path string, managed []byte, opts UpsertOpts) error {
 	if err != nil {
 		return err
 	}
-	next, err := managedblock.ComputeNextAt(stripped, payload, nil, path, managedblock.PositionTop)
+	next, err := managedblock.ComputeNextNotice(stripped, payload, nil, path, managedblock.PositionTop, CodexConfigNotice)
 	if err != nil {
 		return fmt.Errorf("compute managed block: %w", err)
 	}

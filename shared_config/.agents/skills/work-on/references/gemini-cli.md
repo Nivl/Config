@@ -57,7 +57,10 @@ Gemini's Atlassian MCP takes a different schema from the one JIRA-FORMAT.md and 
 - **Step 1 read.** `getJiraIssue` with `responseContentFormat: "markdown"` and `view: "full"` (or
   `fields: ["*all"]`), plus `listJiraIssueComments` for the thread, since `getJiraIssue` reports only
   the comment count. The server does not take `responseContentFormat: "adf"`, so the rollback save
-  is the `responseContentFormat: "html"` payload, written to `/tmp/agy/work-on-<KEY>-original.adf.json`.
+  is the `responseContentFormat: "html"` payload, written to `/tmp/agy/work-on-<KEY>-original.html`.
+- **Rollback restore.** JIRA-FORMAT.md's restore step on Gemini is `editJiraIssue` with
+  `contentFormat: "html"`, `responseContentFormat: "html"` and
+  `fields: [{ id: "description", value: "<the saved html>" }]`.
 - **Description and comment writes.** `editJiraIssue` with `contentFormat: "markdown"`,
   `responseContentFormat: "html"` and `fields: [{ id: "description", value: "<the drafted markdown>" }]`.
   Comments go through `addOrEditJiraIssueComment`, which also edits a comment in place when given its

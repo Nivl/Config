@@ -186,12 +186,13 @@ extract() {
   awk -v mode="$mode" -v US="$US" -v SEP=$'\001' "$AWK_LIB$AWK_BODY" $files
 }
 
-# file_bodies <dir> prints one record per non-empty file under a directory, its lines joined by
-# SEP, the same encoding a block record uses. awk drops one final newline, which is what makes a
-# trailing newline optional for the match.
+# file_bodies <dir> prints one record per non-empty non-markdown file under a directory, its lines
+# joined by SEP, the same encoding a block record uses. Markdown pages are left out so a prose page
+# cannot pass for a moved code block. awk drops one final newline, which is what makes a trailing
+# newline optional for the match.
 file_bodies() {
   local files
-  files="$(find "$1" -type f | sort)"
+  files="$(find "$1" -type f ! -name '*.md' | sort)"
   [[ -n "$files" ]] || return 0
   # shellcheck disable=SC2086
   awk -v SEP=$'\001' '
@@ -241,7 +242,13 @@ check_skill() {
         if (n >= 3) {
           body = p[2]
           for (i = 3; i < n; i++) body = body SEP p[i]
-          nn[k] += nf[body]
+          # One file excuses one baseline block, so a file already spent cannot excuse another.
+          need = nb[k] - nn[k]
+          if (need > 0 && nf[body] > 0) {
+            use = (need < nf[body]) ? need : nf[body]
+            nn[k] += use
+            nf[body] -= use
+          }
         }
         if (nn[k] < nb[k]) {
           printf "  - %s / %s / %s  (baseline has %d, new has %d)\n", p[1], p[2], p[3], nb[k], nn[k]
@@ -526,6 +533,32 @@ self_test() {
   printf '```javascript\nconst a = 1\n\nrun(a)\n```\n' >"$FIX/new/script/run.js"
   run_case script
   assert_eq "script file with fences rc" 1 "$RC"
+
+  # A markdown file that carries a block body does not excuse the block.
+  mkdir -p "$FIX/base/mdbody" "$FIX/new/mdbody"
+  printf '# Md\n\n```sh\nmake all\n```\n' >"$FIX/base/mdbody/SKILL.md"
+  printf '# Md\n' >"$FIX/new/mdbody/SKILL.md"
+  printf 'make all\n' >"$FIX/new/mdbody/NOTES.md"
+  run_case mdbody
+  assert_eq "markdown body file rc" 1 "$RC"
+  assert_contains "markdown body file names the block" "make all" "$OUT"
+  # The same body in a non-markdown file excuses it.
+  rm "$FIX/new/mdbody/NOTES.md"
+  printf 'make all\n' >"$FIX/new/mdbody/run.sh"
+  run_case mdbody
+  assert_eq "non-markdown body file rc" 0 "$RC"
+
+  # One file excuses one baseline block. Two identical blocks need two files.
+  mkdir -p "$FIX/base/onefile" "$FIX/new/onefile"
+  printf '# One\n\n```sh\nmake all\n```\n\nText.\n\n```sh\nmake all\n```\n' >"$FIX/base/onefile/SKILL.md"
+  printf '# One\n' >"$FIX/new/onefile/SKILL.md"
+  printf 'make all\n' >"$FIX/new/onefile/a.sh"
+  run_case onefile
+  assert_eq "one file for two blocks rc" 1 "$RC"
+  assert_contains "one file for two blocks counts" "baseline has 2, new has 1" "$OUT"
+  printf 'make all\n' >"$FIX/new/onefile/b.sh"
+  run_case onefile
+  assert_eq "two files for two blocks rc" 0 "$RC"
 
   # A reworded sentence passes and lands in the report. A kept sentence does not.
   reset_new

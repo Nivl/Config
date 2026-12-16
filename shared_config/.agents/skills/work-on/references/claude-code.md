@@ -45,7 +45,8 @@ conversationally. The baseline wording at the three places the shared text names
   change, with the design's summary as the question. The answer is the gate. Code is written after
   it and not before."
 
-A question that gets no answer in this run gates its write, per SKILL.md.
+A question that gets no answer in this run ends it only when it gates one of the writes SKILL.md
+lists. A question that gates no write does not end the run.
 
 ## `--ab-model` examples
 

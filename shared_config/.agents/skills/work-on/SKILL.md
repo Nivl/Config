@@ -2,18 +2,17 @@
 name: work-on
 description: >
   Takes a Jira ticket key and drives it end to end. Validates the ticket against the code at HEAD
-  and against merged work, open PRs and related tickets that may have overtaken it, sizes impact
-  and fix on a bug or security ticket, rewrites the ticket from what it found, then builds,
-  commits, reviews and opens a draft PR. Opens a `wt` worktree when the current branch's name
-  lacks the key.
-  Use it when the user says "work on WMP-837", "/work-on ABC-123", "pick up this ticket", or
-  hands over a Jira key expecting the whole loop.
+  and against merged work, open PRs and related tickets, sizes impact and fix on a bug or security
+  ticket, rewrites the ticket from what it found, then builds, commits, reviews and opens a draft
+  PR. Opens a `wt` worktree when the branch name lacks the key.
+  Use it when the user says "work on WMP-837", "/work-on ABC-123", "pick up this ticket", "start
+  on this ticket", or hands over a Jira key expecting the whole loop.
   Use `--assess` when they want the ticket judged and nothing built ("is this ticket still
-  valid", "is this bug worth fixing", "does this still reproduce"), which validates, reports,
-  comments on the ticket and stops. `--no-assess` skips validation and `--fast` also skips the
-  review, so never answer a staleness or worth-fixing question with either.
-  `--review-limit X` caps the review loop. `--full` stops it asking to end early.
-  Not for only reading a ticket, or fixing an existing PR (fix-pr).
+  valid", "is this bug worth fixing", "how bad is this security issue really", "does this still
+  reproduce"), which validates, reports, comments and stops. `--no-assess` skips validation and
+  `--fast` also skips the review, so never answer a staleness or worth-fixing question with either.
+  `--review-limit X` caps the review loop. `--full` stops its asks to end early.
+  Not for only reading a ticket, or fixing a PR (fix-pr).
 ---
 
 Before acting, read the page for your agent in ~/.melvin/config/shared_config/.agents/agent-tools/ (claude-code.md, codex.md or gemini-cli.md) for how to carry out the verbs below.
@@ -53,8 +52,9 @@ there until the user answers in this run. The write a question gates happens onl
 answer. Those writes are Step 4's option (a) comment, the defer comment from Step 3's priority
 call, the follow-up create, the Step 5 sprint or board pick, the first edit after Step 6's design
 question, and the Step 8 follow-up batch. When nothing can answer, such as a run with no user
-attached, the unanswered question ends the run. Make none of the writes it gates, settle a Step 0
-stash as Step 0 requires, and name the open question in the report. Your references page says how
+attached, an unanswered question that gates one of those writes ends the run. Make none of the
+writes it gates, settle a Step 0 stash as Step 0 requires, and name the open question in the
+report. A question that gates no write does not end the run. Your references page says how
 a question looks on your agent and how an unanswerable one shows.
 
 ## Pipeline

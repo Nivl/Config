@@ -13,14 +13,10 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/Nivl/config/internal/agents/permset"
 	"github.com/Nivl/config/internal/claude/perms"
 	"github.com/Nivl/config/internal/dryrun"
 )
-
-// settingsRelPath is the location of the permissions JSON inside the
-// config repo, relative to the repo root. Used both as the file to
-// edit and as the path passed to `git add` so commits stay scoped.
-const settingsRelPath = "shared_config/.claude/settings.json"
 
 // newPermsCmd builds the `melvin-config claude perms` parent
 // command. It has no body — only the three list-subcommands
@@ -33,17 +29,19 @@ const settingsRelPath = "shared_config/.claude/settings.json"
 func newPermsCmd(cfg *appConfig) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "perms",
-		Short: "Manage Claude Code permission rules in shared_config/.claude/settings.json",
-		Long: `Add or remove entries in permissions.{allow,ask,deny} of
-shared_config/.claude/settings.json, then commit the change.
+		Short: "Manage the Claude scope of shared_config/.agents/permissions.json",
+		Long: `Add or remove entries in the per_agent.claude allow, ask and deny lists of
+shared_config/.agents/permissions.json, regenerate the agent files, and commit
+the change. This is ` + "`agents perms --scope claude`" + `.
 
 Each --bash value produces a Bash() rule plus a PATH-resolved
 absolute-path twin when the command resolves. --read, --fetch, and
---skill each produce a single rule.
+--skill each produce a single rule. A claude ask or deny change is also
+applied to per_agent.codex.
 The command only runs on a personal computer (PERSONAL_COMPUTER=true).`,
 	}
 	cmd.PersistentFlags().Bool("dry-run", false,
-		"preview changes without writing settings.json or making a commit (also MELVIN_DRY_RUN env)")
+		"preview changes without writing files or making a commit (also MELVIN_DRY_RUN env)")
 	cmd.AddCommand(newPermsListCmd(cfg, perms.ListAllow))
 	cmd.AddCommand(newPermsListCmd(cfg, perms.ListAsk))
 	cmd.AddCommand(newPermsListCmd(cfg, perms.ListDeny))
@@ -130,7 +128,9 @@ func newPermsAddCmd(cfg *appConfig, list perms.ListName) *cobra.Command {
 		if err := applyDryRunFromFlags(cobraCmd, cfg); err != nil {
 			return err
 		}
-		return runPermsCmd(cobraCmd.Context(), cfg, list, flags.toOps(), addAction{force: force})
+		return runPermsCmd(cobraCmd.Context(), cfg, claudePermsParams{
+			List: list, Ops: flags.toOps(), Remove: false, Force: force,
+		})
 	}
 	return cmd
 }
@@ -149,7 +149,9 @@ func newPermsRemoveCmd(cfg *appConfig, list perms.ListName) *cobra.Command {
 		if err := applyDryRunFromFlags(cobraCmd, cfg); err != nil {
 			return err
 		}
-		return runPermsCmd(cobraCmd.Context(), cfg, list, flags.toOps(), removeAction{})
+		return runPermsCmd(cobraCmd.Context(), cfg, claudePermsParams{
+			List: list, Ops: flags.toOps(), Remove: true, Force: false,
+		})
 	}
 	return cmd
 }
@@ -176,99 +178,28 @@ func applyDryRunFromFlags(cobraCmd *cobra.Command, cfg *appConfig) error {
 	return nil
 }
 
-// permsAction is the strategy interface for "what does this command
-// do to the Settings?" — Add and Remove differ only in (a) the
-// perms call and (b) the verb in the commit message.
-type permsAction interface {
-	apply(s *perms.Settings, target perms.ListName, ops []perms.Op) (perms.Diff, error)
-	verb() string
+// claudePermsParams carries the resolved arguments of one `claude perms`
+// run. The scope is always claude, so it has no Scope field.
+type claudePermsParams struct {
+	// List is the target list.
+	List perms.ListName
+	// Ops are the rules to add or remove, before variant expansion.
+	Ops []perms.Op
+	// Remove selects remove over add.
+	Remove bool
+	// Force lets an add move rules out of the other lists.
+	Force bool
 }
 
-// addAction wraps perms.Add with the user's --force choice.
-type addAction struct{ force bool }
-
-func (a addAction) apply(s *perms.Settings, target perms.ListName, ops []perms.Op) (perms.Diff, error) {
-	return perms.Add(s, target, ops, a.force)
-}
-func (addAction) verb() string { return "add" }
-
-// removeAction wraps perms.Remove.
-type removeAction struct{}
-
-func (removeAction) apply(s *perms.Settings, target perms.ListName, ops []perms.Op) (perms.Diff, error) {
-	return perms.Remove(s, target, ops)
-}
-func (removeAction) verb() string { return "remove" }
-
-// runPermsCmd is the shared body for both add and remove. Order:
-//  1. Personal-computer gate.
-//  2. Reject zero ops (cobra can't detect "no --bash/--read/--fetch
-//     at all" through its required-flags API because each is
-//     individually optional).
-//  3. Resolve configDir → settings.json path.
-//  4. Load + action.apply.
-//  5. Print per-rule listing (verbs flip to "would …" under
-//     cfg.dryRun).
-//  6. If the Diff records mutations:
-//     - Under dryRun, route the would-be `git add` and `git commit`
-//     shellouts through cfg.reporter and skip Save + commit.
-//     - Otherwise, Save the file then git add + git commit.
-func runPermsCmd(ctx context.Context, cfg *appConfig, list perms.ListName, ops []perms.Op, action permsAction) error {
+// runPermsCmd is `agents perms` with the claude scope. The personal
+// computer check runs first so the error names `claude perms`.
+func runPermsCmd(ctx context.Context, cfg *appConfig, p claudePermsParams) error {
 	if err := requirePersonalComputer(); err != nil {
 		return err
 	}
-	if len(ops) == 0 {
-		return errors.New("at least one of --bash, --read, --fetch, or --skill is required")
-	}
-
-	configDir, err := resolveConfigDir(cfg)
-	if err != nil {
-		return err
-	}
-	settingsPath := filepath.Join(configDir, settingsRelPath)
-
-	settings, err := perms.Load(settingsPath)
-	if err != nil {
-		return fmt.Errorf("load settings: %w", err)
-	}
-
-	diff, err := action.apply(settings, list, ops)
-	if err != nil {
-		return formatPermsError(err)
-	}
-
-	stderr := cfg.streams.Err
-	printDiff(stderr, diff, list, action.verb(), cfg.dryRun)
-
-	if diff.Empty() {
-		return nil
-	}
-	if cfg.dryRun {
-		reportDryRunCommit(cfg.reporter, configDir, list, action.verb(), diff)
-		return nil
-	}
-	if err := settings.Save(settingsPath); err != nil {
-		return fmt.Errorf("save settings: %w", err)
-	}
-	if err := gitCommitSettings(ctx, cfg, configDir, list, action.verb(), diff); err != nil {
-		return fmt.Errorf("git commit: %w", err)
-	}
-	return nil
-}
-
-// reportDryRunCommit emits the would-be `git add` and `git commit`
-// shellouts via the dry-run reporter so the preview output is
-// self-contained — the user sees both the semantic changes (from
-// printDiff) and the underlying subprocess invocations that would
-// run. No file or process is touched.
-func reportDryRunCommit(reporter dryrun.Reporter, configDir string, list perms.ListName, verb string, diff perms.Diff) {
-	subject := buildCommitSubject(list, verb, diff)
-	reporter.Shellout("git",
-		[]string{"-C", configDir, "add", settingsRelPath},
-		"stage settings change")
-	reporter.Shellout("git",
-		[]string{"-C", configDir, "commit", "-m", subject, "--", settingsRelPath},
-		"commit settings change")
+	return runAgentsPerms(ctx, cfg, agentsPermsParams{
+		List: p.List, Scope: permset.ScopeClaude, Ops: p.Ops, Remove: p.Remove, Force: p.Force,
+	})
 }
 
 // requirePersonalComputer enforces the personal-only restriction.
@@ -336,48 +267,6 @@ func printDiff(out io.Writer, diff perms.Diff, list perms.ListName, verb string,
 	}
 }
 
-// gitCommitSettings stages just the settings file and creates a
-// commit. Subject follows the compact format the user picked:
-// `feat(claude,perms): <verb> N <list> rules (<kinds>)`. The body lists every
-// rule so the commit message stays auditable for big batches.
-func gitCommitSettings(ctx context.Context, cfg *appConfig, configDir string, list perms.ListName, verb string, diff perms.Diff) error {
-	if err := runGit(ctx, cfg, configDir, "add", settingsRelPath); err != nil {
-		return err
-	}
-
-	subject := buildCommitSubject(list, verb, diff)
-	body := buildCommitBody(diff)
-	msg := subject
-	if body != "" {
-		msg = subject + "\n\n" + body
-	}
-	return runGit(ctx, cfg, configDir, "commit", "-m", msg, "--", settingsRelPath)
-}
-
-// buildCommitSubject produces a compact 1-line subject summarizing
-// the operation. Example: `feat(claude,perms): add 3 allow rules (Bash, Read)`.
-// Excludes the Skipped count from the subject — skipped rules don't
-// contribute to the file diff, so they shouldn't influence what the
-// commit log claims happened.
-func buildCommitSubject(list perms.ListName, verb string, diff perms.Diff) string {
-	var changedCount int
-	switch verb {
-	case "add":
-		changedCount = len(diff.Added) + len(diff.Moved)
-	case "remove":
-		changedCount = len(diff.Removed)
-	}
-	kinds := summarizeKinds(diff)
-	subject := fmt.Sprintf("feat(claude,perms): %s %d %s rule", verb, changedCount, list)
-	if changedCount != 1 {
-		subject += "s"
-	}
-	if kinds != "" {
-		subject += " (" + kinds + ")"
-	}
-	return subject
-}
-
 // buildCommitBody lists every rule the operation touched, one per
 // line, grouped by action (added → moved → removed). Skipped rules
 // are intentionally omitted from the body — they didn't change the
@@ -430,11 +319,8 @@ func summarizeKinds(diff perms.Diff) string {
 	for k := range seen {
 		out = append(out, k)
 	}
-	// Alphabetical sort — matches the layout in
-	// shared_config/.claude/settings.json and means future kinds
-	// land in the right spot without updating a hand-maintained
-	// index map (all current kind names happen to sort into the
-	// canonical Bash → Read → Skill → WebFetch order).
+	// Alphabetical sort. Future kinds land in a stable spot without a
+	// hand-maintained index map.
 	sort.Strings(out)
 	return strings.Join(out, ", ")
 }

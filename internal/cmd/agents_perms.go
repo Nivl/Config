@@ -421,8 +421,9 @@ func agentGaps(file *permset.File, a permset.Agent) []gen.Gap {
 }
 
 // agentsPermsSubject builds the commit subject, for example
-// `feat(agents,perms): shared allow add 2 bash rules`. The count matches
-// buildCommitSubject and the kinds come from summarizeKinds, lowercased.
+// `feat(agents,perms): shared allow add 2 bash rules`. The count is the
+// added plus moved rules for an add, or the removed rules for a remove. The
+// kinds come from summarizeKinds, lowercased.
 func agentsPermsSubject(p agentsPermsParams, diff perms.Diff) string {
 	count := len(diff.Added) + len(diff.Moved)
 	if p.Remove {

@@ -34,7 +34,7 @@ After the initial install, `melvin-config` is on your `PATH` (via `shared_config
 | `melvin-config update [args…]` | Pulls the repo, rebuilds the binary, and re-runs `setup` with whatever args you pass. Replaces the old `update-cfg` shell function. |
 | `melvin-config check-update` | Shell-startup hook (called from `base.zshrc`). Silent no-op unless 14+ days have passed, then prompts Y/N. |
 | `melvin-config claude sync` | Re-runs only the Claude Code config sync (symlink or copy/merge mode). |
-| `melvin-config claude perms {allow\|ask\|deny} {add\|remove}` | Mutate `permissions.{allow,ask,deny}` in `shared_config/.claude/settings.json` and commit. See [Managing Claude permissions](#managing-claude-permissions). |
+| `melvin-config claude perms {allow\|ask\|deny} {add\|remove}` | Mutate the Claude scope (`per_agent.claude`) of `shared_config/.agents/permissions.json`, regenerate the agent files, and commit. Same as `agents perms ... --scope claude`. See [Managing Claude permissions](#managing-claude-permissions). |
 | `melvin-config install packages` | Re-runs only the Homebrew install loop. |
 | `melvin-config version` | Print version info — the build SHA when invoked via the bootstrap, or `dev` for ad-hoc local builds. |
 | `melvin-config help` | Print the full help. |
@@ -54,7 +54,7 @@ You can also re-run the curl-bash install command — it does a `git pull` inste
 
 ## Managing Claude permissions
 
-`melvin-config claude perms` mutates `shared_config/.claude/settings.json` and commits the change. Each `--bash` value gets a raw rule plus a PATH-resolved twin (e.g. `Bash(ls *)` also adds `Bash(/bin/ls *)`) so the rule matches whichever form Claude Code emits; `--read` / `--fetch` / `--skill` each produce a single rule.
+`melvin-config claude perms` writes the `per_agent.claude` lists of `shared_config/.agents/permissions.json`, regenerates `shared_config/claude_new/settings.json` (and the Codex files when an `ask` or `deny` change is mirrored to `per_agent.codex`), and commits the change. It is `melvin-config agents perms ... --scope claude` under its old name, and the commit subject reads like `feat(agents,perms): claude allow add 2 bash rules`. The live `~/.claude/settings.json` does not change until the Claude cutover. Each `--bash` value gets a raw rule plus a PATH-resolved twin (e.g. `Bash(ls *)` also adds `Bash(/bin/ls *)`) so the rule matches whichever form Claude Code emits; `--read` / `--fetch` / `--skill` each produce a single rule.
 
 Add multiple rules in one invocation — `--bash` / `--read` / `--fetch` / `--skill` are each repeatable AND comma-separable:
 

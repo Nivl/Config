@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -16,71 +15,63 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Nivl/config/internal/agents/permset"
 	"github.com/Nivl/config/internal/claude/perms"
 	"github.com/Nivl/config/internal/dryrun"
 	"github.com/Nivl/config/internal/iox"
 )
 
-// setupPermsTestRepo initializes a fresh git repo at the returned
-// path with `shared_config/.claude/settings.json` pre-populated, then
-// returns a perms-ready appConfig pointing at it. Used by every test
-// in this file so they don't reach into the user's real config dir.
-// Also disables PATH resolution in perms.Variants so Bash() rule
-// assertions stay deterministic regardless of the test machine's PATH.
+// frozenSettingsRelPath is the frozen Claude settings file that `claude
+// perms` must leave alone.
+const frozenSettingsRelPath = "shared_config/.claude/settings.json"
+
+// claudeNewSettingsRelPath is the generated Claude settings file.
+const claudeNewSettingsRelPath = "shared_config/claude_new/settings.json"
+
+// frozenSettingsSentinel is the content seeded at frozenSettingsRelPath.
+const frozenSettingsSentinel = `{"permissions": {"allow": [], "ask": [], "deny": []}}` + "\n"
+
+// setupPermsTestRepo builds the agents perms fixture repo and adds a
+// frozen shared_config/.claude/settings.json to it, so tests can check
+// that `claude perms` does not write there. Nothing reaches the real
+// config dir or home.
 func setupPermsTestRepo(t *testing.T) (configDir string, cfg *appConfig, stderr *bytes.Buffer) {
 	t.Helper()
-	t.Cleanup(perms.SetLookPath(func(string) (string, error) {
-		return "", errors.New("disabled in test")
-	}))
-	configDir = t.TempDir()
-	require.NoError(t, os.MkdirAll(filepath.Join(configDir, "shared_config", ".claude"), 0o755))
-	require.NoError(t, os.WriteFile(
-		filepath.Join(configDir, "shared_config", ".claude", "settings.json"),
-		[]byte(`{
-  "permissions": {
-    "allow": [],
-    "ask": [],
-    "deny": []
-  }
-}
-`), 0o644,
-	))
-
-	for _, args := range [][]string{
-		{"init", "-q", "--initial-branch=main"},
-		{"config", "user.email", "test@example.com"},
-		{"config", "user.name", "Test"},
-		{"config", "commit.gpgsign", "false"},
-		{"add", "."},
-		{"commit", "-q", "-m", "initial"},
-	} {
-		c := exec.CommandContext(t.Context(), "git", append([]string{"-C", configDir}, args...)...)
-		out, err := c.CombinedOutput()
-		require.NoError(t, err, "git %v: %s", args, out)
-	}
-
-	stderr = &bytes.Buffer{}
-	cfg = &appConfig{
-		streams:   iox.Streams{In: strings.NewReader(""), Out: io.Discard, Err: stderr},
-		reporter:  dryrun.NewNullReporter(),
-		configDir: configDir,
-	}
-	t.Setenv("PERSONAL_COMPUTER", "true")
+	configDir, cfg, stderr = setupAgentsPermsRepo(t)
+	frozen := filepath.Join(configDir, frozenSettingsRelPath)
+	require.NoError(t, os.MkdirAll(filepath.Dir(frozen), 0o755))
+	require.NoError(t, os.WriteFile(frozen, []byte(frozenSettingsSentinel), 0o644))
+	runGitFixture(t, configDir, "add", frozenSettingsRelPath)
+	runGitFixture(t, configDir, "commit", "-q", "-m", "frozen settings")
 	return configDir, cfg, stderr
 }
 
-// readPermsList re-reads the post-commit settings.json and returns
-// the named list. Sole reason this exists is so tests don't have to
-// re-implement the JSON traversal.
+// readPermsList returns the named list of the generated Claude settings
+// after checking it equals the effective Claude list in permissions.json.
 func readPermsList(t *testing.T, configDir string, name perms.ListName) []string {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(configDir, settingsRelPath))
+	data, err := os.ReadFile(filepath.Join(configDir, claudeNewSettingsRelPath))
 	require.NoError(t, err)
 	var parsed struct {
 		Permissions map[perms.ListName][]string `json:"permissions"`
 	}
 	require.NoError(t, json.Unmarshal(data, &parsed))
+
+	f, err := permset.Load(filepath.Join(configDir, agentsPermsRelPath))
+	require.NoError(t, err)
+	eff := f.Effective(permset.Claude)
+	want := map[perms.ListName][]string{perms.ListAllow: eff.Allow, perms.ListAsk: eff.Ask, perms.ListDeny: eff.Deny}[name]
+	require.ElementsMatch(t, want, parsed.Permissions[name],
+		"claude_new/settings.json must match the effective Claude %s list", name)
 	return parsed.Permissions[name]
+}
+
+// assertFrozenUntouched fails when the frozen settings file changed.
+func assertFrozenUntouched(t *testing.T, configDir string) {
+	t.Helper()
+	//nolint:testifylint // byte equality on purpose, since a rewrite with the same JSON is still a write
+	assert.Equal(t, frozenSettingsSentinel, readFixture(t, configDir, frozenSettingsRelPath),
+		"claude perms must not write the frozen settings.json")
 }
 
 // gitLogSubject returns the subject line of HEAD's commit message
@@ -100,26 +91,55 @@ func gitLogBody(t *testing.T, configDir string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// TestRunPermsCmd_AddBashGitSingleVariantAndCommits — a single
-// `--bash 'git status *'` add writes just the raw rule into
-// permissions.allow (git is not special-cased) AND produces a git commit with
-// the expected subject and body.
+// claudeAdd is a claude perms add of ops to list.
+func claudeAdd(list perms.ListName, force bool, ops ...perms.Op) claudePermsParams {
+	return claudePermsParams{List: list, Ops: ops, Remove: false, Force: force}
+}
+
+// claudeRemove is a claude perms remove of ops from list.
+func claudeRemove(list perms.ListName, ops ...perms.Op) claudePermsParams {
+	return claudePermsParams{List: list, Ops: ops, Remove: true, Force: false}
+}
+
+// TestRunPermsCmd_AddBashGitSingleVariantAndCommits — a single git
+// --bash add writes just the raw rule into the Claude allow list (git
+// is not special-cased), commits permissions.json with the regenerated
+// Claude settings, and leaves the frozen settings.json alone.
 func TestRunPermsCmd_AddBashGitSingleVariantAndCommits(t *testing.T) {
-	configDir, cfg, _ := setupPermsTestRepo(t)
-	err := runPermsCmd(
-		context.Background(), cfg, perms.ListAllow,
-		[]perms.Op{{Kind: perms.KindBash, Value: "git status *"}},
-		addAction{},
-	)
-	require.NoError(t, err)
+	configDir, cfg, stderr := setupPermsTestRepo(t)
+	require.NoError(t, runPermsCmd(context.Background(), cfg,
+		claudeAdd(perms.ListAllow, false, perms.Op{Kind: perms.KindBash, Value: "git frobnicate *"})))
 
 	allow := readPermsList(t, configDir, perms.ListAllow)
-	assert.Contains(t, allow, "Bash(git status *)")
-	assert.NotContains(t, allow, "Bash(git -C /* status *)",
+	assert.Contains(t, allow, "Bash(git frobnicate *)")
+	assert.NotContains(t, allow, "Bash(git -C /* frobnicate *)",
 		"git -C variant must not be generated anymore")
 
-	assert.Equal(t, "feat(claude,perms): add 1 allow rule (Bash)", gitLogSubject(t, configDir))
-	assert.Contains(t, gitLogBody(t, configDir), "+ Bash(git status *)")
+	f, err := permset.Load(filepath.Join(configDir, agentsPermsRelPath))
+	require.NoError(t, err)
+	assert.Contains(t, f.PerAgent[permset.Claude].Allow, "Bash(git frobnicate *)")
+	assert.NotContains(t, f.Shared.Allow, "Bash(git frobnicate *)")
+
+	assert.Equal(t, "feat(agents,perms): claude allow add 1 bash rule", gitLogSubject(t, configDir))
+	assert.Contains(t, gitLogBody(t, configDir), "+ Bash(git frobnicate *)")
+	assert.ElementsMatch(t, []string{agentsPermsRelPath, claudeNewSettingsRelPath}, headFiles(t, configDir))
+	assert.Contains(t, stderr.String(), "added   allow -> Bash(git frobnicate *)")
+	assert.Contains(t, stderr.String(), claudeCutoverNote)
+	assertFrozenUntouched(t, configDir)
+	assertClean(t, configDir)
+}
+
+// TestRunPermsCmd_BashGetsPathResolvedTwin — a --bash value whose
+// command resolves on PATH gets the raw rule plus the absolute-path twin.
+func TestRunPermsCmd_BashGetsPathResolvedTwin(t *testing.T) {
+	configDir, cfg, _ := setupPermsTestRepo(t)
+	require.NoError(t, runPermsCmd(context.Background(), cfg,
+		claudeAdd(perms.ListAllow, false, perms.Op{Kind: perms.KindBash, Value: "ack *"})))
+
+	allow := readPermsList(t, configDir, perms.ListAllow)
+	assert.Contains(t, allow, "Bash(ack *)")
+	assert.Contains(t, allow, "Bash(/opt/homebrew/bin/ack *)")
+	assert.Equal(t, "feat(agents,perms): claude allow add 2 bash rules", gitLogSubject(t, configDir))
 }
 
 // TestRunPermsCmd_NoOpAddDoesNotCommit — adding rules that already
@@ -127,46 +147,47 @@ func TestRunPermsCmd_AddBashGitSingleVariantAndCommits(t *testing.T) {
 // still prints; the file is untouched.
 func TestRunPermsCmd_NoOpAddDoesNotCommit(t *testing.T) {
 	configDir, cfg, stderr := setupPermsTestRepo(t)
-	// First add seeds the rules.
-	require.NoError(t, runPermsCmd(
-		context.Background(), cfg, perms.ListAllow,
-		[]perms.Op{{Kind: perms.KindRead, Value: "file.txt"}},
-		addAction{},
-	))
-	headBefore, err := exec.CommandContext(t.Context(), "git", "-C", configDir, "rev-parse", "HEAD").Output()
-	require.NoError(t, err)
+	op := perms.Op{Kind: perms.KindRead, Value: "file.txt"}
+	require.NoError(t, runPermsCmd(context.Background(), cfg, claudeAdd(perms.ListAllow, false, op)))
+	headBefore := headSHA(t, configDir)
 	stderr.Reset()
 
-	require.NoError(t, runPermsCmd(
-		context.Background(), cfg, perms.ListAllow,
-		[]perms.Op{{Kind: perms.KindRead, Value: "file.txt"}},
-		addAction{},
-	))
-	headAfter, err := exec.CommandContext(t.Context(), "git", "-C", configDir, "rev-parse", "HEAD").Output()
-	require.NoError(t, err)
+	require.NoError(t, runPermsCmd(context.Background(), cfg, claudeAdd(perms.ListAllow, false, op)))
 
-	assert.Equal(t, string(headBefore), string(headAfter), "no commit should be produced for a no-op")
+	assert.Equal(t, headBefore, headSHA(t, configDir), "no commit should be produced for a no-op")
 	assert.Contains(t, stderr.String(), "skipped (add already in correct state): Read(file.txt)")
 }
 
 // TestRunPermsCmd_RemoveExisting — remove drops every variant that
 // lives in the target list and commits with the right subject.
 func TestRunPermsCmd_RemoveExisting(t *testing.T) {
-	configDir, cfg, _ := setupPermsTestRepo(t)
-	require.NoError(t, runPermsCmd(
-		context.Background(), cfg, perms.ListAllow,
-		[]perms.Op{{Kind: perms.KindBash, Value: "ls"}},
-		addAction{},
-	))
+	configDir, cfg, stderr := setupPermsTestRepo(t)
+	op := perms.Op{Kind: perms.KindBash, Value: "ls"}
+	require.NoError(t, runPermsCmd(context.Background(), cfg, claudeAdd(perms.ListAllow, false, op)))
+	require.Contains(t, readPermsList(t, configDir, perms.ListAllow), "Bash(ls)")
+	stderr.Reset()
 
-	require.NoError(t, runPermsCmd(
-		context.Background(), cfg, perms.ListAllow,
-		[]perms.Op{{Kind: perms.KindBash, Value: "ls"}},
-		removeAction{},
-	))
+	require.NoError(t, runPermsCmd(context.Background(), cfg, claudeRemove(perms.ListAllow, op)))
 
-	assert.Empty(t, readPermsList(t, configDir, perms.ListAllow))
-	assert.Equal(t, "feat(claude,perms): remove 1 allow rule (Bash)", gitLogSubject(t, configDir))
+	assert.NotContains(t, readPermsList(t, configDir, perms.ListAllow), "Bash(ls)")
+	assert.Equal(t, "feat(agents,perms): claude allow remove 1 bash rule", gitLogSubject(t, configDir))
+	assert.Contains(t, stderr.String(), "removed allow <- Bash(ls)")
+	assertFrozenUntouched(t, configDir)
+}
+
+// TestRunPermsCmd_AskMirrorsToCodex — a claude ask change is applied to
+// per_agent.codex too, and says so.
+func TestRunPermsCmd_AskMirrorsToCodex(t *testing.T) {
+	configDir, cfg, stderr := setupPermsTestRepo(t)
+	require.NoError(t, runPermsCmd(context.Background(), cfg,
+		claudeAdd(perms.ListAsk, false, perms.Op{Kind: perms.KindRead, Value: "secrets.txt"})))
+
+	f, err := permset.Load(filepath.Join(configDir, agentsPermsRelPath))
+	require.NoError(t, err)
+	assert.Contains(t, f.PerAgent[permset.Claude].Ask, "Read(secrets.txt)")
+	assert.Contains(t, f.PerAgent[permset.Codex].Ask, "Read(secrets.txt)")
+	assert.Contains(t, readPermsList(t, configDir, perms.ListAsk), "Read(secrets.txt)")
+	assert.Contains(t, stderr.String(), "mirrored to per_agent.codex")
 }
 
 // TestRunPermsCmd_CrossListConflictWithoutForceErrors — adding a
@@ -174,26 +195,18 @@ func TestRunPermsCmd_RemoveExisting(t *testing.T) {
 // leaves the file untouched (no commit).
 func TestRunPermsCmd_CrossListConflictWithoutForceErrors(t *testing.T) {
 	configDir, cfg, _ := setupPermsTestRepo(t)
-	require.NoError(t, runPermsCmd(
-		context.Background(), cfg, perms.ListAsk,
-		[]perms.Op{{Kind: perms.KindRead, Value: "secrets.txt"}},
-		addAction{},
-	))
-	headBefore, err := exec.CommandContext(t.Context(), "git", "-C", configDir, "rev-parse", "HEAD").Output()
-	require.NoError(t, err)
+	op := perms.Op{Kind: perms.KindRead, Value: "secrets.txt"}
+	require.NoError(t, runPermsCmd(context.Background(), cfg, claudeAdd(perms.ListAsk, false, op)))
+	headBefore := headSHA(t, configDir)
 
-	err = runPermsCmd(
-		context.Background(), cfg, perms.ListAllow,
-		[]perms.Op{{Kind: perms.KindRead, Value: "secrets.txt"}},
-		addAction{},
-	)
+	err := runPermsCmd(context.Background(), cfg, claudeAdd(perms.ListAllow, false, op))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "cross-list conflict")
 	assert.Contains(t, err.Error(), "--force")
+	assert.Contains(t, err.Error(), "Read(secrets.txt) currently in ask")
 
-	headAfter, err := exec.CommandContext(t.Context(), "git", "-C", configDir, "rev-parse", "HEAD").Output()
-	require.NoError(t, err)
-	assert.Equal(t, string(headBefore), string(headAfter), "conflict must not produce a commit")
+	assert.Equal(t, headBefore, headSHA(t, configDir), "conflict must not produce a commit")
+	assertClean(t, configDir)
 }
 
 // TestRunPermsCmd_CrossListConflictWithForceMoves — same scenario
@@ -201,37 +214,32 @@ func TestRunPermsCmd_CrossListConflictWithoutForceErrors(t *testing.T) {
 // `allow`, with a single commit reflecting the move.
 func TestRunPermsCmd_CrossListConflictWithForceMoves(t *testing.T) {
 	configDir, cfg, stderr := setupPermsTestRepo(t)
-	require.NoError(t, runPermsCmd(
-		context.Background(), cfg, perms.ListAsk,
-		[]perms.Op{{Kind: perms.KindRead, Value: "secrets.txt"}},
-		addAction{},
-	))
+	op := perms.Op{Kind: perms.KindRead, Value: "secrets.txt"}
+	require.NoError(t, runPermsCmd(context.Background(), cfg, claudeAdd(perms.ListAsk, false, op)))
 	stderr.Reset()
 
-	require.NoError(t, runPermsCmd(
-		context.Background(), cfg, perms.ListAllow,
-		[]perms.Op{{Kind: perms.KindRead, Value: "secrets.txt"}},
-		addAction{force: true},
-	))
+	require.NoError(t, runPermsCmd(context.Background(), cfg, claudeAdd(perms.ListAllow, true, op)))
 
 	assert.Contains(t, readPermsList(t, configDir, perms.ListAllow), "Read(secrets.txt)")
 	assert.NotContains(t, readPermsList(t, configDir, perms.ListAsk), "Read(secrets.txt)")
+	f, err := permset.Load(filepath.Join(configDir, agentsPermsRelPath))
+	require.NoError(t, err)
+	assert.NotContains(t, f.PerAgent[permset.Codex].Ask, "Read(secrets.txt)",
+		"a --force move out of a mirrored list clears the codex copy")
 	assert.Contains(t, stderr.String(), "moved   Read(secrets.txt): ask -> allow")
+	assert.Equal(t, "feat(agents,perms): claude allow add 1 read rule", gitLogSubject(t, configDir))
 }
 
 // TestRunPermsCmd_PersonalComputerRequired — without
-// PERSONAL_COMPUTER=true the command refuses to run.
+// PERSONAL_COMPUTER=true the command refuses to run, naming claude perms.
 func TestRunPermsCmd_PersonalComputerRequired(t *testing.T) {
 	_, cfg, _ := setupPermsTestRepo(t)
 	t.Setenv("PERSONAL_COMPUTER", "")
 
-	err := runPermsCmd(
-		context.Background(), cfg, perms.ListAllow,
-		[]perms.Op{{Kind: perms.KindBash, Value: "ls"}},
-		addAction{},
-	)
+	err := runPermsCmd(context.Background(), cfg,
+		claudeAdd(perms.ListAllow, false, perms.Op{Kind: perms.KindBash, Value: "ls"}))
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "personal computer")
+	assert.Contains(t, err.Error(), "claude perms commands only run on a personal computer")
 }
 
 // TestRunPermsCmd_NoFlagsErrors — empty ops list is a usage error
@@ -239,90 +247,46 @@ func TestRunPermsCmd_PersonalComputerRequired(t *testing.T) {
 // individually optional).
 func TestRunPermsCmd_NoFlagsErrors(t *testing.T) {
 	_, cfg, _ := setupPermsTestRepo(t)
-	err := runPermsCmd(
-		context.Background(), cfg, perms.ListAllow,
-		nil, addAction{},
-	)
+	err := runPermsCmd(context.Background(), cfg, claudeAdd(perms.ListAllow, false))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "--bash, --read, --fetch, or --skill")
 }
 
-// TestRunPermsCmd_CommitSubjectPluralization — 1 rule vs N rules
-// gets the correct singular/plural in the commit subject.
-func TestRunPermsCmd_CommitSubjectPluralization(t *testing.T) {
-	configDir, cfg, _ := setupPermsTestRepo(t)
-	require.NoError(t, runPermsCmd(
-		context.Background(), cfg, perms.ListAllow,
-		[]perms.Op{{Kind: perms.KindRead, Value: "file.txt"}},
-		addAction{},
-	))
-	assert.Equal(t, "feat(claude,perms): add 1 allow rule (Read)", gitLogSubject(t, configDir))
-}
-
 // TestRunPermsCmd_MultipleKindsCommitSubject — a mixed-kind batch
-// produces a comma-separated "(Bash, Read)"-style kind summary.
+// produces a comma-separated kind summary.
 func TestRunPermsCmd_MultipleKindsCommitSubject(t *testing.T) {
 	configDir, cfg, _ := setupPermsTestRepo(t)
-	require.NoError(t, runPermsCmd(
-		context.Background(), cfg, perms.ListAllow,
-		[]perms.Op{
-			{Kind: perms.KindBash, Value: "ls"},
-			{Kind: perms.KindRead, Value: "file.txt"},
-		},
-		addAction{},
-	))
-	subject := gitLogSubject(t, configDir)
-	assert.Contains(t, subject, "(Bash, Read)",
-		"kinds should appear in canonical order: %s", subject)
+	require.NoError(t, runPermsCmd(context.Background(), cfg, claudeAdd(perms.ListAllow, false,
+		perms.Op{Kind: perms.KindBash, Value: "ls"},
+		perms.Op{Kind: perms.KindRead, Value: "file.txt"},
+	)))
+	assert.Equal(t, "feat(agents,perms): claude allow add 2 bash, read rules", gitLogSubject(t, configDir))
 }
 
 // TestRunPermsCmd_SkillKindEndToEnd — a Skill op produces exactly
 // one Skill(<value>) rule in the target list and shows up in the
-// commit subject's kind summary, proving the new kind is wired
-// through Variants → Apply → printDiff → buildCommitSubject.
+// commit subject's kind summary.
 func TestRunPermsCmd_SkillKindEndToEnd(t *testing.T) {
 	configDir, cfg, _ := setupPermsTestRepo(t)
-	require.NoError(t, runPermsCmd(
-		context.Background(), cfg, perms.ListAllow,
-		[]perms.Op{{Kind: perms.KindSkill, Value: "code-review:code-review"}},
-		addAction{},
-	))
+	require.NoError(t, runPermsCmd(context.Background(), cfg, claudeAdd(perms.ListAllow, false,
+		perms.Op{Kind: perms.KindSkill, Value: "fixture-plugin:fixture-skill"})))
 
 	assert.Contains(t, readPermsList(t, configDir, perms.ListAllow),
-		"Skill(code-review:code-review)",
-		"the rule should land in permissions.allow verbatim")
-	subject := gitLogSubject(t, configDir)
-	assert.Contains(t, subject, "(Skill)",
-		"single-kind subject should name Skill: %s", subject)
+		"Skill(fixture-plugin:fixture-skill)",
+		"the rule should land in the Claude allow list verbatim")
+	assert.Equal(t, "feat(agents,perms): claude allow add 1 skill rule", gitLogSubject(t, configDir))
 }
 
 // TestRunPermsCmd_SkillKindCanonicalOrderInSubject — when Skill is
-// batched with other kinds, the kind summary places it in
-// Bash < Read < Skill < WebFetch order, matching the alphabetical
-// layout in settings.json so a future grep is predictable.
+// batched with other kinds, the kind summary is in alphabetical order.
 func TestRunPermsCmd_SkillKindCanonicalOrderInSubject(t *testing.T) {
 	configDir, cfg, _ := setupPermsTestRepo(t)
-	require.NoError(t, runPermsCmd(
-		context.Background(), cfg, perms.ListAllow,
-		[]perms.Op{
-			{Kind: perms.KindSkill, Value: "code-review:code-review"},
-			{Kind: perms.KindBash, Value: "ls"},
-			{Kind: perms.KindFetch, Value: "npm.io"},
-		},
-		addAction{},
-	))
-	subject := gitLogSubject(t, configDir)
-	assert.Contains(t, subject, "(Bash, Skill, WebFetch)",
-		"kinds should appear in canonical order Bash → Skill → WebFetch: %s", subject)
-}
-
-// readSettingsFile is a tiny helper returning the raw file bytes,
-// used by dry-run tests to assert the file wasn't touched.
-func readSettingsFile(t *testing.T, configDir string) []byte {
-	t.Helper()
-	data, err := os.ReadFile(filepath.Join(configDir, settingsRelPath))
-	require.NoError(t, err)
-	return data
+	require.NoError(t, runPermsCmd(context.Background(), cfg, claudeAdd(perms.ListAllow, false,
+		perms.Op{Kind: perms.KindSkill, Value: "fixture-plugin:fixture-skill"},
+		perms.Op{Kind: perms.KindBash, Value: "ls"},
+		perms.Op{Kind: perms.KindFetch, Value: "fixture.example"},
+	)))
+	assert.Equal(t, "feat(agents,perms): claude allow add 3 bash, skill, webfetch rules", gitLogSubject(t, configDir))
 }
 
 // withDryRun returns a copy of cfg with dryRun=true and a real
@@ -336,27 +300,20 @@ func withDryRun(cfg *appConfig, stderr *bytes.Buffer) *appConfig {
 	return cfg
 }
 
-// TestRunPermsCmd_DryRunAddDoesNotTouchFile — under dryRun the
-// settings.json file is unchanged and no commit is produced.
+// TestRunPermsCmd_DryRunAddDoesNotTouchFile — under dryRun no file in
+// the fixture changes and no commit is produced.
 func TestRunPermsCmd_DryRunAddDoesNotTouchFile(t *testing.T) {
 	configDir, cfg, _ := setupPermsTestRepo(t)
-	before := readSettingsFile(t, configDir)
-	headBefore, err := exec.CommandContext(t.Context(), "git", "-C", configDir, "rev-parse", "HEAD").Output()
-	require.NoError(t, err)
+	before := snapshotTree(t, configDir)
+	headBefore := headSHA(t, configDir)
 
 	var stderr bytes.Buffer
 	cfg = withDryRun(cfg, &stderr)
-	require.NoError(t, runPermsCmd(
-		context.Background(), cfg, perms.ListAllow,
-		[]perms.Op{{Kind: perms.KindBash, Value: "ls"}},
-		addAction{},
-	))
+	require.NoError(t, runPermsCmd(context.Background(), cfg,
+		claudeAdd(perms.ListAllow, false, perms.Op{Kind: perms.KindBash, Value: "ls"})))
 
-	after := readSettingsFile(t, configDir)
-	assert.Equal(t, before, after, "dry-run must not modify settings.json")
-	headAfter, err := exec.CommandContext(t.Context(), "git", "-C", configDir, "rev-parse", "HEAD").Output()
-	require.NoError(t, err)
-	assert.Equal(t, string(headBefore), string(headAfter), "dry-run must not produce a commit")
+	assert.Equal(t, before, snapshotTree(t, configDir), "dry-run must not modify any file")
+	assert.Equal(t, headBefore, headSHA(t, configDir), "dry-run must not produce a commit")
 }
 
 // TestRunPermsCmd_DryRunAddPrintsWouldVerbs — the per-rule listing
@@ -368,20 +325,15 @@ func TestRunPermsCmd_DryRunAddPrintsWouldVerbs(t *testing.T) {
 	var stderr bytes.Buffer
 	cfg = withDryRun(cfg, &stderr)
 
-	require.NoError(t, runPermsCmd(
-		context.Background(), cfg, perms.ListAllow,
-		[]perms.Op{{Kind: perms.KindBash, Value: "ls"}},
-		addAction{},
-	))
+	require.NoError(t, runPermsCmd(context.Background(), cfg,
+		claudeAdd(perms.ListAllow, false, perms.Op{Kind: perms.KindBash, Value: "ls"})))
 
 	out := stderr.String()
-	assert.Contains(t, out, "would add", "verbs should flip to would-form under dry-run")
+	assert.Contains(t, out, "would add   allow -> Bash(ls)", "verbs should flip to would-form under dry-run")
 	assert.NotContains(t, out, "\nadded   allow", "non-dry-run verb form must not leak through")
-	// Reporter-driven shellout previews for the git commands. Match
-	// loosely on the substring after `git -C <configDir>` so the test
-	// doesn't depend on the temp-dir path.
-	assert.Contains(t, out, "add "+settingsRelPath, "would-be git add shellout missing")
-	assert.Contains(t, out, "feat(claude,perms): add 1 allow rule (Bash)", "would-be commit subject missing")
+	assert.Contains(t, out, "add -- "+agentsPermsRelPath, "would-be git add shellout missing")
+	assert.NotContains(t, out, frozenSettingsRelPath, "the frozen settings must not be staged")
+	assert.Contains(t, out, "feat(agents,perms): claude allow add 1 bash rule", "would-be commit subject missing")
 }
 
 // TestRunPermsCmd_DryRunNoOpStaysQuiet — when the add would be a
@@ -389,19 +341,12 @@ func TestRunPermsCmd_DryRunAddPrintsWouldVerbs(t *testing.T) {
 // listing AND emits no would-run shellouts (nothing would commit).
 func TestRunPermsCmd_DryRunNoOpStaysQuiet(t *testing.T) {
 	_, cfg, _ := setupPermsTestRepo(t)
-	require.NoError(t, runPermsCmd(
-		context.Background(), cfg, perms.ListAllow,
-		[]perms.Op{{Kind: perms.KindRead, Value: "a.txt"}},
-		addAction{},
-	))
+	op := perms.Op{Kind: perms.KindRead, Value: "a.txt"}
+	require.NoError(t, runPermsCmd(context.Background(), cfg, claudeAdd(perms.ListAllow, false, op)))
 
 	var stderr bytes.Buffer
 	cfg = withDryRun(cfg, &stderr)
-	require.NoError(t, runPermsCmd(
-		context.Background(), cfg, perms.ListAllow,
-		[]perms.Op{{Kind: perms.KindRead, Value: "a.txt"}},
-		addAction{},
-	))
+	require.NoError(t, runPermsCmd(context.Background(), cfg, claudeAdd(perms.ListAllow, false, op)))
 
 	out := stderr.String()
 	assert.Contains(t, out, "skipped (add already in correct state): Read(a.txt)")
@@ -409,29 +354,22 @@ func TestRunPermsCmd_DryRunNoOpStaysQuiet(t *testing.T) {
 }
 
 // TestRunPermsCmd_DryRunRemove — remove under dry-run prints
-// "would remove" and emits the would-be commit shellout; the file
-// stays put.
+// "would remove" and emits the would-be commit shellout; the files
+// stay put.
 func TestRunPermsCmd_DryRunRemove(t *testing.T) {
 	configDir, cfg, _ := setupPermsTestRepo(t)
-	require.NoError(t, runPermsCmd(
-		context.Background(), cfg, perms.ListAllow,
-		[]perms.Op{{Kind: perms.KindRead, Value: "a.txt"}},
-		addAction{},
-	))
-	before := readSettingsFile(t, configDir)
+	op := perms.Op{Kind: perms.KindRead, Value: "a.txt"}
+	require.NoError(t, runPermsCmd(context.Background(), cfg, claudeAdd(perms.ListAllow, false, op)))
+	before := snapshotTree(t, configDir)
 
 	var stderr bytes.Buffer
 	cfg = withDryRun(cfg, &stderr)
-	require.NoError(t, runPermsCmd(
-		context.Background(), cfg, perms.ListAllow,
-		[]perms.Op{{Kind: perms.KindRead, Value: "a.txt"}},
-		removeAction{},
-	))
+	require.NoError(t, runPermsCmd(context.Background(), cfg, claudeRemove(perms.ListAllow, op)))
 
-	assert.Equal(t, before, readSettingsFile(t, configDir))
+	assert.Equal(t, before, snapshotTree(t, configDir))
 	out := stderr.String()
 	assert.Contains(t, out, "would remove allow <- Read(a.txt)")
-	assert.Contains(t, out, "feat(claude,perms): remove 1 allow rule (Read)")
+	assert.Contains(t, out, "feat(agents,perms): claude allow remove 1 read rule")
 }
 
 // TestRunPermsCmd_DryRunCrossListConflictStillErrors — dry-run does
@@ -440,23 +378,16 @@ func TestRunPermsCmd_DryRunRemove(t *testing.T) {
 // the operation would succeed.
 func TestRunPermsCmd_DryRunCrossListConflictStillErrors(t *testing.T) {
 	configDir, cfg, _ := setupPermsTestRepo(t)
-	require.NoError(t, runPermsCmd(
-		context.Background(), cfg, perms.ListAsk,
-		[]perms.Op{{Kind: perms.KindRead, Value: "s.txt"}},
-		addAction{},
-	))
-	before := readSettingsFile(t, configDir)
+	op := perms.Op{Kind: perms.KindRead, Value: "s.txt"}
+	require.NoError(t, runPermsCmd(context.Background(), cfg, claudeAdd(perms.ListAsk, false, op)))
+	before := snapshotTree(t, configDir)
 
 	var stderr bytes.Buffer
 	cfg = withDryRun(cfg, &stderr)
-	err := runPermsCmd(
-		context.Background(), cfg, perms.ListAllow,
-		[]perms.Op{{Kind: perms.KindRead, Value: "s.txt"}},
-		addAction{},
-	)
+	err := runPermsCmd(context.Background(), cfg, claudeAdd(perms.ListAllow, false, op))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "cross-list conflict")
-	assert.Equal(t, before, readSettingsFile(t, configDir))
+	assert.Equal(t, before, snapshotTree(t, configDir))
 }
 
 // TestRunPermsCmd_CrossListConflictErrorIsStillErrorsAs — the
@@ -466,23 +397,44 @@ func TestRunPermsCmd_DryRunCrossListConflictStillErrors(t *testing.T) {
 // string.
 func TestRunPermsCmd_CrossListConflictErrorIsStillErrorsAs(t *testing.T) {
 	_, cfg, _ := setupPermsTestRepo(t)
-	require.NoError(t, runPermsCmd(
-		context.Background(), cfg, perms.ListAsk,
-		[]perms.Op{{Kind: perms.KindRead, Value: "secrets.txt"}},
-		addAction{},
-	))
+	op := perms.Op{Kind: perms.KindRead, Value: "secrets.txt"}
+	require.NoError(t, runPermsCmd(context.Background(), cfg, claudeAdd(perms.ListAsk, false, op)))
 
-	err := runPermsCmd(
-		context.Background(), cfg, perms.ListAllow,
-		[]perms.Op{{Kind: perms.KindRead, Value: "secrets.txt"}},
-		addAction{},
-	)
+	err := runPermsCmd(context.Background(), cfg, claudeAdd(perms.ListAllow, false, op))
 	require.Error(t, err)
 	var conflictErr *perms.ConflictError
 	require.ErrorAs(t, err, &conflictErr,
 		"formatted error must still wrap the *ConflictError")
 	require.Len(t, conflictErr.Conflicts, 1)
 	assert.Equal(t, perms.ListAsk, conflictErr.Conflicts[0].In)
+}
+
+// TestClaudePerms_CobraWiring — `claude perms <list> add|remove` parses
+// every flag and lands in the Claude scope.
+func TestClaudePerms_CobraWiring(t *testing.T) {
+	configDir, cfg, _ := setupPermsTestRepo(t)
+	run := func(args ...string) error {
+		cmd := newClaudeCmd(cfg)
+		cmd.SetArgs(append([]string{"perms"}, args...))
+		cmd.SetOut(&bytes.Buffer{})
+		cmd.SetErr(&bytes.Buffer{})
+		return cmd.ExecuteContext(t.Context())
+	}
+
+	require.NoError(t, run("deny", "add", "--read", "secret.txt", "--fetch", "fixture.example"))
+	assert.Equal(t, "feat(agents,perms): claude deny add 2 read, webfetch rules", gitLogSubject(t, configDir))
+	assert.Contains(t, readPermsList(t, configDir, perms.ListDeny), "Read(secret.txt)")
+
+	require.NoError(t, run("allow", "add", "--force", "--read", "secret.txt"))
+	assert.Contains(t, readPermsList(t, configDir, perms.ListAllow), "Read(secret.txt)")
+	assert.NotContains(t, readPermsList(t, configDir, perms.ListDeny), "Read(secret.txt)")
+
+	require.NoError(t, run("allow", "remove", "--read", "secret.txt"))
+	assert.NotContains(t, readPermsList(t, configDir, perms.ListAllow), "Read(secret.txt)")
+
+	require.Error(t, run("allow", "remove", "--force", "--read", "secret.txt"),
+		"remove has no --force flag")
+	assertFrozenUntouched(t, configDir)
 }
 
 // TestPermsFlags_ToOpsTrimsAndDropsEmpties — `--bash ,,foo, bar ` is

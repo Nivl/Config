@@ -1,8 +1,7 @@
-// Package perms manages the permissions section of
-// shared_config/.claude/settings.json. It exposes a small surface
-// (Variants, Load/Save, Add/Remove) used by the `melvin-config claude
-// perms` command tree to add and remove allow/ask/deny rules with
-// stable alphabetical ordering and cross-list conflict detection.
+// Package perms holds the rule vocabulary shared by the permission
+// commands: the list names, the Op and Diff types, ConflictError, and
+// Variants, which fans a flag value out into Claude rule strings.
+// internal/agents/permset applies them to permissions.json.
 package perms
 
 import (

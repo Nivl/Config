@@ -1,13 +1,9 @@
-// Package sync orchestrates the Claude Code config sync. It
-// detects the mode, runs the settings + file + directory merges (Copy
-// mode) or installs the curated symlinks (Symlink mode), advances
-// last-sync-commit when appropriate, and installs the shared
-// pre-commit hook.
+// Package sync is the Claude Code entry point to the config sync. It
+// runs the engine in internal/agents/sync over the legacy Claude
+// target, and keeps the names its callers and tests already use.
 package sync
 
-// Summary is what Sync returns. HadSkips is true if any sub-merge
-// skipped a conflict — the orchestrator MUST NOT advance
-// last-sync-commit when this is true.
-type Summary struct {
-	HadSkips bool
-}
+import agentsync "github.com/Nivl/config/internal/agents/sync"
+
+// Summary is what Sync returns. See agentsync.Summary.
+type Summary = agentsync.Summary

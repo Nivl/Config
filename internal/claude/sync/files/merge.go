@@ -65,6 +65,10 @@ type Options struct {
 //     skip: no I/O, HadSkip=true.
 func MergeFile(ctx context.Context, paths state.Paths, git state.Git,
 	rel string, opts Options) (FileResult, error) {
+	// A protected rel is refused before either side is read or backed up.
+	if err := paths.Target.CheckProtected(rel); err != nil {
+		return FileResult{}, fmt.Errorf("check protected: %w", err)
+	}
 	localPath := filepath.Join(paths.HomeDir, rel)
 	remotePath := filepath.Join(paths.RepoDir, rel)
 

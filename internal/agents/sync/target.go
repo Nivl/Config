@@ -1,0 +1,36 @@
+package sync
+
+import "github.com/Nivl/config/internal/agents/sync/target"
+
+// ItemKind selects how the engine syncs an Item. See target.ItemKind.
+type ItemKind = target.ItemKind
+
+// Item is one synced member of a Target. See target.Item.
+type Item = target.Item
+
+// Target is one agent's sync. See target.Target.
+type Target = target.Target
+
+const (
+	// KindSettings is a JSON settings file, 3-way merged key by key.
+	KindSettings = target.KindSettings
+	// KindFile is a single file, 3-way merged as bytes.
+	KindFile = target.KindFile
+	// KindLinkedDir is a directory whose top-level entries are each
+	// symlinked into the home dir.
+	KindLinkedDir = target.KindLinkedDir
+	// KindMergedDir is a directory whose files are each 3-way merged.
+	KindMergedDir = target.KindMergedDir
+)
+
+// ErrProtectedPath is returned when the sync would touch a path on a
+// Target's Protected list.
+var ErrProtectedPath = target.ErrProtectedPath
+
+// ClaudeLegacyTarget returns the Claude target exactly as the sync has
+// always run it: the curated items under shared_config/.claude, synced
+// into <home>/.claude, with the state dir at
+// shared_config/.claude/.sync-state.
+func ClaudeLegacyTarget(configDir, home string) Target {
+	return target.ClaudeLegacy(configDir, home)
+}

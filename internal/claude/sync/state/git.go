@@ -24,11 +24,12 @@ var ErrNoBase = errors.New("no anchor SHA")
 var ErrBaseUnreadable = errors.New("base unreadable at anchor SHA")
 
 // Git wraps the four git subprocess calls the sync engine needs:
-// "show me <repo>/.claude/<rel> at SHA X", "did .claude/<rel> exist at
-// SHA X", "list the files under .claude/<dir> at SHA X", and "what is
-// the current HEAD SHA".
+// "show me the repo copy of <rel> at SHA X", "did it exist at SHA X",
+// "list the files under the repo copy of <dir> at SHA X", and "what is
+// the current HEAD SHA". A home-relative <rel> maps to its repo path
+// through Paths.RepoRelPath.
 type Git interface {
-	// ShowBase returns the bytes of .claude/<rel> at the SHA in
+	// ShowBase returns the bytes of the repo copy of <rel> at the SHA in
 	// LastSyncFile. Returns (nil, ErrNoBase) when there is no anchor SHA
 	// (genuine first sync: empty/missing LastSyncFile). Returns
 	// (nil, ErrBaseUnreadable) when an anchor SHA is set but git show
@@ -36,12 +37,13 @@ type Git interface {
 	// is unreachable). Returns the bytes and nil on success. Other errors
 	// propagate (e.g. git binary missing).
 	ShowBase(ctx context.Context, rel string) ([]byte, error)
-	// BaseHas reports whether .claude/<rel> existed at the anchor SHA.
+	// BaseHas reports whether the repo copy of <rel> existed at the anchor SHA.
 	// Returns (false, nil) when there's no anchor SHA — no error for
 	// that case.
 	BaseHas(ctx context.Context, rel string) (bool, error)
-	// ListTree returns relative paths under .claude/<dir> at the
-	// anchor SHA, with ".claude/<dir>/" stripped from each entry.
+	// ListTree returns relative paths under the repo copy of <dir> at
+	// the anchor SHA, with that repo path and its slash stripped from
+	// each entry.
 	// Returns (nil, nil) on empty/missing anchor. Stderr from git is
 	// silenced via io.Discard. Other errors propagate.
 	ListTree(ctx context.Context, dir string) ([]string, error)
@@ -54,8 +56,9 @@ type Git interface {
 }
 
 // NewGit returns the production Git that shells to
-// `git -C <configDir> show <sha>:.claude/<rel>` and
-// `git -C <configDir> cat-file -e <sha>:.claude/<rel>`. The paths arg
+// `git -C <configDir> show <sha>:<repo path>` and
+// `git -C <configDir> cat-file -e <sha>:<repo path>`, where the repo
+// path comes from Paths.RepoRelPath. The paths arg
 // supplies LastSyncFile; configDir is the dotfiles repo root.
 func NewGit(p Paths, configDir string) Git {
 	return &realGit{paths: p, configDir: configDir}
@@ -77,7 +80,7 @@ func (g *realGit) ShowBase(ctx context.Context, rel string) ([]byte, error) {
 	if sha == "" {
 		return nil, ErrNoBase
 	}
-	target := sha + ":" + RepoSubdir + "/" + rel
+	target := sha + ":" + g.paths.RepoRelPath(rel)
 	c := exec.CommandContext(ctx, "git", "-C", g.configDir, "show", target) //nolint:gosec // configDir/rel are sync-managed local paths
 	out, err := c.Output()
 	if err != nil {
@@ -104,7 +107,7 @@ func (g *realGit) BaseHas(ctx context.Context, rel string) (bool, error) {
 	if sha == "" {
 		return false, nil
 	}
-	target := sha + ":" + RepoSubdir + "/" + rel
+	target := sha + ":" + g.paths.RepoRelPath(rel)
 	c := exec.CommandContext(ctx, "git", "-C", g.configDir, "cat-file", "-e", target) //nolint:gosec // configDir/rel are sync-managed local paths
 	if err := c.Run(); err != nil {
 		var exitErr *exec.ExitError
@@ -125,7 +128,7 @@ func (g *realGit) ListTree(ctx context.Context, dir string) ([]string, error) {
 	if sha == "" {
 		return nil, nil
 	}
-	pathInRepo := RepoSubdir + "/" + dir
+	pathInRepo := g.paths.RepoRelPath(dir)
 	prefix := pathInRepo + "/"
 	c := exec.CommandContext(ctx, "git", "-C", g.configDir, "ls-tree", "-r", "--name-only", sha, "--", pathInRepo) //nolint:gosec // configDir/dir are sync-managed local paths
 	c.Stderr = io.Discard
@@ -147,7 +150,7 @@ func (g *realGit) ListTree(ctx context.Context, dir string) ([]string, error) {
 		if line == "" {
 			continue
 		}
-		// Strip the .claude/<dir>/ prefix. Lines without the prefix
+		// Strip the <repo path>/ prefix. Lines without the prefix
 		// (shouldn't happen given the path constraint above) are
 		// kept verbatim so a surprise survives to test diagnostics.
 		result = append(result, strings.TrimPrefix(line, prefix))

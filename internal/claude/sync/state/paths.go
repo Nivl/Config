@@ -1,29 +1,34 @@
-// Package state owns the .claude/.sync-state/ filesystem: paths, the
+// Package state owns a sync target's state dir: paths, the
 // last-sync-commit anchor SHA, the decisions cache, backups, and the
-// git interactions that resolve "what was in .claude/<rel> at the last
-// successful sync." All I/O lives here.
+// git interactions that resolve "what was in the repo at <rel> at the
+// last successful sync." All I/O lives here.
 package state
 
-import "path/filepath"
+import (
+	"path"
+	"path/filepath"
 
-// RepoSubdir is the path of the curated .claude directory inside the
-// config repo, relative to CONFIG_DIR. The Go code and the git
-// wrapper use this when constructing absolute paths and `<sha>:<path>`
-// git refs.
-const RepoSubdir = "shared_config/.claude"
+	"github.com/Nivl/config/internal/agents/sync/target"
+)
 
 // Paths bundles the locations the sync engine reads/writes.
-// Constructed once by NewPaths from CONFIG_DIR + HOME.
-type Paths struct {
+// Constructed once by NewPaths or PathsFor.
+type Paths struct { //nolint:govet // fieldalignment. Target sits first so Paths ends in a string and the structs holding a Paths stay aligned.
+	// Target is the sync target these paths were derived from. Its
+	// items map a home-relative path to its place in the repo.
+	Target target.Target
 	// ConfigDir is the root of the config repo (typically ~/.melvin/config).
 	// It's the git repo's top-level directory; precommit-hook install
 	// and `git -C` calls work off it.
 	ConfigDir string
-	// RepoDir is <ConfigDir>/shared_config/.claude — source of truth (the "remote" side).
+	// RepoDir is the directory holding every item of the target, e.g.
+	// <ConfigDir>/shared_config/.claude. It is the source of truth (the
+	// "remote" side).
 	RepoDir string
-	// HomeDir is $HOME/.claude — what Claude Code actually reads (the "local" side).
+	// HomeDir is the target's home dir, e.g. $HOME/.claude. It is what
+	// the agent actually reads (the "local" side).
 	HomeDir string
-	// StateDir is <RepoDir>/.sync-state — gitignored bookkeeping dir.
+	// StateDir is the target's gitignored bookkeeping dir.
 	StateDir string
 	// LastSyncFile is <StateDir>/last-sync-commit — anchor SHA for 3-way merge base.
 	LastSyncFile string
@@ -31,19 +36,65 @@ type Paths struct {
 	DecisionsFile string
 }
 
-// NewPaths builds a Paths from the config dir (typically ~/.melvin/config)
-// and the home dir (typically $HOME). All six paths are derived; no
-// directories are created — that's EnsureStateDir's job.
+// NewPaths builds the Paths of the legacy Claude target from the
+// config dir (typically ~/.melvin/config) and the home dir (typically
+// $HOME). No directories are created — that's EnsureStateDir's job.
 func NewPaths(configDir, homeDir string) Paths {
-	repoDir := filepath.Join(configDir, RepoSubdir)
-	homeClaudeDir := filepath.Join(homeDir, ".claude")
-	stateDir := filepath.Join(repoDir, ".sync-state")
+	return PathsFor(target.ClaudeLegacy(configDir, homeDir))
+}
+
+// PathsFor derives the Paths of t. RepoDir is the parent dir its
+// items share, or ConfigDir when they do not share one.
+func PathsFor(t target.Target) Paths {
 	return Paths{
-		ConfigDir:     configDir,
-		RepoDir:       repoDir,
-		HomeDir:       homeClaudeDir,
-		StateDir:      stateDir,
-		LastSyncFile:  filepath.Join(stateDir, "last-sync-commit"),
-		DecisionsFile: filepath.Join(stateDir, "decisions.json"),
+		Target:        t,
+		ConfigDir:     t.ConfigDir,
+		RepoDir:       filepath.Join(t.ConfigDir, filepath.FromSlash(commonRepoParent(t.Items))),
+		HomeDir:       t.HomeDir,
+		StateDir:      t.StateDir,
+		LastSyncFile:  filepath.Join(t.StateDir, "last-sync-commit"),
+		DecisionsFile: filepath.Join(t.StateDir, "decisions.json"),
 	}
+}
+
+// commonRepoParent returns the slash-separated parent dir every item's
+// RepoRel shares, or "" when there are no items or they differ.
+func commonRepoParent(items []target.Item) string {
+	if len(items) == 0 {
+		return ""
+	}
+	parent := path.Dir(items[0].RepoRel)
+	for _, it := range items[1:] {
+		if path.Dir(it.RepoRel) != parent {
+			return ""
+		}
+	}
+	return parent
+}
+
+// RepoRelPath maps rel, a slash-separated path under HomeDir, to its
+// slash-separated path under ConfigDir, through the item that owns it.
+// A rel no item owns is placed under RepoDir.
+func (p Paths) RepoRelPath(rel string) string {
+	if item, rest, ok := p.Target.ItemFor(rel); ok {
+		if rest == "" {
+			return item.RepoRel
+		}
+		return item.RepoRel + "/" + rest
+	}
+	repoDirRel, err := filepath.Rel(p.ConfigDir, p.RepoDir)
+	if err != nil || repoDirRel == "." {
+		return rel
+	}
+	return filepath.ToSlash(repoDirRel) + "/" + rel
+}
+
+// HomePath is the absolute path of rel under HomeDir.
+func (p Paths) HomePath(rel string) string {
+	return filepath.Join(p.HomeDir, filepath.FromSlash(rel))
+}
+
+// RepoPath is the absolute path of rel's repo copy.
+func (p Paths) RepoPath(rel string) string {
+	return filepath.Join(p.ConfigDir, filepath.FromSlash(p.RepoRelPath(rel)))
 }

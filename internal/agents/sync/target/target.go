@@ -94,9 +94,11 @@ type Target struct {
 	// link would move aside the entries the repo does not own.
 	LinkEntries bool
 	// BackupFirstSync moves a linked-dir entry that collides with a
-	// repo name into <StateDir>/backup on a sync with no
-	// last-sync-commit in StateDir, instead of deleting it. Such an
-	// entry may be the user's own, not the repo's older content.
+	// repo name into <StateDir>/backup on every sync, instead of
+	// deleting it, unless the entry is a symlink into the config repo.
+	// Such an entry may be the user's own, not the repo's older
+	// content, and last-sync-commit cannot tell, since another target
+	// may share the home dir.
 	BackupFirstSync bool
 	// BackupInStateDir sends every backup of a home path to
 	// <StateDir>/backup/<YYYYMMDDHHMMSS>/<path under Home>, never to a

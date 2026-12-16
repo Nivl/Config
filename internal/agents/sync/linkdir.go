@@ -34,17 +34,15 @@ import (
 // "<name>.<timestamp>.bkp" sibling would come back as a duplicate.
 // The bytes being dropped are the repo's own content at an older
 // commit, recoverable from git. The exception is a target with
-// BackupFirstSync set and no last-sync-commit in its StateDir. There
-// the collision may be the user's own, so it is moved to
-// <StateDir>/backup/<YYYYMMDDHHMMSS>/<path under $HOME>, unless it is
-// a symlink into the config repo, which is the repo's own. When that
-// path is taken, the first free "-1", "-2", ... suffix is used.
-// On such a target a colliding symlink that points outside the config
-// repo is backed up the same way on every sync, not only the first.
-// It cannot be the repo's older content, and one target's
-// last-sync-commit says nothing about a home dir another target
-// shares, such as ~/.agents/skills. The link itself is moved and
-// never followed.
+// BackupFirstSync set. There, on every sync, a collision that is not
+// a symlink into the config repo is moved to
+// <StateDir>/backup/<YYYYMMDDHHMMSS>/<path under $HOME>. A link is
+// moved, never followed. When that path is taken, the first free
+// "-1", "-2", ... suffix is used. A real dir is first walked by
+// checkTreeProtected, and one holding a protected entry fails the run
+// with ErrProtectedPath. The rule does not look at last-sync-commit,
+// because one target's last-sync-commit says nothing about a home dir
+// another target shares, such as ~/.agents/skills.
 //
 // On a target with LinkEntries set, a home dir that is itself a
 // symlink into the config repo is left over from a whole-dir link. It
@@ -69,14 +67,7 @@ func LinkDirEntries(paths state.Paths, dirName string, out io.Writer,
 			return err
 		}
 	}
-	backup := false
-	if paths.Target.BackupFirstSync {
-		sha, err := state.ReadLastSyncSHA(paths)
-		if err != nil {
-			return fmt.Errorf("read last-sync sha: %w", err)
-		}
-		backup = sha == ""
-	}
+	backup := paths.Target.BackupFirstSync
 
 	// MkdirAll is a no-op on an existing dir; report it as one so the
 	// dry-run preview doesn't count an already-present dir as a change.
@@ -129,13 +120,10 @@ func LinkDirEntries(paths state.Paths, dirName string, out io.Writer,
 		if err != nil {
 			return fmt.Errorf("inspect target %s: %w", target, err)
 		}
-		foreign := false
-		if paths.Target.BackupFirstSync && !backup && !linked {
-			if foreign, err = isLinkOutOfRepo(paths, target); err != nil {
+		if backup && !linked {
+			if err := checkTreeProtected(paths, target); err != nil {
 				return err
 			}
-		}
-		if (backup || foreign) && !linked {
 			if err := backupCollision(paths, target, now, out, installOpts); err != nil {
 				return err
 			}
@@ -179,23 +167,6 @@ func repoLinkTarget(paths state.Paths, p string) (link string, ok bool, err erro
 	}
 	rel, err := filepath.Rel(filepath.Clean(paths.ConfigDir), filepath.Clean(link))
 	return link, err == nil && filepath.IsLocal(rel), nil
-}
-
-// isLinkOutOfRepo reports whether p is a symlink whose target is
-// outside the config repo. A missing p is false.
-func isLinkOutOfRepo(paths state.Paths, p string) (bool, error) {
-	info, err := os.Lstat(p)
-	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("lstat %s: %w", p, err)
-	}
-	if info.Mode()&os.ModeSymlink == 0 {
-		return false, nil
-	}
-	_, repoOwned, err := repoLinkTarget(paths, p)
-	return !repoOwned, err
 }
 
 // unlinkRepoDirLink removes localDir when it is a symlink into the

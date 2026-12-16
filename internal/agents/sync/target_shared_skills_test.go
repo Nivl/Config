@@ -210,32 +210,149 @@ func TestSharedSkills_CodexAndGeminiAgree(t *testing.T) {
 					trees[orderName] = f.listTree(t, f.homeSkills())
 				})
 			}
-			assert.Equal(t, trees["codex-then-gemini"], trees["gemini-then-codex"],
-				"%s gemini-synced=%v: both orders leave the same ~/.agents/skills", modeName(mode), geminiSynced)
+			assertSameTrees(t, trees, modeName(mode)+map[bool]string{false: "", true: "/gemini-synced"}[geminiSynced])
+		}
+	}
+}
+
+// assertSameTrees fails unless trees holds a non-empty listing for
+// both orders and the two are equal. A subtest that failed before
+// recording its tree leaves its order missing, which fails here too.
+func assertSameTrees(t *testing.T, trees map[string][]string, label string) {
+	t.Helper()
+	a, okA := trees["codex-then-gemini"]
+	b, okB := trees["gemini-then-codex"]
+	if !okA || !okB || len(a) == 0 || len(b) == 0 {
+		t.Errorf("%s: missing a tree for one order (codex-then-gemini=%v, gemini-then-codex=%v)", label, okA, okB)
+		return
+	}
+	assert.Equal(t, a, b, "%s: both orders leave the same ~/.agents/skills", label)
+}
+
+// replaceWithReal swaps the fixture's link at ~/.agents/skills/name for
+// a real dir holding SKILL.md, or for a real file when asFile is set.
+// It returns the body written.
+func (f sharedSkillsFixture) replaceWithReal(t *testing.T, name string, asFile bool) string {
+	t.Helper()
+	p := filepath.Join(f.homeSkills(), name)
+	require.NoError(t, os.Remove(p))
+	body := "user's own " + name + "\n"
+	if asFile {
+		writeFiles(t, f.homeSkills(), map[string]string{name: body})
+	} else {
+		writeFiles(t, p, map[string]string{"SKILL.md": body})
+	}
+	return body
+}
+
+// TestSharedSkills_RealCollisionBackedUpEitherOrder makes fix-pr a real
+// dir and rpe a real file in ~/.agents/skills, with a Gemini
+// last-sync-commit already written as on the user's machine. In both
+// orders and both modes each is moved to a state-dir backup with its
+// bytes kept and replaced by the repo link, and both orders leave the
+// same tree.
+func TestSharedSkills_RealCollisionBackedUpEitherOrder(t *testing.T) {
+	orders := map[string][]string{"codex-then-gemini": {"codex", "gemini"}, "gemini-then-codex": {"gemini", "codex"}}
+	for _, mode := range []Mode{ModeCopy, ModeSymlink} {
+		trees := map[string][]string{}
+		for _, orderName := range []string{"codex-then-gemini", "gemini-then-codex"} {
+			t.Run(modeName(mode)+"/"+orderName, func(t *testing.T) {
+				f := newSharedSkillsFixture(t, nil)
+				p := state.PathsFor(f.gemini())
+				require.NoError(t, state.EnsureStateDir(p))
+				require.NoError(t, state.WriteLastSyncSHA(p, headSHA(t, f.config)))
+				dirBody := f.replaceWithReal(t, "fix-pr", false)
+				fileBody := f.replaceWithReal(t, "rpe", true)
+				targets := map[string]Target{"codex": f.codex(), "gemini": f.gemini()}
+
+				for _, n := range orders[orderName] {
+					runSync(t, targets[n], mode, "take-remote")
+				}
+
+				repoSkills := filepath.Join(f.config, "shared_config", ".agents", "skills")
+				for _, skill := range []string{"fix-pr", "rpe"} {
+					link, err := os.Readlink(filepath.Join(f.homeSkills(), skill))
+					require.NoError(t, err, skill)
+					assert.Equal(t, filepath.Join(repoSkills, skill), link)
+				}
+				backups := f.backupsOf(t, "fix-pr")
+				require.Len(t, backups, 1)
+				assertFile(t, filepath.Join(backups[0], "SKILL.md"), dirBody)
+				backups = f.backupsOf(t, "rpe")
+				require.Len(t, backups, 1)
+				assertFile(t, backups[0], fileBody)
+				trees[orderName] = f.listTree(t, f.homeSkills())
+			})
+		}
+		assertSameTrees(t, trees, modeName(mode))
+	}
+}
+
+// TestSharedSkills_RefusesMovingProtectedCollision puts auth.json
+// inside a real fix-pr dir in ~/.agents/skills. Every Gemini run, in
+// both modes and as a dry run, fails with ErrProtectedPath naming the
+// file, and nothing is moved, linked or backed up.
+func TestSharedSkills_RefusesMovingProtectedCollision(t *testing.T) {
+	for _, mode := range []Mode{ModeCopy, ModeSymlink} {
+		for _, dry := range []bool{false, true} {
+			t.Run(modeName(mode)+map[bool]string{false: "", true: "/dry"}[dry], func(t *testing.T) {
+				f := newSharedSkillsFixture(t, nil)
+				f.replaceWithReal(t, "fix-pr", false)
+				secret := filepath.Join(f.homeSkills(), "fix-pr", "auth.json")
+				writeProtected(t, secret, "not-a-real-secret\n")
+				before := snapshotTree(t, f.home)
+
+				run := syncErr
+				if dry {
+					run = syncErrDry
+				}
+				_, err := run(t, f.gemini(), mode)
+
+				require.ErrorIs(t, err, ErrProtectedPath)
+				assert.Contains(t, err.Error(), ".agents/skills/fix-pr/auth.json")
+				assert.Equal(t, before, snapshotTree(t, f.home), "nothing may move")
+				_, statErr := os.Stat(filepath.Join(f.gemini().StateDir, "backup"))
+				assert.ErrorIs(t, statErr, fs.ErrNotExist, "nothing was backed up")
+			})
 		}
 	}
 }
 
 // TestSharedSkills_GeminiDryRunChangesNothing runs a dry-run Gemini
-// sync over the same home. It names a move of each Codex-port link to
-// the state dir, and neither the home nor the state dir changes.
+// sync over the same home, with and without a Gemini last-sync-commit.
+// It names a move of each Codex-port link to the state dir, and
+// neither the home nor the state dir backup changes.
 func TestSharedSkills_GeminiDryRunChangesNothing(t *testing.T) {
 	for _, mode := range []Mode{ModeCopy, ModeSymlink} {
-		t.Run(modeName(mode), func(t *testing.T) {
-			f := newSharedSkillsFixture(t, nil)
-			homeBefore := snapshotTree(t, f.home)
-
-			out := dryRunSync(t, f.gemini(), mode)
-
-			for _, skill := range portedSkills {
-				assert.Contains(t, out, filepath.Join(f.homeSkills(), skill))
-			}
-			assert.Contains(t, out, "would move to "+filepath.Join(f.gemini().StateDir, "backup"))
-			assert.Equal(t, homeBefore, snapshotTree(t, f.home))
-			_, err := os.Stat(filepath.Join(f.gemini().StateDir, "backup"))
-			require.ErrorIs(t, err, fs.ErrNotExist)
-		})
+		for _, synced := range []bool{false, true} {
+			t.Run(modeName(mode)+map[bool]string{false: "", true: "/gemini-synced"}[synced], func(t *testing.T) {
+				f := newSharedSkillsFixture(t, nil)
+				if synced {
+					p := state.PathsFor(f.gemini())
+					require.NoError(t, state.EnsureStateDir(p))
+					require.NoError(t, state.WriteLastSyncSHA(p, headSHA(t, f.config)))
+				}
+				dryRunSharedSkills(t, f, mode)
+			})
+		}
 	}
+}
+
+// dryRunSharedSkills runs the dry run and its checks for
+// TestSharedSkills_GeminiDryRunChangesNothing.
+func dryRunSharedSkills(t *testing.T, f sharedSkillsFixture, mode Mode) {
+	t.Helper()
+	homeBefore := snapshotTree(t, f.home)
+
+	out := dryRunSync(t, f.gemini(), mode)
+
+	for _, skill := range portedSkills {
+		assert.Contains(t, out, filepath.Join(f.homeSkills(), skill)+" — would move to "+
+			filepath.Join(f.gemini().StateDir, "backup"), skill)
+	}
+	assert.Equal(t, homeBefore, snapshotTree(t, f.home))
+	_, err := os.Stat(filepath.Join(f.gemini().StateDir, "backup"))
+	require.ErrorIs(t, err, fs.ErrNotExist)
 }
 
 // TestSharedSkills_GeminiGuardsTheSkillsItem checks the protected and
@@ -288,7 +405,8 @@ func TestSharedSkills_GeminiGuardsTheSkillsItem(t *testing.T) {
 
 // TestCodexSync_BacksUpForeignLinkOnceSynced checks that with a Codex
 // last-sync-commit in place a colliding link out of the repo is still
-// backed up, while a colliding real dir is replaced as before.
+// moved to the state-dir backup as a link, and its target is
+// unchanged.
 func TestCodexSync_BacksUpForeignLinkOnceSynced(t *testing.T) {
 	tg, home := newCodexFixture(t)
 	p := state.PathsFor(tg)

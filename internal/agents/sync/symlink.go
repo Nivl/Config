@@ -137,7 +137,10 @@ func checkTreeProtected(paths state.Paths, root string) error {
 }
 
 // checkMovedTrees runs checkTreeProtected on every home path the sync
-// may move whole: each retired path and each KindDirLink item. Sync
+// may move whole: each retired path, each KindDirLink item and, on a
+// BackupFirstSync target, each linked-dir home entry the repo carries
+// by name. A home entry that is already the right link is walked too,
+// which is harmless, since the walk does not follow links. Sync
 // runs it before any write, dry run included, so a refusal leaves
 // everything in place.
 func checkMovedTrees(paths state.Paths) error {
@@ -148,6 +151,20 @@ func checkMovedTrees(paths state.Paths) error {
 	for _, item := range paths.Target.Items {
 		if item.Kind == KindDirLink {
 			roots = append(roots, paths.HomePath(item.HomeRel))
+		}
+		if item.Kind == KindLinkedDir && paths.Target.BackupFirstSync {
+			entries, err := os.ReadDir(paths.RepoPath(item.HomeRel))
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return fmt.Errorf("read repo %s: %w", item.HomeRel, err)
+			}
+			for _, e := range entries {
+				rel := item.HomeRel + "/" + e.Name()
+				// LinkDirEntries skips these, so nothing would move.
+				if e.Name()[0] == '.' || paths.Target.IsProtected(rel) {
+					continue
+				}
+				roots = append(roots, paths.HomePath(rel))
+			}
 		}
 	}
 	for _, root := range roots {

@@ -576,10 +576,11 @@ func TestCodexFirstSync_BacksUpCollision(t *testing.T) {
 	assert.Regexp(t, `/backup/\d{14}/`, backups[0])
 }
 
-// TestCodexSync_ReplacesCollisionOnceSynced checks that with a
-// last-sync-commit in place a colliding entry is replaced as before,
-// with no backup, since it is the repo's own older content by then.
-func TestCodexSync_ReplacesCollisionOnceSynced(t *testing.T) {
+// TestCodexSync_BacksUpCollisionOnceSynced checks that with a
+// last-sync-commit in place a colliding real dir is still moved to the
+// state-dir backup, since another target sharing the home dir may
+// have left it, and a link into the repo takes its name.
+func TestCodexSync_BacksUpCollisionOnceSynced(t *testing.T) {
 	tg, home := newCodexFixture(t)
 	p := state.PathsFor(tg)
 	require.NoError(t, state.EnsureStateDir(p))
@@ -591,9 +592,11 @@ func TestCodexSync_ReplacesCollisionOnceSynced(t *testing.T) {
 
 	_, err := os.Readlink(collision)
 	require.NoError(t, err)
-	_, err = os.Stat(filepath.Join(tg.StateDir, "backup"))
-	assert.True(t, os.IsNotExist(err), "no backup once last-sync-commit exists")
-	assert.NotContains(t, out, "backed up")
+	backups, err := filepath.Glob(filepath.Join(tg.StateDir, "backup", "*", ".agents", "skills", "fix-pr", "SKILL.md"))
+	require.NoError(t, err)
+	require.Len(t, backups, 1)
+	assertFile(t, backups[0], "older repo copy\n")
+	assert.Contains(t, out, "codex: backed up "+collision+" to ")
 }
 
 // TestClaudeLegacy_CollisionStillDeleted pins the legacy target to its

@@ -20,6 +20,7 @@ Real and faked results both go through the same schema check.
 
 import asyncio
 import json
+import math
 import os
 import re
 from pathlib import Path
@@ -77,9 +78,34 @@ def _is_number(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
+def _is_integral(value):
+    """Return whether a JSON value is a whole number, as JavaScript's Number.isInteger() is."""
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, int):
+        return True
+    return isinstance(value, float) and math.isfinite(value) and value.is_integer()
+
+
+def _timeout_arg(name, default):
+    """Return args[name] as seconds, or the default with a log line when it is not a number."""
+    raw = args.get(name)
+    if raw is None:
+        return default
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        value = math.nan
+    if isinstance(raw, bool) or not math.isfinite(value):
+        log(f"{name}={json.dumps(raw)} is not a number, using the default {default:.0f}s")
+        return default
+    return value
+
+
 _JSON_TYPES = {
     "string": lambda v: isinstance(v, str),
-    "integer": lambda v: isinstance(v, int) and not isinstance(v, bool),
+    # JSON has one number type, so 90.0 is an integer to JavaScript and must be one here too.
+    "integer": lambda v: _is_integral(v),
     "number": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool),
     "boolean": lambda v: isinstance(v, bool),
     "object": lambda v: isinstance(v, dict),
@@ -185,8 +211,7 @@ instances = args["instances"]
 instance_models = args.get("instance_models") or {}
 role_prompts = args["role_prompts"]
 diff_file = args.get("diff_file") or ""
-_raw_timeout = args.get("role_timeout_s")
-role_timeout_s = DEFAULT_ROLE_TIMEOUT_S if _raw_timeout is None else float(_raw_timeout)
+role_timeout_s = _timeout_arg("role_timeout_s", DEFAULT_ROLE_TIMEOUT_S)
 
 
 def _roles_for(inst):

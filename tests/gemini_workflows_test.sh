@@ -68,7 +68,10 @@ if stamp:
         emit({"findings": [{"id": 1}]})
     if role == 5:
         time.sleep(5)
-    out = {"findings": [{"id": f"r{role}-i{stamp['inst']}", "title": "t", "file": "a.go", "line_range": "1-2",
+    if role == 6:
+        emit({"findings": [{"id": "r6", "title": "t", "file": "a.go", "line_range": "1-2", "severity": "minor", "category": "bug",
+                            "description": "d", "suggested_fix": "s", "confidence": None, "role_agreement": 2.0}]})
+    out ={"findings": [{"id": f"r{role}-i{stamp['inst']}", "title": "t", "file": "a.go", "line_range": "1-2",
                          "severity": "minor", "category": "bug", "description": "d", "suggested_fix": "s",
                          "confidence": None, "role_agreement": 1}]}
     if role == 10:
@@ -107,7 +110,8 @@ if kind == "refute":
         sys.exit(0)
     emit({"ballots": [{"finding_id": i, "refuted": True, "confidence": 90, "reasoning": "r"} for i in ids]})
 if kind == "refute-retry":
-    emit({"ballots": [{"finding_id": i, "refuted": True, "confidence": 90, "reasoning": "r"} for i in ids]})
+    # Integral floats, which JSON allows for an integer field.
+    emit({"ballots": [{"finding_id": float(i), "refuted": True, "confidence": 90.0, "reasoning": "r"} for i in ids]})
 if kind == "gate-refute":
     emit({"ballots": [{"finding_id": i, "refuted": key == "alternative-explanation", "confidence": 60, "reasoning": "r"} for i in ids]})
 if label == "completeness-critic":
@@ -254,6 +258,17 @@ assert_eq "rr_real_path_bad_role_null" "null" "$(out rr6 '.results[] | select(.r
 assert_contains "rr_real_path_schema_logged" "inst1:role2 returned output that fails its schema" "$(cat "$WORK/rr6.err.txt")"
 assert_eq "rr_real_path_not_faked" "0" "$(grep -c 'leaves are faked' "$WORK/rr6.err.txt" || true)"
 
+# Role 6 returns role_agreement as 2.0, which JavaScript reads as an integer. A role_timeout_s that
+# is not a number falls back to the default with a log line, and the run goes on.
+cat >"$WORK/rr7.json" <<'ARGS'
+{"target": "9", "mode": "pr", "instances": 1, "active_roles": [6], "role_prompts": {"6": "R6"}, "common_fragment": "C",
+ "role_timeout_s": "soon"}
+ARGS
+run_engine "$RR" "$WORK/rr7.json" rr7
+assert_eq "rr_integral_float_accepted" "r6" "$(out rr7 '.results[0].findings[0].id')"
+assert_eq "rr_integral_float_one_attempt" "1" "$(leaves rr7 'length')"
+assert_contains "rr_bad_timeout_logged" 'role_timeout_s="soon" is not a number, using the default 600s' "$(cat "$WORK/rr7.err.txt")"
+
 # ---------------- work_on_validate.py ----------------
 cat >"$WORK/wv1.json" <<'ARGS'
 {"ticket": {"key": "ABC-1", "summary": "Tax applied twice"}, "repo": {"root": "/r", "branch_commits": "a", "missing_commits": "b", "missing_stat": "c"},
@@ -363,6 +378,16 @@ run_engine "$WV" "$WORK/wv4.json" wv4
 assert_contains "wv4_bad_ballot_logged" "refute:evidence returned output that fails its schema" "$(cat "$WORK/wv4.err.txt")"
 assert_eq "wv4_bad_angle_retried" "1" "$(leaves wv4 '[.[] | select(.label == "refute-retry:evidence")] | length')"
 assert_eq "wv4_verdict" "valid" "$(out wv4 '.verdict.verdict')"
+
+# The refute-retry fake returns finding_id and confidence as integral floats. They pass the schema
+# and map back to the original finding, so wv1's kill above needed them.
+assert_eq "wv_integral_float_ballots_accepted" "0" "$(grep -c 'refute-retry.*fails its schema' "$WORK/wv1.err.txt" || true)"
+
+# An agent_timeout_s that is not a number falls back to the default with a log line.
+jq '.agent_timeout_s = "slow"' "$WORK/wv1.json" >"$WORK/wv5.json"
+run_engine "$WV" "$WORK/wv5.json" wv5
+assert_contains "wv5_bad_timeout_logged" 'agent_timeout_s="slow" is not a number, using the default 900s' "$(cat "$WORK/wv5.err.txt")"
+assert_eq "wv5_verdict" "valid" "$(out wv5 '.verdict.verdict')"
 
 # ---------------- the deny hook lets both engines run ----------------
 # The hook reads a run_workflow ScriptPath's file, so an engine that named a fan-out skill would be

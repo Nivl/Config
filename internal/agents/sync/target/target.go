@@ -162,6 +162,7 @@ func ClaudeLegacy(configDir, home string) Target {
 		LinkEntries:      false,
 		BackupFirstSync:  false,
 		BackupInStateDir: false,
+		OwnsHomeDir:      false,
 		Legacy:           true,
 	}
 }
@@ -185,6 +186,7 @@ func newTarget(name, configDir, home, homeSubdir string, items []Item) Target {
 		LinkEntries:      true,
 		BackupFirstSync:  true,
 		BackupInStateDir: false,
+		OwnsHomeDir:      false,
 		Legacy:           false,
 	}
 }

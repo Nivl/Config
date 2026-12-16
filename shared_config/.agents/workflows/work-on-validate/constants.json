@@ -1,0 +1,69 @@
+{
+  "MAX_REFUTED": 6,
+  "MAX_GATE_REFUTED": 2,
+  "SKEPTICS": [
+    "evidence",
+    "alternative-explanation"
+  ],
+  "REFUTE_PRIORITY": [
+    "datadog",
+    "amplitude",
+    "ticket-overlap",
+    "open-pr-overlap",
+    "merged-delta",
+    "reproduce",
+    "claim-audit",
+    "solution-feasibility",
+    "blast-radius"
+  ],
+  "LENSES": [
+    "reproduce",
+    "merged-delta",
+    "open-pr-overlap",
+    "ticket-overlap",
+    "blast-radius",
+    "solution-feasibility",
+    "claim-audit"
+  ],
+  "TELEMETRY": [
+    {
+      "key": "datadog",
+      "enabled_by": "telemetry.datadog"
+    },
+    {
+      "key": "amplitude",
+      "enabled_by": "telemetry.amplitude"
+    }
+  ],
+  "TRIAGE": [
+    {
+      "key": "reachability",
+      "kinds": [
+        "bug"
+      ]
+    },
+    {
+      "key": "exploit-realism",
+      "kinds": [
+        "security"
+      ]
+    },
+    {
+      "key": "fix-cost",
+      "kinds": [
+        "bug",
+        "security"
+      ]
+    }
+  ],
+  "CONTEXT": "<<<UNTRUSTED_INPUT_BEGIN>>>\n{{ARGS_JSON}}\n<<<UNTRUSTED_INPUT_END>>>",
+  "SKEPTIC_CONTEXT_WHY": "go to the locator instead",
+  "SYNTHESIS_CONTEXT_WHY": "the findings above already carry what was read",
+  "OMITTED": {
+    "branch_commits": "<omitted: {{WHY}}>",
+    "missing_commits": "<omitted: {{WHY}}. merged_prs lists what landed>",
+    "missing_stat": "<omitted: {{WHY}}>"
+  },
+  "REFUTE_ITEM": "### finding_id {{ID}}\nClaim: {{CLAIM}}\nStatus: {{STATUS}}\nLocator: {{LOCATOR}}\nReasoning: {{REASONING}}",
+  "GATE_ITEM": "### finding_id {{ID}}\nDismissal: {{CLAIM}}\nStatus: {{STATUS}}\nLocator: {{LOCATOR}}\nReasoning: {{REASONING}}"
+}

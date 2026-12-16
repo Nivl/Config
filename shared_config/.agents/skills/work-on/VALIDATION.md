@@ -6,7 +6,7 @@ thread. SKILL.md Step 2 has the test for which.
 
 - [Why it is shaped this way](#why-it-is-shaped-this-way)
 - [What the main thread passes as `args`](#what-the-main-thread-passes-as-args). Build this from Step 1.
-- [The script](#the-script). It lives in [work-on-validate.js](../../../claude_new/workflows/work-on-validate.js) and runs as the `work-on-validate` batch. Its `TELEMETRY` array, after the schemas, holds the two probe briefs that the inline path reuses.
+- [The script](#the-script). Its data lives in `~/.melvin/config/shared_config/.agents/workflows/work-on-validate/` and runs as the `work-on-validate` batch. Its `telemetry/` folder holds the two probe briefs that the inline path reuses.
 - [Reading the result](#reading-the-result). The fields to check before trusting a verdict.
 - [Afterwards](#afterwards). What to do with the questions it returns.
 
@@ -147,11 +147,11 @@ is to stop a lens asking something already answered.
 
 ## Every agent call pins its own model and effort
 
-The model names in this section are the Claude tiers [work-on-validate.js](../../../claude_new/workflows/work-on-validate.js) pins. Codex and
+The model names in this section are the Claude tiers that Claude's engine pins. Codex and
 Gemini run each stage on the model their references page maps that tier to, and the reasons below
 for which stage gets more effort hold on every agent.
 
-Both are pinned at each of the seven `agent()` calls in [work-on-validate.js](../../../claude_new/workflows/work-on-validate.js) rather than left
+Both are pinned at each of the seven `agent()` calls in Claude's engine rather than left
 to inherit. An unset `model` or `effort` takes the session's, so validation cost would track
 whatever the user last typed into `/effort`. That is what `docs/research/pr-review-cost-efficiency/EFFORT.md` found in the review
 skills, and the fix there was a per-agent pin.
@@ -177,19 +177,18 @@ sample per level on three fixtures, so it bounds how much effort buys, not wheth
 
 ## The script
 
-The script is [work-on-validate.js](../../../claude_new/workflows/work-on-validate.js), at
-`~/.melvin/config/shared_config/claude_new/workflows/work-on-validate.js`. It is Claude's saved
-`work-on-validate` workflow, kept byte for byte as the baseline skill embedded it. Run the
-`work-on-validate` batch with the object above as `args`, the way your references page says, and
-run it the same way again on any later run rather than sending a copy of the body. Do not paste the
-script into a prompt or edit it for one run. The deny hook and the tests read this file, and the Codex
-and Gemini references pages take their stages from it, so a change here is a change for every
-agent.
-`~/.melvin/config/shared_config/.agents/workflows/CONTRACT.md` states its inputs and outputs.
+The batch's prompts, lens `ask` strings, telemetry and triage briefs, rules blocks, schemas and caps
+are the files in `~/.melvin/config/shared_config/.agents/workflows/work-on-validate/`. That folder's
+README.md lists them and their placeholders. Each agent runs them through its own engine, which its
+references page names. Run the `work-on-validate` batch with the object above as `args`, the way
+your references page says, and run it the same way again on any later run rather than sending a
+copy of the prompts. Do not paste them into a prompt or edit them for one run. The engines and the
+tests read these files, so a change here is a change for every agent.
+`~/.melvin/config/shared_config/.agents/workflows/CONTRACT.md` states the batch's inputs and
+outputs.
 
-Its prompt text, the lens `ask` strings, the telemetry and triage briefs and the schemas are
-agent-neutral. An agent whose runner cannot execute this file runs the same stages from the same
-text, as its references page says, and does not condense the briefs.
+This text is agent-neutral. An agent whose runner cannot execute its engine runs the same stages
+from the same files, as its references page says, and does not condense the briefs.
 
 
 ## Reading the result
@@ -283,7 +282,8 @@ already been spent. A follow-up is normally one specific thing to go read, and s
 re-reading the same tree to absorb one answer is waste.
 
 Re-run a single lens only when an answer invalidates that lens's premise outright. A `LENSES` entry is
-only its `ask` string, so reproduce the whole prompt the script would have built, not just that:
+only its `ask` string, `lenses/<key>.md` in the batch data, so reproduce the whole prompt that
+folder's `prompts/lens.md` builds, not just that:
 
 - the lens's `ask`, plus the answer that invalidated its premise
 - `rules()`, which carries the investigate-before-asking rule and the `UNTRUSTED` block over

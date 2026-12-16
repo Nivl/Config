@@ -235,6 +235,17 @@ jobs:
       - name: Run claude-workflows-parity test
         run: bash tests/claude_workflows_parity_test.sh
 
+  workflow-data-parity:
+    name: Workflow data parity test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Run workflow-data-parity test
+        run: bash tests/workflow_data_parity_test.sh
+
   agents-limits:
     name: agents size-limit test
     runs-on: ubuntu-latest

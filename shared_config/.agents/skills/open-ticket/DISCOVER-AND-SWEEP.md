@@ -342,11 +342,11 @@ actually fires, at what rate, over what window, and whether it is still firing n
 the rating can move to a 5. Amplitude answers how many users reach the path, which the rubric does not
 use at all, because the scale counts preconditions. Its number lands in the Stats block's own
 question about how many people are impacted, so run it for that and never to set the rating. Both
-follow `telemetryRules()` in
-[../work-on/VALIDATION.md](../work-on/VALIDATION.md), the single copy of the rule that a number
+follow `telemetry-rules.md` in
+`~/.melvin/config/shared_config/.agents/workflows/work-on-validate/`, the single copy of the rule that a number
 arrives with the query that produced it, the ban on pasting raw rows, and the ban on presenting a
 figure you reasoned out as measured. The rule that a missing measurement is never a zero is not in
-there. It sits in that file's `triageRules()`, so the paragraph below states it for this skill
+there. It sits in that folder's `triage-rules.md`, so the paragraph below states it for this skill
 instead of pointing at it. Do not reuse the probe briefs verbatim either. They correlate a timeline
 against `merged_prs` and `repo.missing_commits`, and neither exists before the ticket does.
 

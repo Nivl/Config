@@ -1,0 +1,187 @@
+{
+  "FINDING": {
+    "type": "object",
+    "required": [
+      "id",
+      "title",
+      "file",
+      "line_range",
+      "severity",
+      "category",
+      "description",
+      "suggested_fix",
+      "role_agreement"
+    ],
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string"
+      },
+      "file": {
+        "type": "string"
+      },
+      "line_range": {
+        "type": "string"
+      },
+      "severity": {
+        "type": "string",
+        "enum": [
+          "critical",
+          "major",
+          "minor",
+          "suggestion"
+        ]
+      },
+      "category": {
+        "type": "string"
+      },
+      "ticket_id": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "description": {
+        "type": "string"
+      },
+      "suggested_fix": {
+        "type": "string"
+      },
+      "confidence": {
+        "type": "null"
+      },
+      "role_agreement": {
+        "type": "integer"
+      },
+      "citation_verified": {
+        "type": [
+          "boolean",
+          "null"
+        ]
+      },
+      "permalink": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "pattern": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    }
+  },
+  "ROLE_OUTPUT": {
+    "type": "object",
+    "required": [
+      "findings"
+    ],
+    "properties": {
+      "findings": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "id",
+            "title",
+            "file",
+            "line_range",
+            "severity",
+            "category",
+            "description",
+            "suggested_fix",
+            "role_agreement"
+          ],
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "file": {
+              "type": "string"
+            },
+            "line_range": {
+              "type": "string"
+            },
+            "severity": {
+              "type": "string",
+              "enum": [
+                "critical",
+                "major",
+                "minor",
+                "suggestion"
+              ]
+            },
+            "category": {
+              "type": "string"
+            },
+            "ticket_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "description": {
+              "type": "string"
+            },
+            "suggested_fix": {
+              "type": "string"
+            },
+            "confidence": {
+              "type": "null"
+            },
+            "role_agreement": {
+              "type": "integer"
+            },
+            "citation_verified": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "permalink": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "pattern": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        }
+      },
+      "tickets_examined": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "id",
+            "gaps",
+            "status"
+          ],
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "gaps": {
+              "type": "integer"
+            },
+            "status": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}

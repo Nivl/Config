@@ -1,0 +1,851 @@
+{
+  "FINDING_ITEM": {
+    "type": "object",
+    "required": [
+      "claim",
+      "status",
+      "locator",
+      "verdict_critical",
+      "reasoning"
+    ],
+    "properties": {
+      "claim": {
+        "type": "string",
+        "description": "One sentence. What you determined."
+      },
+      "status": {
+        "enum": [
+          "confirmed",
+          "refuted",
+          "unverifiable"
+        ]
+      },
+      "locator": {
+        "type": "string",
+        "description": "path:line, a commit sha, PR #N, or the telemetry query that produced the number. Use \"none\" only when unverifiable."
+      },
+      "verdict_critical": {
+        "type": "boolean",
+        "description": "True if the valid/invalid verdict changes depending on this being right."
+      },
+      "reasoning": {
+        "type": "string"
+      },
+      "section": {
+        "enum": [
+          "ELI5",
+          "Problem",
+          "Stats",
+          "Reproduction Steps",
+          "Expected Behavior",
+          "Root Cause",
+          "Proposed Fix",
+          "Testing",
+          "Related Code",
+          "none"
+        ],
+        "description": "The ticket template heading this claim sits under, or none when the ticket has no such heading."
+      }
+    }
+  },
+  "TRIAGE_FINDING_ITEM": {
+    "type": "object",
+    "required": [
+      "claim",
+      "status",
+      "locator",
+      "gate_critical",
+      "reasoning"
+    ],
+    "properties": {
+      "claim": {
+        "type": "string",
+        "description": "One sentence. What you determined."
+      },
+      "status": {
+        "enum": [
+          "confirmed",
+          "refuted",
+          "unverifiable"
+        ]
+      },
+      "locator": {
+        "type": "string",
+        "description": "path:line, a commit sha, PR #N, or the telemetry query that produced the number. Use \"none\" only when unverifiable."
+      },
+      "gate_critical": {
+        "type": "boolean",
+        "description": "True only if this argues AGAINST doing the work. Those get attacked by skeptics. A finding arguing the work matters does not."
+      },
+      "reasoning": {
+        "type": "string"
+      }
+    }
+  },
+  "QUESTION_ITEM": {
+    "type": "object",
+    "required": [
+      "question",
+      "blocking",
+      "why",
+      "options",
+      "searched"
+    ],
+    "properties": {
+      "question": {
+        "type": "string"
+      },
+      "blocking": {
+        "type": "boolean",
+        "description": "True if you cannot reach a conclusion without the answer."
+      },
+      "why": {
+        "type": "string",
+        "description": "What you would do differently per answer."
+      },
+      "options": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Plausible answers with their consequence. Empty if genuinely open."
+      },
+      "searched": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "What you actually tried before asking, one entry each, with the result. A grep with its pattern, a git log you ran, the comment thread you read, the telemetry query and what it returned. An empty array means you did not look, and the question gets dropped."
+      },
+      "sql": {
+        "type": "string",
+        "description": "Set only when the ask is for the user to run a query. The exact SQL."
+      }
+    }
+  },
+  "FINDING_SCHEMA": {
+    "type": "object",
+    "required": [
+      "lens",
+      "findings",
+      "questions"
+    ],
+    "properties": {
+      "lens": {
+        "type": "string"
+      },
+      "findings": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "claim",
+            "status",
+            "locator",
+            "verdict_critical",
+            "reasoning"
+          ],
+          "properties": {
+            "claim": {
+              "type": "string",
+              "description": "One sentence. What you determined."
+            },
+            "status": {
+              "enum": [
+                "confirmed",
+                "refuted",
+                "unverifiable"
+              ]
+            },
+            "locator": {
+              "type": "string",
+              "description": "path:line, a commit sha, PR #N, or the telemetry query that produced the number. Use \"none\" only when unverifiable."
+            },
+            "verdict_critical": {
+              "type": "boolean",
+              "description": "True if the valid/invalid verdict changes depending on this being right."
+            },
+            "reasoning": {
+              "type": "string"
+            },
+            "section": {
+              "enum": [
+                "ELI5",
+                "Problem",
+                "Stats",
+                "Reproduction Steps",
+                "Expected Behavior",
+                "Root Cause",
+                "Proposed Fix",
+                "Testing",
+                "Related Code",
+                "none"
+              ],
+              "description": "The ticket template heading this claim sits under, or none when the ticket has no such heading."
+            }
+          }
+        }
+      },
+      "questions": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "question",
+            "blocking",
+            "why",
+            "options",
+            "searched"
+          ],
+          "properties": {
+            "question": {
+              "type": "string"
+            },
+            "blocking": {
+              "type": "boolean",
+              "description": "True if you cannot reach a conclusion without the answer."
+            },
+            "why": {
+              "type": "string",
+              "description": "What you would do differently per answer."
+            },
+            "options": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Plausible answers with their consequence. Empty if genuinely open."
+            },
+            "searched": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What you actually tried before asking, one entry each, with the result. A grep with its pattern, a git log you ran, the comment thread you read, the telemetry query and what it returned. An empty array means you did not look, and the question gets dropped."
+            },
+            "sql": {
+              "type": "string",
+              "description": "Set only when the ask is for the user to run a query. The exact SQL."
+            }
+          }
+        }
+      }
+    }
+  },
+  "TELEMETRY_SCHEMA": {
+    "type": "object",
+    "required": [
+      "source",
+      "available",
+      "findings",
+      "questions"
+    ],
+    "properties": {
+      "source": {
+        "enum": [
+          "datadog",
+          "amplitude"
+        ]
+      },
+      "available": {
+        "type": "boolean",
+        "description": "False if the MCP is absent, unauthenticated, or the project is not findable."
+      },
+      "unavailable_reason": {
+        "type": "string"
+      },
+      "queries": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "asks",
+            "query",
+            "result"
+          ],
+          "properties": {
+            "asks": {
+              "type": "string",
+              "description": "The question in plain words."
+            },
+            "query": {
+              "type": "string",
+              "description": "The query or chart definition you ran."
+            },
+            "result": {
+              "type": "string",
+              "description": "The numbers. A count, a rate, a date range, a breakdown. Not raw rows."
+            }
+          }
+        }
+      },
+      "findings": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "claim",
+            "status",
+            "locator",
+            "verdict_critical",
+            "reasoning"
+          ],
+          "properties": {
+            "claim": {
+              "type": "string",
+              "description": "One sentence. What you determined."
+            },
+            "status": {
+              "enum": [
+                "confirmed",
+                "refuted",
+                "unverifiable"
+              ]
+            },
+            "locator": {
+              "type": "string",
+              "description": "path:line, a commit sha, PR #N, or the telemetry query that produced the number. Use \"none\" only when unverifiable."
+            },
+            "verdict_critical": {
+              "type": "boolean",
+              "description": "True if the valid/invalid verdict changes depending on this being right."
+            },
+            "reasoning": {
+              "type": "string"
+            },
+            "section": {
+              "enum": [
+                "ELI5",
+                "Problem",
+                "Stats",
+                "Reproduction Steps",
+                "Expected Behavior",
+                "Root Cause",
+                "Proposed Fix",
+                "Testing",
+                "Related Code",
+                "none"
+              ],
+              "description": "The ticket template heading this claim sits under, or none when the ticket has no such heading."
+            }
+          }
+        }
+      },
+      "questions": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "question",
+            "blocking",
+            "why",
+            "options",
+            "searched"
+          ],
+          "properties": {
+            "question": {
+              "type": "string"
+            },
+            "blocking": {
+              "type": "boolean",
+              "description": "True if you cannot reach a conclusion without the answer."
+            },
+            "why": {
+              "type": "string",
+              "description": "What you would do differently per answer."
+            },
+            "options": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Plausible answers with their consequence. Empty if genuinely open."
+            },
+            "searched": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What you actually tried before asking, one entry each, with the result. A grep with its pattern, a git log you ran, the comment thread you read, the telemetry query and what it returned. An empty array means you did not look, and the question gets dropped."
+            },
+            "sql": {
+              "type": "string",
+              "description": "Set only when the ask is for the user to run a query. The exact SQL."
+            }
+          }
+        }
+      }
+    }
+  },
+  "REFUTE_SCHEMA": {
+    "type": "object",
+    "required": [
+      "refuted",
+      "confidence",
+      "reasoning"
+    ],
+    "properties": {
+      "refuted": {
+        "type": "boolean"
+      },
+      "confidence": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 100
+      },
+      "reasoning": {
+        "type": "string"
+      },
+      "counter_locator": {
+        "type": "string"
+      },
+      "undecided": {
+        "type": "boolean",
+        "description": "True when you could not determine whether the finding holds. Use this rather than defaulting to refuted. It abstains rather than voting."
+      },
+      "questions": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "question",
+            "blocking",
+            "why",
+            "options",
+            "searched"
+          ],
+          "properties": {
+            "question": {
+              "type": "string"
+            },
+            "blocking": {
+              "type": "boolean",
+              "description": "True if you cannot reach a conclusion without the answer."
+            },
+            "why": {
+              "type": "string",
+              "description": "What you would do differently per answer."
+            },
+            "options": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Plausible answers with their consequence. Empty if genuinely open."
+            },
+            "searched": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What you actually tried before asking, one entry each, with the result. A grep with its pattern, a git log you ran, the comment thread you read, the telemetry query and what it returned. An empty array means you did not look, and the question gets dropped."
+            },
+            "sql": {
+              "type": "string",
+              "description": "Set only when the ask is for the user to run a query. The exact SQL."
+            }
+          }
+        }
+      }
+    }
+  },
+  "REFUTE_BATCH_SCHEMA": {
+    "type": "object",
+    "required": [
+      "ballots"
+    ],
+    "properties": {
+      "ballots": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "finding_id",
+            "refuted",
+            "confidence",
+            "reasoning"
+          ],
+          "properties": {
+            "finding_id": {
+              "type": "integer"
+            },
+            "refuted": {
+              "type": "boolean"
+            },
+            "confidence": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "reasoning": {
+              "type": "string"
+            },
+            "counter_locator": {
+              "type": "string"
+            },
+            "undecided": {
+              "type": "boolean",
+              "description": "True when you could not determine whether the finding holds. Use this rather than defaulting to refuted. It abstains rather than voting."
+            },
+            "questions": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "question",
+                  "blocking",
+                  "why",
+                  "options",
+                  "searched"
+                ],
+                "properties": {
+                  "question": {
+                    "type": "string"
+                  },
+                  "blocking": {
+                    "type": "boolean",
+                    "description": "True if you cannot reach a conclusion without the answer."
+                  },
+                  "why": {
+                    "type": "string",
+                    "description": "What you would do differently per answer."
+                  },
+                  "options": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Plausible answers with their consequence. Empty if genuinely open."
+                  },
+                  "searched": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "What you actually tried before asking, one entry each, with the result. A grep with its pattern, a git log you ran, the comment thread you read, the telemetry query and what it returned. An empty array means you did not look, and the question gets dropped."
+                  },
+                  "sql": {
+                    "type": "string",
+                    "description": "Set only when the ask is for the user to run a query. The exact SQL."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "VERDICT_SCHEMA": {
+    "type": "object",
+    "required": [
+      "verdict",
+      "rationale",
+      "evidence",
+      "coverage_gaps",
+      "blocking_questions",
+      "open_questions"
+    ],
+    "properties": {
+      "verdict": {
+        "enum": [
+          "valid",
+          "invalid",
+          "superseded",
+          "partial"
+        ]
+      },
+      "rationale": {
+        "type": "string"
+      },
+      "coverage_gaps": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "What this run could not check, one plain sentence each, from the coverage-gaps block. Empty ONLY when that block was empty. A verdict that depends on something in here says so in the rationale."
+      },
+      "evidence": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "claim",
+            "locator"
+          ],
+          "properties": {
+            "claim": {
+              "type": "string"
+            },
+            "locator": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "reproduces_at": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "superseded_by": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "What already handles this, one entry each: a commit sha, a PR number, or a Jira key. For a Jira key say whether it is open or resolved, because an open one means the behavior still reproduces here and the finding is duplicated effort rather than a fixed bug."
+      },
+      "in_scope": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "out_of_scope": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "side_effects": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "triage": {
+        "type": "object",
+        "required": [
+          "worth_fixing",
+          "confidence",
+          "reasoning"
+        ],
+        "properties": {
+          "affected_now": {
+            "type": "string",
+            "description": "What the probes measured, with the query. \"unverifiable: no telemetry covers this path\" is a real answer and is not the same as none."
+          },
+          "reachable": {
+            "type": "string",
+            "description": "live, not-live-yet with what turns it on, or dead. Carry the path:line the reachability agent landed on."
+          },
+          "exploit_realism": {
+            "type": "string",
+            "description": "Security tickets only. The attacker model and the precondition chain, including how long each precondition stays valid."
+          },
+          "loe": {
+            "type": "string",
+            "description": "The t-shirt size and the reason for it. Never hours."
+          },
+          "worth_fixing": {
+            "enum": [
+              "yes",
+              "no",
+              "unclear"
+            ]
+          },
+          "confidence": {
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ]
+          },
+          "reasoning": {
+            "type": "string",
+            "description": "Why, in two sentences, naming what carried the most weight."
+          },
+          "dismissals_that_held": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Arguments against the work that survived a skeptic panel. Only these may be described as having held."
+          }
+        }
+      },
+      "needs_rebase": {
+        "type": "boolean"
+      },
+      "unverifiable": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "blocking_questions": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "question",
+            "why",
+            "options",
+            "theme",
+            "searched"
+          ],
+          "properties": {
+            "question": {
+              "type": "string"
+            },
+            "why": {
+              "type": "string"
+            },
+            "options": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "theme": {
+              "type": "string",
+              "description": "Grouping label for the AskUserQuestion batch."
+            },
+            "searched": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "sql": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "dropped_questions": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Questions you decided not to ask, one line each. For a question answerable by searching, say where the answer is. For a question suppressed because the answer could not change the decision, say what made it moot."
+      },
+      "open_questions": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "TRIAGE_SCHEMA": {
+    "type": "object",
+    "required": [
+      "agent",
+      "findings",
+      "questions"
+    ],
+    "properties": {
+      "agent": {
+        "enum": [
+          "reachability",
+          "exploit-realism",
+          "fix-cost"
+        ]
+      },
+      "loe": {
+        "type": "object",
+        "required": [
+          "size",
+          "because"
+        ],
+        "properties": {
+          "size": {
+            "enum": [
+              "S",
+              "M",
+              "L",
+              "XL"
+            ]
+          },
+          "because": {
+            "type": "string",
+            "description": "What makes it that size. Name the files, the migration, the test burden."
+          }
+        }
+      },
+      "findings": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "claim",
+            "status",
+            "locator",
+            "gate_critical",
+            "reasoning"
+          ],
+          "properties": {
+            "claim": {
+              "type": "string",
+              "description": "One sentence. What you determined."
+            },
+            "status": {
+              "enum": [
+                "confirmed",
+                "refuted",
+                "unverifiable"
+              ]
+            },
+            "locator": {
+              "type": "string",
+              "description": "path:line, a commit sha, PR #N, or the telemetry query that produced the number. Use \"none\" only when unverifiable."
+            },
+            "gate_critical": {
+              "type": "boolean",
+              "description": "True only if this argues AGAINST doing the work. Those get attacked by skeptics. A finding arguing the work matters does not."
+            },
+            "reasoning": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "questions": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "question",
+            "blocking",
+            "why",
+            "options",
+            "searched"
+          ],
+          "properties": {
+            "question": {
+              "type": "string"
+            },
+            "blocking": {
+              "type": "boolean",
+              "description": "True if you cannot reach a conclusion without the answer."
+            },
+            "why": {
+              "type": "string",
+              "description": "What you would do differently per answer."
+            },
+            "options": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Plausible answers with their consequence. Empty if genuinely open."
+            },
+            "searched": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What you actually tried before asking, one entry each, with the result. A grep with its pattern, a git log you ran, the comment thread you read, the telemetry query and what it returned. An empty array means you did not look, and the question gets dropped."
+            },
+            "sql": {
+              "type": "string",
+              "description": "Set only when the ask is for the user to run a query. The exact SQL."
+            }
+          }
+        }
+      }
+    }
+  }
+}

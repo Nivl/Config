@@ -7,10 +7,13 @@ what any engine takes and returns, read off those two scripts. The Gemini and Co
 built against it. Where this page and a Claude script disagree, the script is right and this page
 is the bug.
 
-The neutral work-on pages and the Codex and Gemini references pages reach the `TELEMETRY` and
-`TRIAGE` briefs, the lens `ask` strings and the schemas through
-`shared_config/claude_new/workflows/work-on-validate.js`. That holds until Task 5.2 moves the
-neutral prompt data to `shared_config/.agents/workflows/<name>/`.
+The agent-neutral data of each batch lives in `shared_config/.agents/workflows/review-roles/` and
+`shared_config/.agents/workflows/work-on-validate/`: the schemas, the caps and constants, the lens
+`ask` strings, the `TELEMETRY` and `TRIAGE` briefs, the rules blocks and every stage prompt, with
+`{{PLACEHOLDER}}`s where the Claude scripts interpolate. Each folder's README.md lists its files and
+placeholders. The neutral pages and the Codex and Gemini references pages point there. Non-Claude
+engines read those files and keep no copy of their own. `tests/workflow_data_parity_test.sh` checks
+the files against the Claude scripts, so the scripts stay the source.
 
 Key names below are exact. "Absent" means the key is not in the object. "null" means the key is
 present with a null value. An engine keeps that difference, because callers test for it.

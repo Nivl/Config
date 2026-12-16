@@ -75,7 +75,7 @@ Gemini's Atlassian MCP takes a different schema from the one JIRA-FORMAT.md and 
 Run `run_workflow` with `ScriptPath` = `~/.melvin/config/shared_config/.gemini/workflows/work-on-validate.py`,
 `Cwd` = the repo root or `<WORKTREE_PATH>`, a short `Description`, and the `args` object as `Args`
 (row G43). The runner takes its stages, briefs and schemas from
-`~/.melvin/config/shared_config/claude_new/workflows/work-on-validate.js` and does not condense them (row G44). Phase 5 builds that runner. When the script is
+`~/.melvin/config/shared_config/.agents/workflows/work-on-validate/` and does not condense them (row G44). Phase 5 builds that runner. When the script is
 missing or `run_workflow` is not among your tools, take PREFLIGHT-AND-VALIDATE.md's fallback: one
 `invoke_subagent` per lens, then the refute and synthesize passes the same way.
 

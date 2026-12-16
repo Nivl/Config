@@ -1,0 +1,9 @@
+{
+  "STAMP": "<!-- review-roles inst={{INSTANCE}} role={{ROLE}} attempt={{ATTEMPT}} tag={{TAG}} target={{TARGET}} -->",
+  "MCP_ROLES": [
+    4,
+    10
+  ],
+  "MCP_LEAF": "in-depth-review-role",
+  "LITE_LEAF": "in-depth-review-role-lite"
+}

@@ -3,6 +3,7 @@ package sync
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -285,4 +286,84 @@ func TestMergeHooksJSON_CommittedGeneratedFile(t *testing.T) {
 	got := hookCommands(t, once)
 	assert.Equal(t, append([]string{"python3 /Users/example/other/hook.py && echo <ok>"}, want["PreToolUse"]...), got["PreToolUse"])
 	assert.Equal(t, append([]string{"bash '/Users/example/.codex/herdr-agent-state.sh'"}, want["SessionStart"]...), got["SessionStart"])
+}
+
+// TestCodexHooks_BacksUpBeforeWrite checks that a write over an
+// existing hooks.json first copies the original beside it, mode 0600,
+// and that a no-change rerun and a dry run add no backup.
+func TestCodexHooks_BacksUpBeforeWrite(t *testing.T) {
+	tmp := t.TempDir()
+	path := filepath.Join(tmp, ".codex", "hooks.json")
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	require.NoError(t, os.WriteFile(path, []byte(existingHooks), 0o644))
+
+	dry := UpsertOpts{Reporter: dryrun.NewNullReporter(), Out: nil, DryRun: true}
+	require.NoError(t, CodexHooks(path, []byte(generatedHooks), tmp, dry, io.Discard))
+	assert.Empty(t, configBackups(t, path), "dry run writes no backup")
+
+	require.NoError(t, CodexHooks(path, []byte(generatedHooks), tmp, codexOpts(), io.Discard))
+	backups := configBackups(t, path)
+	require.Len(t, backups, 1)
+	assertFile(t, backups[0], existingHooks)
+	info, err := os.Stat(backups[0])
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+
+	require.NoError(t, CodexHooks(path, []byte(generatedHooks), tmp, codexOpts(), io.Discard))
+	assert.Len(t, configBackups(t, path), 1, "a no-change run writes no backup")
+}
+
+// TestCodexHooks_NoBackupForNewFile checks that creating hooks.json
+// writes no backup.
+func TestCodexHooks_NoBackupForNewFile(t *testing.T) {
+	tmp := t.TempDir()
+	path := filepath.Join(tmp, ".codex", "hooks.json")
+	require.NoError(t, CodexHooks(path, []byte(generatedHooks), tmp, codexOpts(), io.Discard))
+	assert.Empty(t, configBackups(t, path))
+}
+
+// pilotHooks holds one hook of the old pilot under
+// ~/.codex/claude-migration and one unrelated foreign hook.
+const pilotHooks = `{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "^Bash$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 /Users/example/.codex/claude-migration/hooks/deny.py",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "python3 /Users/example/other/hook.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
+`
+
+// TestCodexHooks_ReportsKeptPilotHooks checks that each kept pilot hook
+// gets one line on opts.Out, in a real run, a dry run and a no-change
+// rerun, and that the hook itself is kept.
+func TestCodexHooks_ReportsKeptPilotHooks(t *testing.T) {
+	tmp := t.TempDir()
+	path := filepath.Join(tmp, ".codex", "hooks.json")
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	require.NoError(t, os.WriteFile(path, []byte(pilotHooks), 0o644))
+	want := "codex hooks: kept pilot hook PreToolUse: python3 /Users/example/.codex/claude-migration/hooks/deny.py\n"
+
+	for _, dry := range []bool{true, false, false} {
+		var out bytes.Buffer
+		opts := UpsertOpts{Reporter: dryrun.NewNullReporter(), Out: &out, DryRun: dry}
+		require.NoError(t, CodexHooks(path, []byte(generatedHooks), tmp, opts, io.Discard))
+		assert.Equal(t, want, out.String(), "dry=%v", dry)
+	}
+	got, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Contains(t, hookCommands(t, got)["PreToolUse"], "python3 /Users/example/.codex/claude-migration/hooks/deny.py")
 }

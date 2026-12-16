@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/Nivl/config/internal/managedblock"
 )
@@ -17,6 +18,11 @@ import (
 // this repo's. It matches the generated "$HOME/.melvin/config/..." form
 // and the same path with $HOME expanded.
 const ownedHookMarker = "/.melvin/config/shared_config/"
+
+// pilotHookMarker is the path fragment of the old Codex pilot's hooks.
+// They are foreign to the merge and kept, and dropping them is the
+// user's call at cutover.
+const pilotHookMarker = "/.codex/claude-migration/"
 
 // CodexHooksRetrust is printed after hooks.json changes. Codex keys
 // hook trust by position in [hooks.state], so a changed list needs a
@@ -348,6 +354,11 @@ func ExpandHomeInHooks(generated []byte, home string) ([]byte, error) {
 // the hooks changed. When the merge equals the existing file once both
 // are re-encoded, nothing is written, so a file only formatted
 // differently is left alone and no re-trust is asked for.
+//
+// Before a write over an existing file, the original is copied to
+// <path>.<YYYYMMDDHHMMSS>.bkp, mode 0600, as CodexConfig does. Each
+// kept hook whose command contains pilotHookMarker gets one line on
+// opts.Out, dry run included, since dropping it is left to the user.
 func CodexHooks(path string, generated []byte, home string, opts UpsertOpts, out io.Writer) error {
 	expanded, err := ExpandHomeInHooks(generated, home)
 	if err != nil {
@@ -361,6 +372,9 @@ func CodexHooks(path string, generated []byte, home string, opts UpsertOpts, out
 	merged, err := MergeHooksJSON(existing, expanded)
 	if err != nil {
 		return fmt.Errorf("merge %s: %w", path, err)
+	}
+	if err := reportPilotHooks(merged, opts.Out); err != nil {
+		return fmt.Errorf("list pilot hooks in %s: %w", path, err)
 	}
 	if !missing {
 		root, err := decodeHooksRoot(existing, path)
@@ -382,6 +396,9 @@ func CodexHooks(path string, generated []byte, home string, opts UpsertOpts, out
 	}
 	perm := os.FileMode(0o644)
 	if !missing {
+		if _, err := writeNewPrivate(path, existing, time.Now()); err != nil {
+			return err
+		}
 		info, err := os.Stat(path)
 		if err != nil {
 			return fmt.Errorf("stat %s: %w", path, err)
@@ -394,5 +411,44 @@ func CodexHooks(path string, generated []byte, home string, opts UpsertOpts, out
 		return fmt.Errorf("write %s: %w", path, err)
 	}
 	_, _ = fmt.Fprintln(out, CodexHooksRetrust)
+	return nil
+}
+
+// reportPilotHooks prints one line on out for each hook in merged whose
+// command contains pilotHookMarker. A nil out prints nothing.
+func reportPilotHooks(merged []byte, out io.Writer) error {
+	if out == nil {
+		return nil
+	}
+	root, err := decodeHooksRoot(merged, "merged hooks.json")
+	if err != nil {
+		return err
+	}
+	events, err := hooksObject(root, "merged hooks.json")
+	if err != nil {
+		return err
+	}
+	for _, ev := range events {
+		groups, _ := ev.Value.([]any)
+		for _, g := range groups {
+			obj, ok := g.(jsonObject)
+			if !ok {
+				continue
+			}
+			v, _ := obj.get("hooks")
+			entries, _ := v.([]any)
+			for _, e := range entries {
+				entry, ok := e.(jsonObject)
+				if !ok {
+					continue
+				}
+				c, _ := entry.get("command")
+				cmd, ok := c.(string)
+				if ok && strings.Contains(cmd, pilotHookMarker) {
+					_, _ = fmt.Fprintf(out, "codex hooks: kept pilot hook %s: %s\n", ev.Key, cmd)
+				}
+			}
+		}
+	}
 	return nil
 }

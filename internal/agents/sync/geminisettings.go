@@ -29,6 +29,10 @@ func GeminiSettingsPath(home string) string {
 // settings.json, to (existing minus prevManaged) plus managed, sorted
 // and deduplicated.
 //
+// A user entry equal to a managed entry is adopted. It counts as
+// managed from then on, so it is removed when the generator later drops
+// it.
+//
 // Every other key keeps its value and its place. When permissions.allow
 // is already there, only the bytes of its array change, so the rest of
 // the file comes back byte for byte. When the list is already right,
@@ -273,7 +277,9 @@ func managedAllow(managedSettings []byte) ([]string, error) {
 // 0700 dir, with a -N suffix when that name is taken. Both files are
 // written as a tempfile plus rename. A path that matches a
 // target.DefaultProtected pattern is refused before it is read. In
-// dry-run the reporter gets the change and nothing is written.
+// dry-run the reporter gets the change and nothing is written. The
+// text the reporter gets has the trustedWorkspaces and gcp values
+// replaced by "***" (maskGeminiSettings).
 func GeminiSettings(path string, managedSettings []byte, stateDir string, opts UpsertOpts) error {
 	for _, pattern := range target.DefaultProtected() {
 		if target.MatchGlob(pattern, path) {
@@ -309,7 +315,7 @@ func GeminiSettings(path string, managedSettings []byte, stateDir string, opts U
 
 	settingsChanged := !bytes.Equal(merged, existing)
 	if settingsChanged {
-		opts.Reporter.FileChange(path, existing, merged, "gemini permissions merge")
+		opts.Reporter.FileChange(path, maskGeminiSettings(existing), maskGeminiSettings(merged), "gemini permissions merge")
 	} else {
 		opts.Reporter.FileNoOp(path, "gemini permissions in sync")
 	}
@@ -332,6 +338,55 @@ func GeminiSettings(path string, managedSettings []byte, stateDir string, opts U
 		return fmt.Errorf("write %s: %w", prevPath, err)
 	}
 	return nil
+}
+
+// geminiMaskedKeys are the top-level settings.json keys whose values
+// the dry-run diff hides. They hold workspace paths and cloud project
+// details, which the diff has no need to show.
+var geminiMaskedKeys = []string{"trustedWorkspaces", "gcp"}
+
+// maskGeminiSettings returns data with the value of each top-level
+// geminiMaskedKeys member replaced by "***", every other byte kept.
+// Text that does not parse as a JSON object is replaced whole, so a
+// broken file never reaches the diff unmasked. Empty data stays empty.
+func maskGeminiSettings(data []byte) []byte {
+	if len(bytes.TrimSpace(data)) == 0 {
+		return data
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return []byte("***\n")
+	}
+	type span struct{ start, end int }
+	var spans []span
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			return []byte("***\n")
+		}
+		start := int(dec.InputOffset())
+		for start < len(data) && (isJSONSpace(data[start]) || data[start] == ':') {
+			start++
+		}
+		if _, err := decodeOrdered(dec); err != nil {
+			return []byte("***\n")
+		}
+		if key, ok := tok.(string); ok && slices.Contains(geminiMaskedKeys, key) {
+			spans = append(spans, span{start, int(dec.InputOffset())})
+		}
+	}
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('}') {
+		return []byte("***\n")
+	}
+	out := make([]byte, 0, len(data))
+	last := 0
+	for _, s := range spans {
+		out = append(out, data[last:s.start]...)
+		out = append(out, `"***"`...)
+		last = s.end
+	}
+	return append(out, data[last:]...)
 }
 
 // writeGeminiSettings backs up the existing settings file into

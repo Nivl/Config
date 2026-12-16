@@ -31,6 +31,9 @@
 #   MELVIN_DRY_RUN             - propagated through re-exec; consumed by
 #                                Go's internal/cmd/setup.go to suppress
 #                                file writes and side-effecting shellouts
+#   MELVIN_AGENTS              - propagated through re-exec; consumed by
+#                                Go's internal/cmd/setup.go to pick the
+#                                agents setup syncs (default claude)
 #   _MELVIN_REEXECED           - internal; set by the re-exec branch
 
 set -e
@@ -167,6 +170,7 @@ else
         CLAUDE_MERGE_RESOLUTION="${CLAUDE_MERGE_RESOLUTION:-}" \
         INSTALL_FAILURE_RESOLUTION="${INSTALL_FAILURE_RESOLUTION:-}" \
         MELVIN_DRY_RUN="${MELVIN_DRY_RUN:-}" \
+        MELVIN_AGENTS="${MELVIN_AGENTS:-}" \
         zsh "$CONFIG_DIR/install.bootstrap.sh" "$@"
     fi
   fi

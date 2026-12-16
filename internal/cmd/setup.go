@@ -3,9 +3,11 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -24,7 +26,7 @@ import (
 )
 
 // newSetupCmd builds the `melvin-config setup` subcommand. The RunE
-// wrapper resolves all 8 config knobs (flag → env → fallback/prompt)
+// wrapper resolves every config knob (flag → env → fallback/prompt)
 // and passes the resulting values down via setupParams; the body
 // never touches process env.
 func newSetupCmd(cfg *appConfig) *cobra.Command {
@@ -43,6 +45,7 @@ func newSetupCmd(cfg *appConfig) *cobra.Command {
 	gitHost := cmd.Flags().String("git-host", "", "Git SSH host (overrides GIT_HOST env)")
 	dryRun := cmd.Flags().Bool("dry-run", false,
 		"preview changes without applying them (also MELVIN_DRY_RUN env)")
+	agents := cmd.Flags().String("agents", "", "comma list of agents to sync: claude,codex,gemini (overrides MELVIN_AGENTS env, default claude)")
 
 	cmd.RunE = func(cobraCmd *cobra.Command, _ []string) error {
 		p := setupParams{
@@ -76,6 +79,9 @@ func newSetupCmd(cfg *appConfig) *cobra.Command {
 		}
 		if p.gitHost, err = resolveString(cobraCmd, "git-host", "GIT_HOST", *gitHost, nil); err != nil {
 			return fmt.Errorf("resolve git-host flag: %w", err)
+		}
+		if p.agents, err = resolveAgents(cobraCmd, *agents); err != nil {
+			return err
 		}
 		resolvedDryRun, err := resolveBool(cobraCmd, "dry-run", "MELVIN_DRY_RUN", *dryRun, nil)
 		if err != nil {
@@ -117,6 +123,10 @@ type setupParams struct {
 	devRoot string
 	gitOrg  string
 	gitHost string
+	// agents is the resolved MELVIN_AGENTS list. nil means
+	// defaultAgents. claude means the legacy Claude sync. Each other
+	// agent is synced after it when its home dir exists.
+	agents []string
 }
 
 // brewPrefixFallback shells out to `brew --prefix` when
@@ -133,11 +143,28 @@ func brewPrefixFallback(ctx context.Context) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
+// warnIfGeneratedStale prints one warning line on w when a generated
+// agent file is stale or the check itself fails, with a pointer to the
+// command that fixes it. It prints nothing when every file is current.
+func warnIfGeneratedStale(cfg *appConfig, configDir string, w io.Writer) {
+	stale, err := cfg.checkGenerated(configDir)
+	switch {
+	case err != nil:
+		_, _ = fmt.Fprintf(w, "warning: could not check the generated agent files (%v). Run `melvin-config agents generate --check` for details.\n", err)
+	case len(stale) > 0:
+		_, _ = fmt.Fprintf(w, "warning: %d generated agent files are stale. Run `melvin-config agents generate` to rebuild them.\n", len(stale))
+	}
+}
+
 // setupCmd is the body of `melvin-config setup`. In order, it:
 //
 //	resolves user inputs (internal/userinput);
 //	installs packages (internal/packages + brew);
-//	runs the full claude config sync (internal/claude/sync);
+//	runs the full legacy claude config sync (internal/claude/sync)
+//	  when claude is in p.agents;
+//	warns when a generated agent file is stale (never fails);
+//	syncs each other agent in p.agents whose home dir exists
+//	  (internal/agents/sync);
 //	copies dotfiles + generates config files (internal/dotfiles,
 //	  internal/configgen);
 //	performs final application setup — SetupSSH + SetupGitHub
@@ -208,26 +235,55 @@ func setupCmd(ctx context.Context, cfg *appConfig, p setupParams) error {
 	// Run the full claude config sync. Sync owns precommit hook
 	// install, both modes, and last-sync-commit advancement.
 	cfg.reporter.Section("claude sync")
-	claudePaths, err := resolveClaudePaths(cfg)
-	if err != nil {
-		return fmt.Errorf("resolve claude paths: %w", err)
+	agents := p.agents
+	if len(agents) == 0 {
+		agents = []string{defaultAgents}
 	}
 	mode := sync.ModeCopy
 	if personal {
 		mode = sync.ModeSymlink
 	}
-	// Progress lines, prompts, and warnings go to stderr.
-	claudePrompter := prompt.NewPrompter(claudePaths, stdin, stderr, p.mergeResolution,
-		cfg.dryRun, cfg.reporter)
-	_, err = cfg.newClaudeSync(ctx, claudePaths, sync.Options{
-		Mode:     mode,
-		Out:      stderr,
-		Prompter: claudePrompter,
-		DryRun:   cfg.dryRun,
-		Reporter: cfg.reporter,
-	})
-	if err != nil {
-		return fmt.Errorf("claude sync: %w", err)
+	if slices.Contains(agents, agentClaude) {
+		claudePaths, err := resolveClaudePaths(cfg)
+		if err != nil {
+			return fmt.Errorf("resolve claude paths: %w", err)
+		}
+		// Progress lines, prompts, and warnings go to stderr.
+		claudePrompter := prompt.NewPrompter(claudePaths, stdin, stderr, p.mergeResolution,
+			cfg.dryRun, cfg.reporter)
+		_, err = cfg.newClaudeSync(ctx, claudePaths, sync.Options{
+			Mode:     mode,
+			Out:      stderr,
+			Prompter: claudePrompter,
+			DryRun:   cfg.dryRun,
+			Reporter: cfg.reporter,
+		})
+		if err != nil {
+			return fmt.Errorf("claude sync: %w", err)
+		}
+	} else {
+		_, _ = fmt.Fprintln(stderr, "claude: not in MELVIN_AGENTS, skipping the Claude sync")
+	}
+
+	// A stale generated file is a warning here, never a failure. CI and
+	// `agents generate --check` are where staleness fails.
+	warnIfGeneratedStale(cfg, configDir, stderr)
+
+	if others := slices.DeleteFunc(slices.Clone(agents), func(a string) bool { return a == agentClaude }); len(others) > 0 {
+		cfg.reporter.Section("agents sync")
+		for _, name := range others {
+			run := agentRun{
+				name:            name,
+				home:            home,
+				configDir:       configDir,
+				mergeResolution: p.mergeResolution,
+				mode:            mode,
+				newLayout:       false,
+			}
+			if err := syncAgent(ctx, cfg, run); err != nil {
+				return fmt.Errorf("agents sync: %w", err)
+			}
+		}
 	}
 
 	// Copy dotfiles + write the materialized config files.

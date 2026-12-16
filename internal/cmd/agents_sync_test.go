@@ -1,0 +1,411 @@
+package cmd
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	agentsync "github.com/Nivl/config/internal/agents/sync"
+	"github.com/Nivl/config/internal/claude/sync"
+	"github.com/Nivl/config/internal/claude/sync/state"
+	"github.com/Nivl/config/internal/dryrun"
+	"github.com/Nivl/config/internal/iox"
+)
+
+// todaySections is the setup phase list with only the legacy Claude
+// sync, as setup ran before MELVIN_AGENTS existed.
+var todaySections = []string{"packages", "claude sync", "dotfiles", "configgen", "appsetup"}
+
+// syncRecorder records what the two sync factories were asked to do.
+type syncRecorder struct {
+	legacyPaths []state.Paths
+	legacyModes []sync.Mode
+	targets     []agentsync.Target
+}
+
+// install points cfg's sync factories at r.
+func (r *syncRecorder) install(cfg *appConfig) {
+	cfg.newClaudeSync = func(_ context.Context, p state.Paths, opts sync.Options) (sync.Summary, error) {
+		r.legacyPaths = append(r.legacyPaths, p)
+		r.legacyModes = append(r.legacyModes, opts.Mode)
+		return sync.Summary{}, nil
+	}
+	cfg.newAgentSync = func(_ context.Context, t agentsync.Target, _ agentsync.Options) (agentsync.Summary, error) {
+		r.targets = append(r.targets, t)
+		return agentsync.Summary{}, nil
+	}
+}
+
+// names returns the name of each target the engine was given.
+func (r *syncRecorder) names() []string {
+	out := make([]string, 0, len(r.targets))
+	for i := range r.targets {
+		out = append(out, r.targets[i].Name)
+	}
+	return out
+}
+
+// clearSetupEnv blanks every env var setup and `agents sync` read, so
+// the machine running the tests cannot steer them.
+func clearSetupEnv(t *testing.T) {
+	t.Helper()
+	for _, name := range []string{
+		"MELVIN_AGENTS", "MELVIN_DRY_RUN", "CLAUDE_MERGE_RESOLUTION",
+		"INSTALL_FAILURE_RESOLUTION", "PERSONAL_COMPUTER", "HOMEBREW_PREFIX",
+		"DEV_ROOT", "GIT_CLONE_USER_NAME", "GIT_HOST",
+	} {
+		t.Setenv(name, "")
+	}
+}
+
+// runSetupRunE runs the real `setup` command, flag resolution
+// included, over the orchestration fixture. Every prompt is answered
+// by a flag.
+func runSetupRunE(t *testing.T, f *orchestrationFixture, args ...string) error {
+	t.Helper()
+	cmd := newSetupCmd(f.cfg)
+	cmd.SilenceErrors = true
+	cmd.SilenceUsage = true
+	cmd.SetOut(io.Discard)
+	cmd.SetErr(io.Discard)
+	cmd.SetArgs(append([]string{
+		"--personal=false", "--dev-root", "/x", "--git-org", "Acme",
+		"--git-host", "git@github.com", "--homebrew-prefix", "/opt/homebrew",
+	}, args...))
+	return cmd.ExecuteContext(context.Background())
+}
+
+// copyRepoFiles copies each repo-relative file from this checkout into
+// configDir.
+func copyRepoFiles(t *testing.T, configDir string, rels ...string) {
+	t.Helper()
+	repo, err := filepath.Abs("../..")
+	require.NoError(t, err)
+	for _, rel := range rels {
+		data, err := os.ReadFile(filepath.Join(repo, rel))
+		require.NoError(t, err, rel)
+		dst := filepath.Join(configDir, rel)
+		require.NoError(t, os.MkdirAll(filepath.Dir(dst), 0o755))
+		require.NoError(t, os.WriteFile(dst, data, 0o644))
+	}
+}
+
+// codexManagedFiles are the generated Codex files the sync writes into
+// ~/.codex outside the engine.
+var codexManagedFiles = []string{"shared_config/.codex/config.managed.toml", "shared_config/.codex/hooks.managed.json"}
+
+// mkdirs creates each dir under root.
+func mkdirs(t *testing.T, root string, rels ...string) {
+	t.Helper()
+	for _, rel := range rels {
+		require.NoError(t, os.MkdirAll(filepath.Join(root, rel), 0o755))
+	}
+}
+
+// TestSetup_DefaultAgentsRunsOnlyLegacyClaude pins the default: with
+// MELVIN_AGENTS unset and no --agents, setup runs exactly the legacy
+// Claude sync, the same paths and mode as before, the same phases, and
+// nothing else. ~/.codex and ~/.gemini exist and stay empty, the engine
+// for the other targets is never called, and stderr names no other
+// agent.
+func TestSetup_DefaultAgentsRunsOnlyLegacyClaude(t *testing.T) {
+	clearSetupEnv(t)
+	f := makeOrchestrationFixture(t)
+	var rec syncRecorder
+	rec.install(f.cfg)
+	var stderr bytes.Buffer
+	f.cfg.streams.Err = &stderr
+	mkdirs(t, f.home, ".codex", ".gemini")
+
+	require.NoError(t, runSetupRunE(t, f))
+
+	require.Len(t, rec.legacyPaths, 1)
+	assert.Equal(t, state.NewPaths(f.configDir, f.home), rec.legacyPaths[0])
+	assert.Equal(t, []sync.Mode{sync.ModeCopy}, rec.legacyModes)
+	assert.Empty(t, rec.targets, "no other target may run by default")
+	assert.Equal(t, todaySections, f.reporter.sections)
+	for _, word := range []string{"codex", "gemini", "agents", "warning", "MELVIN_AGENTS"} {
+		assert.NotContains(t, stderr.String(), word)
+	}
+	for _, dir := range []string{".codex", ".gemini"} {
+		entries, err := os.ReadDir(filepath.Join(f.home, dir))
+		require.NoError(t, err)
+		assert.Empty(t, entries, dir)
+	}
+	_, err := os.Stat(filepath.Join(f.configDir, "shared_config", ".sync-state"))
+	assert.ErrorIs(t, err, os.ErrNotExist, "no new state dir in the repo")
+}
+
+// TestSetup_AgentsEnvAddsCodex sets MELVIN_AGENTS=claude,codex. Setup
+// runs the legacy Claude sync, then the Codex target, then writes
+// ~/.codex/config.toml and ~/.codex/hooks.json from the generated
+// files, with $HOME expanded and the re-trust line printed once.
+func TestSetup_AgentsEnvAddsCodex(t *testing.T) {
+	clearSetupEnv(t)
+	t.Setenv("MELVIN_AGENTS", "claude,codex")
+	f := makeOrchestrationFixture(t)
+	var rec syncRecorder
+	rec.install(f.cfg)
+	var stderr bytes.Buffer
+	f.cfg.streams.Err = &stderr
+	mkdirs(t, f.home, ".codex")
+	copyRepoFiles(t, f.configDir, codexManagedFiles...)
+
+	require.NoError(t, runSetupRunE(t, f))
+
+	assert.Len(t, rec.legacyPaths, 1)
+	assert.Equal(t, []string{"codex"}, rec.names())
+	assert.Equal(t, filepath.Join(f.home, ".codex"), rec.targets[0].HomeDir)
+	assert.Equal(t, []string{"packages", "claude sync", "agents sync", "dotfiles", "configgen", "appsetup"}, f.reporter.sections)
+
+	config, err := os.ReadFile(filepath.Join(f.home, ".codex", "config.toml"))
+	require.NoError(t, err)
+	managed, err := os.ReadFile(filepath.Join(f.configDir, "shared_config", ".codex", "config.managed.toml"))
+	require.NoError(t, err)
+	assert.Contains(t, string(config), strings.TrimRight(string(managed), "\n"))
+	hooks, err := os.ReadFile(filepath.Join(f.home, ".codex", "hooks.json"))
+	require.NoError(t, err)
+	assert.NotContains(t, string(hooks), "$HOME")
+	assert.Contains(t, string(hooks), f.home+"/.melvin/config/shared_config/")
+	assert.Equal(t, 1, strings.Count(stderr.String(), agentsync.CodexHooksRetrust))
+}
+
+// TestSetup_FlagWinsOverEnv sets MELVIN_AGENTS=claude,gemini and
+// passes --agents codex. Only codex runs: no legacy Claude sync, no
+// Gemini, and a note says Claude was skipped.
+func TestSetup_FlagWinsOverEnv(t *testing.T) {
+	clearSetupEnv(t)
+	t.Setenv("MELVIN_AGENTS", "claude,gemini")
+	f := makeOrchestrationFixture(t)
+	var rec syncRecorder
+	rec.install(f.cfg)
+	var stderr bytes.Buffer
+	f.cfg.streams.Err = &stderr
+	mkdirs(t, f.home, ".codex", ".gemini")
+	copyRepoFiles(t, f.configDir, codexManagedFiles...)
+
+	require.NoError(t, runSetupRunE(t, f, "--agents", "codex"))
+
+	assert.Empty(t, rec.legacyPaths)
+	assert.Equal(t, []string{"codex"}, rec.names())
+	assert.Contains(t, stderr.String(), "claude: not in MELVIN_AGENTS, skipping the Claude sync")
+}
+
+// TestSetup_MissingHomeSkipped lists every agent on a home with no
+// ~/.codex and no ~/.gemini. Each is skipped with one line, the
+// engine never runs for them, and setup finishes.
+func TestSetup_MissingHomeSkipped(t *testing.T) {
+	f := makeOrchestrationFixture(t)
+	var rec syncRecorder
+	rec.install(f.cfg)
+	var stderr bytes.Buffer
+	f.cfg.streams.Err = &stderr
+	p := orchestrationParams()
+	p.agents = []string{"claude", "codex", "gemini"}
+
+	require.NoError(t, setupCmd(context.Background(), f.cfg, p))
+
+	assert.Len(t, rec.legacyPaths, 1)
+	assert.Empty(t, rec.targets)
+	assert.Contains(t, stderr.String(), "codex: "+filepath.Join(f.home, ".codex")+" does not exist, skipping\n")
+	assert.Contains(t, stderr.String(), "gemini: "+filepath.Join(f.home, ".gemini")+" does not exist, skipping\n")
+	assert.Equal(t, []string{"packages", "claude sync", "agents sync", "dotfiles", "configgen", "appsetup"}, f.reporter.sections)
+}
+
+// TestSetup_StaleGeneratedWarnsAndContinues checks that a stale
+// generated file, or a check that cannot run, prints one warning with
+// a pointer to the fix and lets setup finish every phase.
+func TestSetup_StaleGeneratedWarnsAndContinues(t *testing.T) {
+	cases := map[string]struct {
+		check func(string) ([]staleFile, error)
+		want  string
+	}{
+		"stale": {
+			check: func(string) ([]staleFile, error) { return make([]staleFile, 2), nil },
+			want:  "warning: 2 generated agent files are stale. Run `melvin-config agents generate` to rebuild them.\n",
+		},
+		"check fails": {
+			check: func(string) ([]staleFile, error) { return nil, errors.New("read x: boom") },
+			want:  "warning: could not check the generated agent files (read x: boom). Run `melvin-config agents generate --check` for details.\n",
+		},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := makeOrchestrationFixture(t)
+			var stderr bytes.Buffer
+			f.cfg.streams.Err = &stderr
+			var gotDir string
+			f.cfg.checkGenerated = func(dir string) ([]staleFile, error) {
+				gotDir = dir
+				return c.check(dir)
+			}
+
+			require.NoError(t, setupCmd(context.Background(), f.cfg, orchestrationParams()))
+
+			assert.Equal(t, f.configDir, gotDir)
+			assert.Equal(t, 1, strings.Count(stderr.String(), c.want))
+			assert.Equal(t, todaySections, f.reporter.sections)
+		})
+	}
+}
+
+// newAgentsSyncFixture returns a cfg for `agents sync` over a temp
+// home and config dir, with recording sync factories.
+func newAgentsSyncFixture(t *testing.T) (cfg *appConfig, rec *syncRecorder, stderr *bytes.Buffer, home string) {
+	t.Helper()
+	clearSetupEnv(t)
+	home = t.TempDir()
+	t.Setenv("HOME", home)
+	stderr = &bytes.Buffer{}
+	cfg = &appConfig{
+		streams:        iox.Streams{In: strings.NewReader(""), Out: io.Discard, Err: stderr},
+		reporter:       dryrun.NewNullReporter(),
+		configDir:      t.TempDir(),
+		checkGenerated: func(string) ([]staleFile, error) { return nil, nil },
+	}
+	rec = &syncRecorder{legacyPaths: nil, legacyModes: nil, targets: nil}
+	rec.install(cfg)
+	return cfg, rec, stderr, home
+}
+
+// runAgentsSync runs `agents sync` with args.
+func runAgentsSync(cfg *appConfig, args ...string) error {
+	cmd := newAgentsCmd(cfg)
+	cmd.SilenceErrors = true
+	cmd.SilenceUsage = true
+	cmd.SetOut(io.Discard)
+	cmd.SetErr(io.Discard)
+	cmd.SetArgs(append([]string{"sync"}, args...))
+	return cmd.ExecuteContext(context.Background())
+}
+
+// TestAgentsSync_ClaudeNewLayoutRequiresFlag checks that claude means
+// the legacy sync unless --agent claude and --new-layout are both
+// given, and that --new-layout without an explicit --agent claude is
+// refused before anything runs.
+func TestAgentsSync_ClaudeNewLayoutRequiresFlag(t *testing.T) {
+	t.Run("claude alone is legacy", func(t *testing.T) {
+		cfg, rec, _, home := newAgentsSyncFixture(t)
+		require.NoError(t, runAgentsSync(cfg, "--agent", "claude"))
+		require.Len(t, rec.legacyPaths, 1)
+		assert.Equal(t, state.NewPaths(cfg.configDir, home), rec.legacyPaths[0])
+		assert.Empty(t, rec.targets)
+	})
+	t.Run("default is legacy", func(t *testing.T) {
+		cfg, rec, _, _ := newAgentsSyncFixture(t)
+		require.NoError(t, runAgentsSync(cfg))
+		assert.Len(t, rec.legacyPaths, 1)
+		assert.Empty(t, rec.targets)
+	})
+	t.Run("new layout with --agent claude", func(t *testing.T) {
+		cfg, rec, _, home := newAgentsSyncFixture(t)
+		require.NoError(t, runAgentsSync(cfg, "--agent", "claude", "--new-layout"))
+		assert.Empty(t, rec.legacyPaths)
+		require.Len(t, rec.targets, 1)
+		assert.Equal(t, agentsync.ClaudeTarget(cfg.configDir, home), rec.targets[0])
+	})
+	for name, setup := range map[string]struct {
+		env  string
+		args []string
+	}{
+		"new layout alone":            {env: "", args: []string{"--new-layout"}},
+		"new layout from env":         {env: "claude", args: []string{"--new-layout"}},
+		"new layout from --agents":    {env: "", args: []string{"--agents", "claude", "--new-layout"}},
+		"new layout with other agent": {env: "", args: []string{"--agent", "codex", "--new-layout"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg, rec, _, _ := newAgentsSyncFixture(t)
+			t.Setenv("MELVIN_AGENTS", setup.env)
+			err := runAgentsSync(cfg, setup.args...)
+			require.ErrorIs(t, err, errNewLayoutNeedsClaude)
+			assert.Empty(t, rec.legacyPaths)
+			assert.Empty(t, rec.targets)
+		})
+	}
+}
+
+// TestAgentsSync_RepeatedAgentFlag syncs codex and gemini from two
+// --agent flags, in order. A second run changes nothing in hooks.json,
+// so it does not ask for a re-trust again.
+func TestAgentsSync_RepeatedAgentFlag(t *testing.T) {
+	cfg, rec, stderr, home := newAgentsSyncFixture(t)
+	t.Setenv("MELVIN_AGENTS", "claude")
+	mkdirs(t, home, ".codex", ".gemini")
+	copyRepoFiles(t, cfg.configDir, append(codexManagedFiles, "shared_config/.gemini/settings.managed.json")...)
+
+	require.NoError(t, runAgentsSync(cfg, "--agent", "codex", "--agent", "gemini"))
+	assert.Empty(t, rec.legacyPaths, "--agent replaces the env list")
+	assert.Equal(t, []string{"codex", "gemini"}, rec.names())
+	assert.Equal(t, 1, strings.Count(stderr.String(), agentsync.CodexHooksRetrust))
+
+	stderr.Reset()
+	require.NoError(t, runAgentsSync(cfg, "--agent", "codex"))
+	assert.NotContains(t, stderr.String(), agentsync.CodexHooksRetrust)
+}
+
+// TestAgentsSync_DryRunWritesNothingAndMasks runs codex and gemini in
+// dry-run over existing config files. Neither file changes, no
+// backup appears, and the trustedWorkspaces and gcp values never reach
+// the diff.
+func TestAgentsSync_DryRunWritesNothingAndMasks(t *testing.T) {
+	cfg, rec, stderr, home := newAgentsSyncFixture(t)
+	mkdirs(t, home, ".codex", ".gemini/antigravity-cli")
+	copyRepoFiles(t, cfg.configDir, codexManagedFiles...)
+	geminiManaged := filepath.Join(cfg.configDir, "shared_config", ".gemini", "settings.managed.json")
+	require.NoError(t, os.MkdirAll(filepath.Dir(geminiManaged), 0o755))
+	require.NoError(t, os.WriteFile(geminiManaged, []byte(`{"permissions":{"allow":["command(git status)"]}}`+"\n"), 0o644))
+	codexConfig := filepath.Join(home, ".codex", "config.toml")
+	require.NoError(t, os.WriteFile(codexConfig, []byte("model = \"example\"\n"), 0o600))
+	geminiSettings := agentsync.GeminiSettingsPath(home)
+	settingsBody := `{"gcp":{"project":"SENTINEL-GCP"},"permissions":{"allow":[]},"trustedWorkspaces":["/Users/SENTINEL-TW"]}` + "\n"
+	require.NoError(t, os.WriteFile(geminiSettings, []byte(settingsBody), 0o600))
+
+	require.NoError(t, runAgentsSync(cfg, "--agent", "codex", "--agent", "gemini", "--dry-run"))
+
+	assert.Equal(t, []string{"codex", "gemini"}, rec.names())
+	for _, tg := range rec.targets {
+		assert.Equal(t, filepath.Join(cfg.configDir, "shared_config", ".sync-state", tg.Name), tg.StateDir)
+	}
+	got, err := os.ReadFile(codexConfig)
+	require.NoError(t, err)
+	assert.Equal(t, "model = \"example\"\n", string(got))
+	got, err = os.ReadFile(geminiSettings)
+	require.NoError(t, err)
+	assert.Equal(t, settingsBody, string(got))
+	_, err = os.Stat(filepath.Join(home, ".codex", "hooks.json"))
+	require.ErrorIs(t, err, os.ErrNotExist)
+	backups, err := filepath.Glob(codexConfig + ".*.bkp")
+	require.NoError(t, err)
+	assert.Empty(t, backups)
+	_, err = os.Stat(filepath.Join(cfg.configDir, "shared_config", ".sync-state"))
+	require.ErrorIs(t, err, os.ErrNotExist, "dry-run writes no state")
+
+	out := stderr.String()
+	assert.Contains(t, out, `"gcp":"***"`)
+	assert.Contains(t, out, `"trustedWorkspaces":"***"`)
+	assert.NotContains(t, out, "SENTINEL")
+	assert.NotContains(t, out, agentsync.CodexHooksRetrust)
+}
+
+// TestParseAgents covers the list parser: spaces, repeats and empty
+// entries are dropped, and an unknown name or an empty list is refused.
+func TestParseAgents(t *testing.T) {
+	got, err := parseAgents([]string{" codex, claude,,codex ", "gemini"})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"codex", "claude", "gemini"}, got)
+
+	_, err = parseAgents([]string{"claude,cursor"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "cursor")
+
+	_, err = parseAgents([]string{" , "})
+	require.Error(t, err)
+}

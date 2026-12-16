@@ -283,3 +283,38 @@ func TestGeminiSettings_CommittedManagedFile(t *testing.T) {
 	_, err = managedAllow(b)
 	require.NoError(t, err)
 }
+
+// TestGeminiSettings_DryRunMasksTrustedWorkspacesAndGcp checks that a
+// dry-run diff of settings.json shows *** for the trustedWorkspaces and
+// gcp values, on the removed and the added side, while every other key
+// and value stays visible. The file is one line, so the whole of it is
+// in the changed lines.
+func TestGeminiSettings_DryRunMasksTrustedWorkspacesAndGcp(t *testing.T) {
+	original := `{"gcp":{"project":"SENTINEL-GCP"},"model":"visible-model","permissions":{"allow":["command(a)"]},"trustedWorkspaces":["/Users/SENTINEL-TW"]}` + "\n"
+	path, stateDir := newGeminiSettingsFixture(t, original)
+
+	var report bytes.Buffer
+	dry := UpsertOpts{Reporter: dryrun.NewReporter(&report), Out: nil, DryRun: true}
+	require.NoError(t, GeminiSettings(path, managedSettings("command(b)"), stateDir, dry))
+
+	assertUntouched(t, path, original)
+	got := report.String()
+	assert.NotContains(t, got, "SENTINEL")
+	assert.Contains(t, got, `-{"gcp":"***","model":"visible-model","permissions":{"allow":["command(a)"]},"trustedWorkspaces":"***"}`)
+	assert.Contains(t, got, `"gcp":"***","model":"visible-model","permissions":{"allow":[`)
+	assert.Contains(t, got, `"command(b)"`)
+	assert.Contains(t, got, `"trustedWorkspaces":"***"}`)
+}
+
+// TestMaskGeminiSettings covers the masker's edge cases: an indented
+// file keeps every byte outside the masked values, a nested key of the
+// same name is left alone, and text that is not a JSON object is
+// replaced whole.
+func TestMaskGeminiSettings(t *testing.T) {
+	in := "{\n  \"gcp\": {\n    \"project\": \"p\"\n  },\n  \"model\": {\"gcp\": \"nested\"},\n  \"trustedWorkspaces\": [\n    \"/a\"\n  ]\n}\n"
+	want := "{\n  \"gcp\": \"***\",\n  \"model\": {\"gcp\": \"nested\"},\n  \"trustedWorkspaces\": \"***\"\n}\n"
+	assert.Equal(t, want, string(maskGeminiSettings([]byte(in))))
+	assert.Equal(t, "***\n", string(maskGeminiSettings([]byte(`["gcp", "x"]`))))
+	assert.Equal(t, "***\n", string(maskGeminiSettings([]byte(`{"gcp": "SENTINEL"`))))
+	assert.Empty(t, maskGeminiSettings(nil))
+}

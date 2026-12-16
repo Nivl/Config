@@ -45,6 +45,7 @@ func newAgentsCmd(cfg *appConfig) *cobra.Command {
 		Short: "Manage the shared multi-agent config under shared_config/.agents",
 	}
 	cmd.AddCommand(newAgentsGenerateCmd(cfg))
+	cmd.AddCommand(newAgentsSyncCmd(cfg))
 	return cmd
 }
 
@@ -74,11 +75,7 @@ func agentsGenerate(_ context.Context, cfg *appConfig, p agentsGenerateParams) e
 	if err != nil {
 		return err
 	}
-	outputs, err := buildAgentOutputs(filepath.Join(configDir, "shared_config"))
-	if err != nil {
-		return err
-	}
-	stale, err := staleOutputs(configDir, outputs)
+	stale, err := generatedStale(configDir)
 	if err != nil {
 		return err
 	}
@@ -104,6 +101,17 @@ func agentsGenerate(_ context.Context, cfg *appConfig, p agentsGenerateParams) e
 		}
 	}
 	return nil
+}
+
+// generatedStale builds every generated file from the sources under
+// configDir and returns the ones whose bytes on disk differ, sorted by
+// path. It writes nothing.
+func generatedStale(configDir string) ([]staleFile, error) {
+	outputs, err := buildAgentOutputs(filepath.Join(configDir, "shared_config"))
+	if err != nil {
+		return nil, err
+	}
+	return staleOutputs(configDir, outputs)
 }
 
 // staleFile is one generated file whose on-disk bytes differ from the sources.

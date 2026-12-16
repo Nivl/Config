@@ -96,6 +96,11 @@ type Target struct {
 	// home dir's parent and would load a sibling backup as a real
 	// entry, as Antigravity does with a .bkp dir under plugins/.
 	BackupInStateDir bool
+	// Legacy marks the frozen Claude sync that runs from
+	// shared_config/.claude. It keeps the "claude_setup:" progress
+	// prefix and the original state-dir README, and it is exempt from
+	// the check that refuses a home path linked into the config repo.
+	Legacy bool
 }
 
 // DefaultProtected returns the patterns every target protects: agent
@@ -152,6 +157,7 @@ func ClaudeLegacy(configDir, home string) Target {
 		LinkEntries:      false,
 		BackupFirstSync:  false,
 		BackupInStateDir: false,
+		Legacy:           true,
 	}
 }
 
@@ -174,6 +180,7 @@ func newTarget(name, configDir, home, homeSubdir string, items []Item) Target {
 		LinkEntries:      true,
 		BackupFirstSync:  true,
 		BackupInStateDir: false,
+		Legacy:           false,
 	}
 }
 
@@ -239,6 +246,15 @@ func Claude(configDir, home string) Target {
 	})
 	t.LegacyStateDir = ClaudeLegacy(configDir, home).StateDir
 	return t
+}
+
+// Label is the prefix of the engine's progress lines for t. The legacy
+// target keeps "claude_setup", which the sync has always printed.
+func (t Target) Label() string {
+	if t.Legacy {
+		return "claude_setup"
+	}
+	return t.Name
 }
 
 // Validate returns an error wrapping ErrInvalidTarget when t cannot be

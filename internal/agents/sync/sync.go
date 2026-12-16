@@ -76,7 +76,10 @@ type Options struct {
 // ErrInvalidTarget. An item whose HomeRel is protected fails the whole
 // run with ErrProtectedPath. Both happen before anything is read or
 // written. A protected path inside a linked or merged dir is skipped
-// with a line on opts.Out instead.
+// with a line on opts.Out instead. On a target that is not Legacy,
+// a home path that is a symlink into the config repo fails the run
+// with ErrHomeLinksIntoRepo, also before anything is written. See
+// checkRepoLinkedHome.
 //
 // Module activation gates:
 //   - If `git` is not on PATH, print warning and return empty Summary.
@@ -93,6 +96,9 @@ func Sync(ctx context.Context, t Target, opts Options) (Summary, error) {
 			return Summary{}, fmt.Errorf("check item: %w", err)
 		}
 	}
+	if err := checkRepoLinkedHome(t); err != nil {
+		return Summary{}, err
+	}
 	paths := state.PathsFor(t)
 
 	// opts.Out must be non-nil; the cmd layer wires it from
@@ -103,8 +109,8 @@ func Sync(ctx context.Context, t Target, opts Options) (Summary, error) {
 	reporter := opts.Reporter
 	// Gate 1: git binary present.
 	if _, err := exec.LookPath("git"); err != nil {
-		fmt.Fprintln(out, "claude_setup: git not found, skipping") //nolint:errcheck // progress output to io.Writer
-		return Summary{}, nil                                      //nolint:nilerr // missing git is an activation gate, not a propagated error
+		fmt.Fprintf(out, "%s: git not found, skipping\n", t.Label()) //nolint:errcheck // progress output to io.Writer
+		return Summary{}, nil                                        //nolint:nilerr // missing git is an activation gate, not a propagated error
 	}
 
 	// Gate 2: every item's repo parent dir exists. It runs per item
@@ -114,8 +120,8 @@ func Sync(ctx context.Context, t Target, opts Options) (Summary, error) {
 		dir := filepath.Dir(paths.RepoPath(item.HomeRel))
 		info, err := os.Stat(dir)
 		if err != nil || !info.IsDir() {
-			fmt.Fprintf(out, "claude_setup: %s does not exist, skipping\n", dir) //nolint:errcheck // progress output to io.Writer
-			return Summary{}, nil                                                //nolint:nilerr // a missing repo dir is an activation gate, not a propagated error
+			fmt.Fprintf(out, "%s: %s does not exist, skipping\n", t.Label(), dir) //nolint:errcheck // progress output to io.Writer
+			return Summary{}, nil                                                 //nolint:nilerr // a missing repo dir is an activation gate, not a propagated error
 		}
 	}
 
@@ -192,7 +198,7 @@ func Sync(ctx context.Context, t Target, opts Options) (Summary, error) {
 	// pointer alone and emit a stderr warning. Otherwise overwrite
 	// with the HEAD SHA.
 	if hadSkips {
-		fmt.Fprint(out, "claude_setup: leaving last-sync-commit unchanged due to skipped conflicts\n") //nolint:errcheck // progress output to io.Writer
+		fmt.Fprintf(out, "%s: leaving last-sync-commit unchanged due to skipped conflicts\n", t.Label()) //nolint:errcheck // progress output to io.Writer
 	} else {
 		if err := AdvanceLastSyncCommit(ctx, paths, git, opts.DryRun, reporter); err != nil {
 			return Summary{}, fmt.Errorf("advance last-sync commit: %w", err)

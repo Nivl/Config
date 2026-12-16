@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 
+	agentsync "github.com/Nivl/config/internal/agents/sync"
 	"github.com/Nivl/config/internal/appsetup"
 	"github.com/Nivl/config/internal/brew"
 	"github.com/Nivl/config/internal/claude/sync"
@@ -36,6 +37,14 @@ type appConfig struct { //nolint:govet // fieldalignment: logical grouping (stre
 	// wrapper around sync.Sync; tests substitute a stub. Same
 	// pattern as newBrewRunner above.
 	newClaudeSync func(ctx context.Context, paths state.Paths, opts sync.Options) (sync.Summary, error)
+	// newAgentSync runs the sync engine for one target other than the
+	// legacy Claude one. Defaults to agentsync.Sync; tests substitute a
+	// stub.
+	newAgentSync func(ctx context.Context, t agentsync.Target, opts agentsync.Options) (agentsync.Summary, error)
+	// checkGenerated returns the generated agent files under configDir
+	// that differ from what the sources produce. Defaults to
+	// generatedStale; tests substitute a stub.
+	checkGenerated func(configDir string) ([]staleFile, error)
 	// newAppRunner is the appsetup.CmdRunner factory used by
 	// SetupSSH + SetupGitHub. Defaults to appsetup.NewCmdRunner;
 	// tests substitute a FakeCmdRunner from appsetup/appsetuptest.
@@ -96,6 +105,8 @@ func NewRoot(version, cwd string, streams iox.Streams) *cobra.Command {
 		streams:            streams,
 		newBrewRunner:      brew.NewRunner,
 		newClaudeSync:      sync.Sync,
+		newAgentSync:       agentsync.Sync,
+		checkGenerated:     generatedStale,
 		newAppRunner:       appsetup.NewCmdRunner,
 		newConfiggenRunner: configgen.NewCmdRunner,
 		dryRun:             false,
@@ -173,6 +184,23 @@ func resolveString(cmd *cobra.Command, flagName, envName, flagValue string, fall
 		return "", nil
 	}
 	return fallback()
+}
+
+// resolveAgents resolves the agent list of setup and `agents sync`:
+// the --agents flag, else MELVIN_AGENTS, else defaultAgents. The value
+// is a comma list parsed by parseAgents.
+func resolveAgents(cmd *cobra.Command, flagValue string) ([]string, error) {
+	raw, err := resolveString(cmd, "agents", "MELVIN_AGENTS", flagValue, func() (string, error) {
+		return defaultAgents, nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("resolve agents flag: %w", err)
+	}
+	agents, err := parseAgents([]string{raw})
+	if err != nil {
+		return nil, fmt.Errorf("parse agents %q: %w", raw, err)
+	}
+	return agents, nil
 }
 
 // newVersionCmd builds the `melvin-config version` subcommand.

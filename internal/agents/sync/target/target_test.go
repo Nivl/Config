@@ -82,6 +82,19 @@ func TestDefaultProtected_OnEveryTarget(t *testing.T) {
 	}
 }
 
+// TestLegacy_OnlyOnClaudeLegacy pins Legacy and the progress label:
+// claude_setup for the legacy target, the target name for the rest.
+func TestLegacy_OnlyOnClaudeLegacy(t *testing.T) {
+	legacy := ClaudeLegacy("/c", "/h")
+	assert.True(t, legacy.Legacy)
+	assert.Equal(t, "claude_setup", legacy.Label())
+	for _, build := range []func(string, string) Target{Claude, Codex, Gemini} {
+		tg := build("/c", "/h")
+		assert.False(t, tg.Legacy, tg.Name)
+		assert.Equal(t, tg.Name, tg.Label())
+	}
+}
+
 // TestItemFor maps a home path to its item and the part below it.
 func TestItemFor(t *testing.T) {
 	tg := ClaudeLegacy("/c", "/h")

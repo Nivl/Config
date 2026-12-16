@@ -1,0 +1,210 @@
+package sync
+
+import (
+	"bytes"
+	"context"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/Nivl/config/internal/claude/sync/prompt"
+	"github.com/Nivl/config/internal/claude/sync/state"
+	"github.com/Nivl/config/internal/dryrun"
+)
+
+// snapshotTree renders every entry under root with its mode, mtime,
+// bytes or link target, so any move or change inside it shows up.
+func snapshotTree(t *testing.T, root string) string {
+	t.Helper()
+	var b strings.Builder
+	err := filepath.WalkDir(root, func(path string, _ fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		info, err := os.Lstat(path)
+		if err != nil {
+			return err
+		}
+		line := rel + " " + info.Mode().String() + " " + strconv.FormatInt(info.ModTime().UnixNano(), 10)
+		switch {
+		case info.Mode()&os.ModeSymlink != 0:
+			link, err := os.Readlink(path)
+			if err != nil {
+				return err
+			}
+			line += " -> " + link
+		case info.Mode().IsRegular():
+			body, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			line += " " + strconv.Quote(string(body))
+		}
+		b.WriteString(line + "\n")
+		return nil
+	})
+	require.NoError(t, err)
+	return b.String()
+}
+
+// syncErr runs Sync of tg with the production prompter and returns its
+// error and output.
+func syncErr(t *testing.T, tg Target, mode Mode) (string, error) {
+	t.Helper()
+	var buf bytes.Buffer
+	reporter := dryrun.NewNullReporter()
+	_, err := Sync(context.Background(), tg, Options{
+		Out:      &buf,
+		Prompter: prompt.NewPrompter(state.PathsFor(tg), strings.NewReader(""), &buf, "skip", false, reporter),
+		NewGit:   nil,
+		Reporter: reporter,
+		Mode:     mode,
+		DryRun:   false,
+	})
+	return buf.String(), err
+}
+
+// TestSync_RefusesHomeLinkedIntoRepo puts a symlink into the config
+// repo at a target's HomeDir or at a parent the sync creates under,
+// for Codex, Gemini and the new Claude target, in both modes. Each run
+// must fail with ErrHomeLinksIntoRepo naming the link, before the repo
+// tree, the .git dir included, changes at all.
+func TestSync_RefusesHomeLinkedIntoRepo(t *testing.T) {
+	type linkCase struct {
+		name    string
+		build   func(t *testing.T) (tg Target, home, config string)
+		linkRel string // under home
+		toRel   string // under config, "" for the repo root
+	}
+	codex := func(t *testing.T) (Target, string, string) {
+		t.Helper()
+		tg, home := newCodexFixture(t)
+		return tg, home, tg.ConfigDir
+	}
+	gemini := func(t *testing.T) (Target, string, string) {
+		t.Helper()
+		tg, home := newGeminiFixture(t)
+		return tg, home, tg.ConfigDir
+	}
+	claude := func(t *testing.T) (Target, string, string) {
+		t.Helper()
+		config, home, _ := newClaudeFixture(t)
+		return ClaudeTarget(config, home), home, config
+	}
+	cases := []linkCase{
+		{"codex home is the repo root", codex, ".codex", ""},
+		{"codex rules dir in the repo", codex, ".codex/rules", "shared_config/.codex/rules"},
+		{"codex .agents in the repo", codex, ".agents", "shared_config/.agents"},
+		{"gemini plugin dir in the repo", gemini, ".gemini/config/plugins/melvin-dev-kit", "shared_config/.gemini"},
+		{"gemini plugins parent in the repo", gemini, ".gemini/config/plugins", "shared_config"},
+		{"claude home in the repo", claude, ".claude", "shared_config/claude_new"},
+	}
+	for _, c := range cases {
+		for _, mode := range []Mode{ModeCopy, ModeSymlink} {
+			t.Run(c.name+"/mode="+strconv.Itoa(int(mode)), func(t *testing.T) {
+				tg, home, config := c.build(t)
+				link := filepath.Join(home, filepath.FromSlash(c.linkRel))
+				require.NoError(t, os.RemoveAll(link))
+				require.NoError(t, os.MkdirAll(filepath.Dir(link), 0o755))
+				require.NoError(t, os.Symlink(filepath.Join(config, filepath.FromSlash(c.toRel)), link))
+				before := snapshotTree(t, config)
+
+				out, err := syncErr(t, tg, mode)
+
+				require.ErrorIs(t, err, ErrHomeLinksIntoRepo)
+				assert.Contains(t, err.Error(), link)
+				assert.Empty(t, out)
+				assert.Equal(t, before, snapshotTree(t, config), "the repo tree must not change")
+			})
+		}
+	}
+}
+
+// TestSync_AllowsHomeLinkOutsideRepo checks that a HomeDir symlink to
+// a dir outside the repo is followed as before.
+func TestSync_AllowsHomeLinkOutsideRepo(t *testing.T) {
+	for _, mode := range []Mode{ModeCopy, ModeSymlink} {
+		t.Run("mode="+strconv.Itoa(int(mode)), func(t *testing.T) {
+			tg, home := newCodexFixture(t)
+			elsewhere := filepath.Join(filepath.Dir(home), "elsewhere")
+			require.NoError(t, os.MkdirAll(elsewhere, 0o755))
+			require.NoError(t, os.MkdirAll(home, 0o755))
+			require.NoError(t, os.Symlink(elsewhere, tg.HomeDir))
+
+			_, err := syncErr(t, tg, mode)
+
+			require.NoError(t, err)
+			_, err = os.Lstat(filepath.Join(elsewhere, "AGENTS.md"))
+			require.NoError(t, err, "the sync writes through a link that leaves the repo")
+		})
+	}
+}
+
+// TestSync_LegacyNotRefusedForRepoLink checks that the legacy target
+// keeps its behavior when ~/.claude is a link into the repo. The run
+// is a dry run, so nothing is written either way.
+func TestSync_LegacyNotRefusedForRepoLink(t *testing.T) {
+	config, home, _ := newClaudeFixture(t)
+	require.NoError(t, os.MkdirAll(home, 0o755))
+	require.NoError(t, os.Symlink(filepath.Join(config, "shared_config", ".claude"), filepath.Join(home, ".claude")))
+	tg := ClaudeLegacyTarget(config, home)
+	// Only shared_config is compared. InstallPrecommitHook sets the
+	// hook source's x bit even in a dry run, which is legacy behavior.
+	shared := filepath.Join(config, "shared_config")
+	before := snapshotTree(t, shared)
+
+	var buf bytes.Buffer
+	reporter := dryrun.NewNullReporter()
+	_, err := Sync(context.Background(), tg, Options{
+		Out:      &buf,
+		Prompter: prompt.NewPrompter(state.PathsFor(tg), strings.NewReader(""), &buf, "skip", true, reporter),
+		NewGit:   nil,
+		Reporter: reporter,
+		Mode:     ModeCopy,
+		DryRun:   true,
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, before, snapshotTree(t, shared))
+}
+
+// TestSync_ProgressLinesNameTarget checks that a target that is not
+// legacy prints its own name where the legacy one prints claude_setup,
+// and that its state-dir README names it and its items.
+func TestSync_ProgressLinesNameTarget(t *testing.T) {
+	tg, home := newCodexFixture(t)
+	writeFiles(t, filepath.Join(home, ".codex"), map[string]string{"AGENTS.md": "local agents\n"})
+
+	_, out := runSync(t, tg, ModeCopy, "skip")
+
+	assert.Contains(t, out, "codex: leaving last-sync-commit unchanged due to skipped conflicts")
+	assert.NotContains(t, out, "claude_setup")
+	readme, err := os.ReadFile(filepath.Join(tg.StateDir, "README.md"))
+	require.NoError(t, err)
+	assert.Contains(t, string(readme), "last successful codex config sync")
+	assert.Contains(t, string(readme), "3-way merges of AGENTS.md, rules/melvin.rules.")
+	assert.Contains(t, string(readme), "agents/, workflows/, ../.agents/skills/ are symlinked per entry")
+	assert.NotContains(t, string(readme), "Claude")
+}
+
+// TestTargets_DoNotInstallPermissionGaps checks that no target installs
+// a PERMISSION-GAPS.md, which documents the generator and is not
+// config.
+func TestTargets_DoNotInstallPermissionGaps(t *testing.T) {
+	for _, build := range []func(string, string) Target{ClaudeLegacyTarget, ClaudeTarget, CodexTarget, GeminiTarget} {
+		tg := build("/c", "/u")
+		for _, it := range tg.Items {
+			assert.NotContains(t, it.RepoRel, "PERMISSION-GAPS", tg.Name)
+		}
+	}
+}

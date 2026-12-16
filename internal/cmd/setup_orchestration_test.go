@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	agentsync "github.com/Nivl/config/internal/agents/sync"
 	"github.com/Nivl/config/internal/appsetup"
 	"github.com/Nivl/config/internal/appsetup/appsetuptest"
 	"github.com/Nivl/config/internal/brew"
@@ -132,6 +133,10 @@ func makeOrchestrationFixture(t *testing.T) *orchestrationFixture {
 		newClaudeSync: func(context.Context, state.Paths, sync.Options) (sync.Summary, error) {
 			return sync.Summary{}, nil
 		},
+		newAgentSync: func(context.Context, agentsync.Target, agentsync.Options) (agentsync.Summary, error) {
+			return agentsync.Summary{}, nil
+		},
+		checkGenerated:     func(string) ([]staleFile, error) { return nil, nil },
 		newAppRunner:       func(iox.Streams) appsetup.CmdRunner { return appRunner },
 		newConfiggenRunner: func() configgen.CmdRunner { return configgentest.NewFakeCmdRunner() },
 	}

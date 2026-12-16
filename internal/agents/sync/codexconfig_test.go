@@ -479,11 +479,13 @@ func TestCodexConfig_MovesForeignFencedKey(t *testing.T) {
 func TestCodexConfig_DryRunMasksMcp(t *testing.T) {
 	body := "mcp_servers.r.token = \"SENTINEL-ROOT\"\n" +
 		"approval_policy = \"never\"\n" +
-		"[mcp_servers.s]\n" +
+		"[mcp_servers.s] # SENTINEL-HDR\n" +
 		"url = \"https://SENTINEL-URL.invalid\"\n" +
 		"headers = { Authorization = \"Bearer SENTINEL-TOKEN\" }\n" +
 		"args = [\n  \"SENTINEL-ARG\",\n]\n" +
 		"# SENTINEL-COMMENT\n" +
+		"[[mcp_servers.s.tools]] # SENTINEL-AOT\n" +
+		"name = \"SENTINEL-TOOL\"\n" +
 		"[plugins.\"warp@codex-warp\"]\n" +
 		"sandbox_mode = \"workspace-write\"\n"
 	path := newCodexConfigFixture(t, body)
@@ -494,7 +496,9 @@ func TestCodexConfig_DryRunMasksMcp(t *testing.T) {
 
 	diff := buf.String()
 	assert.NotContains(t, diff, "SENTINEL")
-	assert.Contains(t, diff, " [mcp_servers.s]\n")
+	assert.Contains(t, diff, " [mcp_servers.s] # ***\n")
+	assert.Contains(t, diff, " [[mcp_servers.s.tools]] # ***\n")
+	assert.Contains(t, diff, " name = ***\n")
 	assert.Contains(t, diff, " headers = ***\n")
 	assert.Contains(t, diff, " mcp_servers.r.token = ***\n")
 	assert.Contains(t, diff, "-sandbox_mode = \"workspace-write\"\n")
@@ -535,4 +539,29 @@ func TestCodexConfig_RemovesDottedWarpKeys(t *testing.T) {
 func TestDottedName(t *testing.T) {
 	assert.Equal(t, `plugins."warp@codex-warp".enabled`, dottedName([]string{"plugins", "warp@codex-warp", "enabled"}))
 	assert.Equal(t, `a."".b-c_1`, dottedName([]string{"a", "", "b-c_1"}))
+}
+
+// TestCodexConfig_DropsConflictingFencedKeys checks that a foreign key
+// in the fence that a strip rule matches is not moved out. It goes with
+// the block rewrite and is reported as removed, by name only, while a
+// plain foreign key is still moved.
+func TestCodexConfig_DropsConflictingFencedKeys(t *testing.T) {
+	managed := codexManaged(t)
+	block := wrappedBlock(t, managed)
+	extra := "permissions.migration-pilot.zzz = \"value-one\"\nsandbox_mode.x = \"value-two\"\nmodel = \"value-three\"\n"
+	body := strings.Replace(block, managedblock.EndMarker, strings.TrimSuffix(extra, "\n")+"\n"+managedblock.EndMarker, 1) + "\n[tui]\nx = 1\n"
+	path := newCodexConfigFixture(t, body)
+	var out bytes.Buffer
+	opts := codexOpts()
+	opts.Out = &out
+
+	require.NoError(t, CodexConfig(path, managed, opts))
+
+	assertFile(t, path, block+"model = \"value-three\"\n\n[tui]\nx = 1\n")
+	assert.Equal(t,
+		"codex: moved model out of the managed block in "+path+", since the generated config does not set it\n"+
+			"codex: removed permissions.migration-pilot.zzz from the managed block in "+path+", since it conflicts with the generated config\n"+
+			"codex: removed sandbox_mode.x from the managed block in "+path+", since it conflicts with the generated config\n",
+		out.String())
+	assert.NotContains(t, out.String(), "value-")
 }

@@ -88,12 +88,12 @@ func (s tomlStmt) isMcp() bool {
 }
 
 // CodexConfig upserts shared_config/.codex/config.managed.toml as a managed block at the top of
-// ~/.codex/config.toml. On the first run it also removes, after a .bkp backup beside the file:
+// ~/.codex/config.toml. On every sync it also removes, after a .bkp backup beside the file:
 // the unfenced [permissions.migration-pilot*] tables, and approval_policy, default_permissions and
 // sandbox_mode inside [plugins."warp@codex-warp"]. The same keys at the top level outside the block
 // are also removed. Every other line is preserved byte for byte.
 //
-// The removal is not gated to the first run. It runs on every sync, so
+// The removal is not gated to a first run. It runs on every sync, so
 // a key put back by hand or by Codex is removed again.
 //
 // The warp keys go in their table form and as dotted keys, at the top
@@ -134,7 +134,7 @@ func CodexConfig(path string, managed []byte, opts UpsertOpts) error {
 		return fmt.Errorf("read %s: %w", path, err)
 	}
 
-	unfenced, moved, err := moveForeignFencedKeys(string(existing), managedPaths, path)
+	unfenced, moved, dropped, err := moveForeignFencedKeys(string(existing), managedPaths, path)
 	if err != nil {
 		return err
 	}
@@ -162,12 +162,15 @@ func CodexConfig(path string, managed []byte, opts UpsertOpts) error {
 	if out == nil {
 		out = io.Discard
 	}
-	verb := "moved"
+	moveVerb, dropVerb := "moved", "removed"
 	if opts.DryRun {
-		verb = "would move"
+		moveVerb, dropVerb = "would move", "would remove"
 	}
 	for _, name := range moved {
-		_, _ = fmt.Fprintf(out, "codex: %s %s out of the managed block in %s, since the generated config does not set it\n", verb, name, path)
+		_, _ = fmt.Fprintf(out, "codex: %s %s out of the managed block in %s, since the generated config does not set it\n", moveVerb, name, path)
+	}
+	for _, name := range dropped {
+		_, _ = fmt.Fprintf(out, "codex: %s %s from the managed block in %s, since it conflicts with the generated config\n", dropVerb, name, path)
 	}
 	if opts.DryRun {
 		return nil
@@ -214,12 +217,14 @@ func managedKeyPaths(payload string) ([][]string, error) {
 
 // moveForeignFencedKeys moves every key statement inside the fence
 // whose path the payload does not set to just below the end marker,
-// keeping its lines' bytes. It returns the new content and the moved
-// keys' dotted names.
-func moveForeignFencedKeys(content string, managedPaths [][]string, path string) (moved string, names []string, err error) {
+// keeping its lines' bytes. A foreign key that a strip rule would
+// remove outside the fence is not moved. It stays in the fence, so the
+// block rewrite drops it. It returns the new content, the moved keys'
+// dotted names and the dropped keys' dotted names.
+func moveForeignFencedKeys(content string, managedPaths [][]string, path string) (moved string, names, dropped []string, err error) {
 	stmts, lines, err := scanTOML(content)
 	if err != nil {
-		return "", nil, fmt.Errorf("parse %s: %w", path, err)
+		return "", nil, nil, fmt.Errorf("parse %s: %w", path, err)
 	}
 	endLine := -1
 	var foreign []tomlStmt
@@ -231,12 +236,17 @@ func moveForeignFencedKeys(content string, managedPaths [][]string, path string)
 			endLine = s.start
 			continue
 		}
-		if s.kind == stmtKey && !slices.ContainsFunc(managedPaths, func(m []string) bool { return slices.Equal(m, s.fullPath()) }) {
-			foreign = append(foreign, s)
+		if s.kind != stmtKey || slices.ContainsFunc(managedPaths, func(m []string) bool { return slices.Equal(m, s.fullPath()) }) {
+			continue
 		}
+		if dropKey(s, managedPaths) && !s.isMcp() {
+			dropped = append(dropped, dottedName(s.fullPath()))
+			continue
+		}
+		foreign = append(foreign, s)
 	}
 	if len(foreign) == 0 || endLine < 0 {
-		return content, nil, nil
+		return content, nil, dropped, nil
 	}
 	skip := make([]bool, len(lines))
 	names = make([]string, 0, len(foreign))
@@ -261,7 +271,7 @@ func moveForeignFencedKeys(content string, managedPaths [][]string, path string)
 			b.WriteString(movedText.String())
 		}
 	}
-	return b.String(), names, nil
+	return b.String(), names, dropped, nil
 }
 
 // dottedName renders a key path as TOML would write it, quoting any
@@ -454,8 +464,10 @@ func checkMcpUnchanged(before, after, path string) error {
 }
 
 // maskMcp returns content with the value of every MCP key replaced by
-// ***, and every comment in an MCP table by "# ***". Headers, key names
-// and blank lines are kept. A multi-line value becomes one line. It is
+// ***, and every comment in an MCP table by "# ***". A header keeps its
+// brackets and path, and a trailing comment on it becomes " # ***".
+// Key names and blank lines are kept. A multi-line value becomes one
+// line. It is
 // for the dry-run reporter, which prints diff context around changes.
 func maskMcp(content string) string {
 	stmts, lines, err := scanTOML(content)
@@ -464,7 +476,7 @@ func maskMcp(content string) string {
 	}
 	var b strings.Builder
 	for _, s := range stmts {
-		if !s.isMcp() || s.kind == stmtHeader {
+		if !s.isMcp() {
 			for _, line := range lines[s.start:s.end] {
 				b.WriteString(line)
 			}
@@ -488,6 +500,19 @@ func maskMcp(content string) string {
 			}
 			b.WriteString(lead + body[:len(body)-len(rest)] + " ***\n")
 		case stmtHeader:
+			// The brackets and path only. A trailing comment can hold
+			// anything, so it is masked like the values.
+			trimmed := strings.TrimSpace(first)
+			_, rest, err := splitHeader(trimmed)
+			if err != nil {
+				b.WriteString(lead + "[***]\n")
+				continue
+			}
+			head := trimmed[:len(trimmed)-len(rest)]
+			if strings.TrimSpace(rest) != "" {
+				head += " # ***"
+			}
+			b.WriteString(lead + head + "\n")
 		}
 	}
 	return b.String()
@@ -603,27 +628,33 @@ func scanTOML(content string) ([]tomlStmt, []string, error) {
 // parseHeader returns the path of a [table] or [[array]] header line,
 // trimmed of surrounding space.
 func parseHeader(line string) ([]string, error) {
-	closer := byte(']')
+	path, _, err := splitHeader(line)
+	return path, err
+}
+
+// splitHeader parses a header line trimmed of surrounding space. rest
+// is the text after the closing bracket, which is empty or a comment
+// once leading space is trimmed.
+func splitHeader(line string) (path []string, rest string, err error) {
 	body := line[1:]
 	double := strings.HasPrefix(body, "[")
 	if double {
 		body = body[1:]
 	}
-	path, rest, err := parseKey(body, closer)
+	path, rest, err = parseKey(body, ']')
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if double {
 		if !strings.HasPrefix(rest, "]") {
-			return nil, errors.New("array table header is not closed")
+			return nil, "", errors.New("array table header is not closed")
 		}
 		rest = rest[1:]
 	}
-	rest = strings.TrimSpace(rest)
-	if rest != "" && rest[0] != '#' {
-		return nil, errors.New("unexpected text after table header")
+	if trimmed := strings.TrimSpace(rest); trimmed != "" && trimmed[0] != '#' {
+		return nil, "", errors.New("unexpected text after table header")
 	}
-	return path, nil
+	return path, rest, nil
 }
 
 // parseKey reads a dotted key from s up to the terminator byte, which

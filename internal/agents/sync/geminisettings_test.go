@@ -175,8 +175,8 @@ func managedSettings(allow ...string) []byte {
 // TestGeminiSettings_FirstThenSecondSync runs a first sync with no
 // state file, which keeps every existing entry and records the managed
 // list, then a second with a changed managed list, which drops the
-// entry the first one wrote. Each write is backed up into the state
-// dir, mode 0600 in a 0700 dir.
+// entry the first one wrote. Each write is backed up beside the
+// settings file, mode 0600, and nothing goes to the state dir's backup.
 func TestGeminiSettings_FirstThenSecondSync(t *testing.T) {
 	original := geminiSettings("command(a)", "write_file(/Users/melvin/.rush)")
 	path, stateDir := newGeminiSettingsFixture(t, original)
@@ -188,19 +188,14 @@ func TestGeminiSettings_FirstThenSecondSync(t *testing.T) {
 	info, err := os.Stat(path)
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
-	backups, err := filepath.Glob(filepath.Join(stateDir, "backup", "settings.json.*.bkp"))
-	require.NoError(t, err)
+	backups := configBackups(t, path)
 	require.Len(t, backups, 1)
 	assertFile(t, backups[0], original)
 	info, err = os.Stat(backups[0])
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
-	info, err = os.Stat(filepath.Dir(backups[0]))
-	require.NoError(t, err)
-	assert.Equal(t, os.FileMode(0o700), info.Mode().Perm())
-	siblings, err := filepath.Glob(path + ".*")
-	require.NoError(t, err)
-	assert.Empty(t, siblings, "no backup beside settings.json")
+	_, err = os.Stat(filepath.Join(stateDir, "backup"))
+	assert.True(t, os.IsNotExist(err), "no backup in the state dir")
 
 	require.NoError(t, GeminiSettings(path, managedSettings("command(b)"), stateDir, codexOpts()))
 
@@ -226,8 +221,7 @@ func TestGeminiSettings_IdempotentAndDryRun(t *testing.T) {
 	require.NoError(t, GeminiSettings(path, managedSettings(), stateDir, codexOpts()))
 	assertUntouched(t, path, original)
 	assertFile(t, filepath.Join(stateDir, GeminiManagedPermissionsFile), "[]\n")
-	_, err = os.Stat(filepath.Join(stateDir, "backup"))
-	assert.True(t, os.IsNotExist(err), "nothing written, nothing backed up")
+	assert.Empty(t, configBackups(t, path), "nothing written, nothing backed up")
 
 	prev := filepath.Join(stateDir, GeminiManagedPermissionsFile)
 	stamp := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
@@ -317,4 +311,23 @@ func TestMaskGeminiSettings(t *testing.T) {
 	assert.Equal(t, "***\n", string(maskGeminiSettings([]byte(`["gcp", "x"]`))))
 	assert.Equal(t, "***\n", string(maskGeminiSettings([]byte(`{"gcp": "SENTINEL"`))))
 	assert.Empty(t, maskGeminiSettings(nil))
+}
+
+// TestGeminiSettings_UnsortedUserListLeftAlone checks that a user's
+// allow list out of sort order, with nothing managed to add or drop,
+// keeps its bytes and gets no backup, in the merge and in the write.
+func TestGeminiSettings_UnsortedUserListLeftAlone(t *testing.T) {
+	original := geminiSettings("write_file(/b)", "command(a)", "write_file(/b)")
+	got, err := MergeGeminiPermissions([]byte(original), nil, nil)
+	require.NoError(t, err)
+	assert.Equal(t, original, string(got))
+
+	path, stateDir := newGeminiSettingsFixture(t, original)
+	require.NoError(t, GeminiSettings(path, managedSettings(), stateDir, codexOpts()))
+	assertUntouched(t, path, original)
+	assert.Empty(t, configBackups(t, path))
+
+	require.NoError(t, GeminiSettings(path, managedSettings("command(a)"), stateDir, codexOpts()))
+	assertUntouched(t, path, original)
+	assert.Empty(t, configBackups(t, path), "a managed entry already present changes nothing")
 }

@@ -35,8 +35,9 @@ func GeminiSettingsPath(home string) string {
 //
 // Every other key keeps its value and its place. When permissions.allow
 // is already there, only the bytes of its array change, so the rest of
-// the file comes back byte for byte. When the list is already right,
-// existing comes back unchanged. When permissions or allow is missing
+// the file comes back byte for byte. When the list already holds the
+// right set of entries, in any order and with repeats, existing comes
+// back unchanged. When permissions or allow is missing
 // and the new list is empty, existing also comes back unchanged.
 // Otherwise the key is added after the last member of its object and
 // the file is written again with two-space indent, which keeps every
@@ -92,7 +93,9 @@ func MergeGeminiPermissions(existing []byte, managed, prevManaged []string) ([]b
 		permsObj = cloneObject(permsObj).set("allow", anyList(next))
 		return encodeJSON(cloneObject(root).set("permissions", permsObj))
 	}
-	if slices.Equal(current, next) {
+	sortedCurrent := slices.Clone(current)
+	slices.Sort(sortedCurrent)
+	if slices.Equal(slices.Compact(sortedCurrent), next) {
 		return existing, nil
 	}
 	start, end, indent, err := allowSpan(existing)
@@ -273,8 +276,9 @@ func managedAllow(managedSettings []byte) ([]string, error) {
 //
 // Nothing is written when the result equals the file. Before a write
 // over an existing file, the original is copied to
-// <stateDir>/backup/settings.json.<YYYYMMDDHHMMSS>.bkp, mode 0600 in a
-// 0700 dir, with a -N suffix when that name is taken. Both files are
+// <path>.<YYYYMMDDHHMMSS>.bkp beside it, mode 0600, with a -N suffix
+// when that name is taken. It stays out of the repo checkout, where the
+// state dir lives. Both files are
 // written as a tempfile plus rename. A path that matches a
 // target.DefaultProtected pattern is refused before it is read. In
 // dry-run the reporter gets the change and nothing is written. The
@@ -323,7 +327,7 @@ func GeminiSettings(path string, managedSettings []byte, stateDir string, opts U
 		return nil
 	}
 	if settingsChanged {
-		if err := writeGeminiSettings(path, existing, merged, missing, stateDir); err != nil {
+		if err := writeGeminiSettings(path, existing, merged, missing); err != nil {
 			return err
 		}
 	}
@@ -389,25 +393,17 @@ func maskGeminiSettings(data []byte) []byte {
 	return append(out, data[last:]...)
 }
 
-// writeGeminiSettings backs up the existing settings file into
-// stateDir, then writes merged over it with its mode kept. A missing
-// file is created at mode 0600 in a 0700 dir.
-func writeGeminiSettings(path string, existing, merged []byte, missing bool, stateDir string) error {
+// writeGeminiSettings backs up the existing settings file beside it,
+// then writes merged over it with its mode kept. A missing file is
+// created at mode 0600 in a 0700 dir.
+func writeGeminiSettings(path string, existing, merged []byte, missing bool) error {
 	perm := os.FileMode(0o600)
 	if missing {
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			return fmt.Errorf("mkdir %s: %w", filepath.Dir(path), err)
 		}
 	} else {
-		backupDir := filepath.Join(stateDir, "backup")
-		if err := os.MkdirAll(backupDir, 0o700); err != nil {
-			return fmt.Errorf("mkdir %s: %w", backupDir, err)
-		}
-		if err := os.Chmod(backupDir, 0o700); err != nil { //nolint:gosec // a dir needs the x bit, and 0700 keeps it private
-			return fmt.Errorf("chmod %s: %w", backupDir, err)
-		}
-		stem := filepath.Join(backupDir, filepath.Base(path))
-		if _, err := writeNewPrivate(stem, existing, time.Now()); err != nil {
+		if _, err := writeNewPrivate(path, existing, time.Now()); err != nil {
 			return err
 		}
 		info, err := os.Stat(path)

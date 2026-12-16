@@ -159,6 +159,7 @@ func orchestrationParams() setupParams {
 		gitOrg:         "Acme",
 		gitHost:        "git@github.com",
 		homebrewPrefix: "/opt/homebrew",
+		agents:         []string{agentClaude},
 	}
 }
 

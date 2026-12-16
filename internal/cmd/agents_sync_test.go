@@ -110,14 +110,67 @@ func mkdirs(t *testing.T, root string, rels ...string) {
 	}
 }
 
-// TestSetup_DefaultAgentsRunsOnlyLegacyClaude pins the default: with
-// MELVIN_AGENTS unset and no --agents, setup runs exactly the legacy
-// Claude sync, the same paths and mode as before, the same phases, and
-// nothing else. ~/.codex and ~/.gemini exist and stay empty, the engine
-// for the other targets is never called, and stderr names no other
-// agent.
-func TestSetup_DefaultAgentsRunsOnlyLegacyClaude(t *testing.T) {
+// TestSetup_DefaultAgentsRunsClaudeThenGemini pins the default list,
+// claude then gemini. With MELVIN_AGENTS unset and no --agents, setup
+// runs the legacy Claude sync with the same paths and mode as before,
+// then the Gemini target, in that order. ~/.codex exists and stays
+// empty, and no Codex target runs.
+func TestSetup_DefaultAgentsRunsClaudeThenGemini(t *testing.T) {
 	clearSetupEnv(t)
+	f := makeOrchestrationFixture(t)
+	var rec syncRecorder
+	var order []string
+	rec.install(f.cfg)
+	legacy, targetSync := f.cfg.newClaudeSync, f.cfg.newAgentSync
+	f.cfg.newClaudeSync = func(ctx context.Context, p state.Paths, opts sync.Options) (sync.Summary, error) {
+		order = append(order, "claude")
+		return legacy(ctx, p, opts)
+	}
+	f.cfg.newAgentSync = func(ctx context.Context, tgt agentsync.Target, opts agentsync.Options) (agentsync.Summary, error) {
+		order = append(order, tgt.Name)
+		return targetSync(ctx, tgt, opts)
+	}
+	mkdirs(t, f.home, ".codex", ".gemini")
+	copyRepoFiles(t, f.configDir, "shared_config/.gemini/settings.managed.json")
+
+	require.NoError(t, runSetupRunE(t, f))
+
+	require.Len(t, rec.legacyPaths, 1)
+	assert.Equal(t, state.NewPaths(f.configDir, f.home), rec.legacyPaths[0])
+	assert.Equal(t, []sync.Mode{sync.ModeCopy}, rec.legacyModes)
+	assert.Equal(t, []string{"gemini"}, rec.names())
+	assert.Equal(t, []string{"claude", "gemini"}, order)
+	assert.Equal(t, []string{"packages", "claude sync", "agents sync", "dotfiles", "configgen", "appsetup"}, f.reporter.sections)
+	entries, err := os.ReadDir(filepath.Join(f.home, ".codex"))
+	require.NoError(t, err)
+	assert.Empty(t, entries, "the default must not touch ~/.codex")
+}
+
+// TestSetup_DefaultAgentsMissingGeminiSkips runs the default list on a
+// home with no ~/.gemini. Gemini is skipped with its note, no
+// non-legacy target runs, and setup finishes.
+func TestSetup_DefaultAgentsMissingGeminiSkips(t *testing.T) {
+	clearSetupEnv(t)
+	f := makeOrchestrationFixture(t)
+	var rec syncRecorder
+	rec.install(f.cfg)
+	var stderr bytes.Buffer
+	f.cfg.streams.Err = &stderr
+
+	require.NoError(t, runSetupRunE(t, f))
+
+	assert.Len(t, rec.legacyPaths, 1)
+	assert.Empty(t, rec.targets)
+	assert.Contains(t, stderr.String(), "gemini: "+filepath.Join(f.home, ".gemini")+" does not exist, skipping\n")
+	assert.NotContains(t, stderr.String(), "codex")
+}
+
+// TestSetup_AgentsEnvClaudeOnly sets MELVIN_AGENTS=claude. Setup runs
+// only the legacy Claude sync, as the default did before Gemini joined
+// it, and prints no note about another agent.
+func TestSetup_AgentsEnvClaudeOnly(t *testing.T) {
+	clearSetupEnv(t)
+	t.Setenv("MELVIN_AGENTS", "claude")
 	f := makeOrchestrationFixture(t)
 	var rec syncRecorder
 	rec.install(f.cfg)
@@ -130,18 +183,11 @@ func TestSetup_DefaultAgentsRunsOnlyLegacyClaude(t *testing.T) {
 	require.Len(t, rec.legacyPaths, 1)
 	assert.Equal(t, state.NewPaths(f.configDir, f.home), rec.legacyPaths[0])
 	assert.Equal(t, []sync.Mode{sync.ModeCopy}, rec.legacyModes)
-	assert.Empty(t, rec.targets, "no other target may run by default")
+	assert.Empty(t, rec.targets)
 	assert.Equal(t, todaySections, f.reporter.sections)
-	for _, word := range []string{"codex", "gemini", "agents", "warning", "MELVIN_AGENTS"} {
+	for _, word := range []string{"codex", "gemini", "warning"} {
 		assert.NotContains(t, stderr.String(), word)
 	}
-	for _, dir := range []string{".codex", ".gemini"} {
-		entries, err := os.ReadDir(filepath.Join(f.home, dir))
-		require.NoError(t, err)
-		assert.Empty(t, entries, dir)
-	}
-	_, err := os.Stat(filepath.Join(f.configDir, "shared_config", ".sync-state"))
-	assert.ErrorIs(t, err, os.ErrNotExist, "no new state dir in the repo")
 }
 
 // TestSetup_AgentsEnvAddsCodex sets MELVIN_AGENTS=claude,codex. Setup

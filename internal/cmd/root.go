@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strings"
 
 	agentsync "github.com/Nivl/config/internal/agents/sync"
 	"github.com/Nivl/config/internal/appsetup"
@@ -201,7 +202,7 @@ func resolveAgents(cmd *cobra.Command, flagValue string) (agents []string, sourc
 		source = "the default"
 	}
 	raw, err := resolveString(cmd, "agents", "MELVIN_AGENTS", flagValue, func() (string, error) {
-		return defaultAgents, nil
+		return strings.Join(defaultAgents, ","), nil
 	})
 	if err != nil {
 		return nil, "", fmt.Errorf("resolve agents flag: %w", err)

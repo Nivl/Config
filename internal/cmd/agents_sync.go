@@ -34,7 +34,7 @@ var knownAgents = []string{agentClaude, agentCodex, agentGemini}
 
 // defaultAgents is the MELVIN_AGENTS fallback when neither the flag
 // nor the env var is set.
-const defaultAgents = agentClaude
+var defaultAgents = []string{agentClaude, agentGemini}
 
 // errNewLayoutNeedsClaude is returned when --new-layout is given
 // without an explicit --agent claude.
@@ -85,7 +85,7 @@ func newAgentsSyncCmd(cfg *appConfig) *cobra.Command {
 		Long: `Syncs each named agent's config from shared_config into its home dir:
 claude into ~/.claude, codex into ~/.codex and ~/.agents/skills, gemini into
 the melvin plugin link under ~/.gemini. The agents come from --agent, or
-else --agents, or else MELVIN_AGENTS, or else "claude". An agent other than
+else --agents, or else MELVIN_AGENTS, or else "claude,gemini". An agent other than
 claude whose home dir is missing is skipped with a note.
 
 claude means the legacy sync from shared_config/.claude. The new layout is
@@ -93,7 +93,7 @@ used only with --agent claude --new-layout.`,
 		Args: cobra.NoArgs,
 	}
 	agentFlag := cmd.Flags().StringArray("agent", nil, "an agent to sync: claude|codex|gemini (repeatable, overrides --agents)")
-	agentsFlag := cmd.Flags().String("agents", "", "comma list of agents to sync (overrides MELVIN_AGENTS env, default claude)")
+	agentsFlag := cmd.Flags().String("agents", "", "comma list of agents to sync (overrides MELVIN_AGENTS env, default claude,gemini)")
 	newLayout := cmd.Flags().Bool("new-layout", false, "sync claude through the new layout (needs --agent claude)")
 	personal := cmd.Flags().Bool("personal", false, "Force symlink mode (overrides PERSONAL_COMPUTER env)")
 	mergeResolution := cmd.Flags().String("merge-resolution", "", "Pre-resolve merge conflicts: keep-local|take-remote|skip (overrides CLAUDE_MERGE_RESOLUTION env)")

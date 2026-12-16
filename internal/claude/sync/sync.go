@@ -36,11 +36,21 @@ const (
 // Options is the input to Sync. See agentsync.Options.
 type Options = agentsync.Options
 
-// Sync runs the Claude sync for paths. paths comes from
-// state.NewPaths, so its target is the legacy Claude one. The engine
-// is agentsync.Sync.
+// Sync runs the sync for paths.Target through agentsync.Sync. A Paths
+// whose Target is the zero value gets the legacy Claude target, built
+// from ConfigDir and the parent of HomeDir.
 func Sync(ctx context.Context, paths state.Paths, opts Options) (Summary, error) {
-	return agentsync.Sync(ctx, agentsync.ClaudeLegacyTarget(paths.ConfigDir, filepath.Dir(paths.HomeDir)), opts)
+	t := paths.Target
+	if isZeroTarget(t) {
+		t = agentsync.ClaudeLegacyTarget(paths.ConfigDir, filepath.Dir(paths.HomeDir))
+	}
+	return agentsync.Sync(ctx, t, opts)
+}
+
+// isZeroTarget reports whether t has no field set.
+func isZeroTarget(t agentsync.Target) bool {
+	return t.Name == "" && t.ConfigDir == "" && t.HomeDir == "" && t.StateDir == "" &&
+		len(t.Items) == 0 && len(t.Protected) == 0
 }
 
 // linkedDirs names the legacy target's per-entry linked directories,

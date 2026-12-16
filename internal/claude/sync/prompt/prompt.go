@@ -88,13 +88,13 @@ func NewPrompter(paths state.Paths, in io.Reader, out io.Writer, mergeResolution
 // realPrompter is the production Prompter implementation. Unexported
 // so consumers always go through the Prompter interface.
 type realPrompter struct {
-	paths    state.Paths
 	in       *bufio.Reader
 	out      io.Writer
 	reporter dryrun.Reporter
 	// mergeResolution is the pre-resolved override; empty means "no
 	// override, fall through to decisions cache + interactive prompt."
 	mergeResolution string
+	paths           state.Paths
 	dryRun          bool
 }
 

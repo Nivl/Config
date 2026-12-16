@@ -47,11 +47,13 @@ type Options struct {
 // remote from the repo working copy; calls Decide; prompts for any
 // conflicts via opts.Prompter; backs up local; writes the merged
 // result. Idempotent — a run with no divergence touches no files.
-func Merge(ctx context.Context, paths state.Paths, git state.Git, opts Options) (Result, error) {
+// rel is the settings item's home-relative path, e.g. "settings.json",
+// and both sides resolve through paths.HomePath and paths.RepoPath.
+func Merge(ctx context.Context, paths state.Paths, git state.Git, rel string, opts Options) (Result, error) {
 	out := opts.Out
 	reporter := opts.Reporter
-	remotePath := filepath.Join(paths.RepoDir, "settings.json")
-	localPath := filepath.Join(paths.HomeDir, "settings.json")
+	remotePath := paths.RepoPath(rel)
+	localPath := paths.HomePath(rel)
 
 	// Missing remote → early return clean.
 	remoteBytes, err := os.ReadFile(remotePath) //nolint:gosec // sync-managed local path
@@ -59,7 +61,7 @@ func Merge(ctx context.Context, paths state.Paths, git state.Git, opts Options) 
 		return Result{}, nil
 	}
 	if err != nil {
-		return Result{}, fmt.Errorf("read remote settings.json: %w", err)
+		return Result{}, fmt.Errorf("read remote %s: %w", rel, err)
 	}
 
 	// Malformed remote → warn + clean.
@@ -71,7 +73,7 @@ func Merge(ctx context.Context, paths state.Paths, git state.Git, opts Options) 
 	// Missing local -> fast-path copy.
 	localBytes, err := os.ReadFile(localPath) //nolint:gosec // sync-managed local path
 	if errors.Is(err, os.ErrNotExist) {
-		reporter.FileChange(localPath, nil, remoteBytes, "copy remote settings.json (no local copy)")
+		reporter.FileChange(localPath, nil, remoteBytes, "copy remote "+rel+" (no local copy)")
 		if !opts.DryRun {
 			if writeErr := os.WriteFile(localPath, remoteBytes, 0o644); writeErr != nil { //nolint:gosec // 0644 default umask
 				return Result{}, fmt.Errorf("copy remote to local: %w", writeErr)
@@ -80,7 +82,7 @@ func Merge(ctx context.Context, paths state.Paths, git state.Git, opts Options) 
 		return Result{Wrote: !opts.DryRun}, nil
 	}
 	if err != nil {
-		return Result{}, fmt.Errorf("read local settings.json: %w", err)
+		return Result{}, fmt.Errorf("read local %s: %w", rel, err)
 	}
 
 	// Malformed local → warn + clean WITHOUT touching the file or
@@ -93,7 +95,7 @@ func Merge(ctx context.Context, paths state.Paths, git state.Git, opts Options) 
 	}
 
 	// Base resolution with fallback.
-	baseBytes, baseWarning := readBase(ctx, paths, git)
+	baseBytes, baseWarning := readBase(ctx, paths, git, rel)
 	if baseWarning != "" {
 		fmt.Fprint(out, baseWarning)
 	}
@@ -119,14 +121,14 @@ func Merge(ctx context.Context, paths state.Paths, git state.Git, opts Options) 
 			apply = append(apply, d)
 			if d.Kind == KindSet && d.Action == ActionTakeRemote {
 				fmt.Fprintf(out,
-					"settings.json: %s merged: +%d -%d (now %d items)\n",
-					renderPath(d.Path), d.Adds, d.Removes, d.Total)
+					"%s: %s merged: +%d -%d (now %d items)\n",
+					rel, renderPath(d.Path), d.Adds, d.Removes, d.Total)
 			}
 		case ActionConflict:
 			req := prompt.Request{
 				Kind:     prompt.KindSettings,
 				Key:      keyForSettings(d.Path),
-				Header:   "Conflict in settings.json at " + renderPath(d.Path),
+				Header:   "Conflict in " + rel + " at " + renderPath(d.Path),
 				Renderer: newConflictRenderer(d, baseShortSHA(paths)),
 			}
 			choice, resolveErr := opts.Prompter.Resolve(ctx, req)
@@ -161,7 +163,7 @@ func Merge(ctx context.Context, paths state.Paths, git state.Git, opts Options) 
 		return Result{}, fmt.Errorf("apply: %w", err)
 	}
 
-	reporter.FileChange(localPath, localBytes, newBytes, "merge settings.json")
+	reporter.FileChange(localPath, localBytes, newBytes, "merge "+rel)
 	if opts.DryRun {
 		return Result{Decisions: decisions, HadSkips: hadSkips}, nil
 	}
@@ -179,7 +181,7 @@ func Merge(ctx context.Context, paths state.Paths, git state.Git, opts Options) 
 	return Result{Decisions: decisions, HadSkips: hadSkips, Wrote: true}, nil
 }
 
-// readBase returns the base settings.json bytes and an optional
+// readBase returns the base bytes of the settings item rel and an optional
 // warning string to emit. Fallback is empty-object on missing /
 // unreachable / malformed base.
 //
@@ -188,28 +190,27 @@ func Merge(ctx context.Context, paths state.Paths, git state.Git, opts Options) 
 // file's current path, or is unreachable) warns with a recovery hint —
 // an empty base makes diverged keys look like conflicts, which can stop
 // last-sync-commit from advancing.
-func readBase(ctx context.Context, paths state.Paths, git state.Git) (baseBytes []byte, warning string) {
-	out, err := git.ShowBase(ctx, "settings.json")
+func readBase(ctx context.Context, paths state.Paths, git state.Git, rel string) (baseBytes []byte, warning string) {
+	out, err := git.ShowBase(ctx, rel)
+	unreadable := "claude_merge_settings: cannot read " + rel + " at last-sync-commit, treating base as empty\n"
 	switch {
 	case errors.Is(err, state.ErrNoBase):
 		// Genuine first sync (no anchor SHA) — silent fallback.
 		return []byte("{}"), ""
 	case errors.Is(err, state.ErrBaseUnreadable):
-		// Anchor SHA is set but settings.json couldn't be read at it.
+		// Anchor SHA is set but the file couldn't be read at it.
 		// Warn with the short SHA and a recovery hint so a stale anchor
 		// gets noticed instead of silently wedging the advance.
 		return []byte("{}"),
-			fmt.Sprintf("claude_merge_settings: settings.json not found at last-sync-commit %s "+
+			fmt.Sprintf("claude_merge_settings: %s not found at last-sync-commit %s "+
 				"(the anchor predates the file's current path, or is unreachable); treating base as "+
 				"empty. Diverged keys will look like conflicts and last-sync-commit may not advance — "+
-				"reset it to HEAD to recover.\n", baseShortSHA(paths))
+				"reset it to HEAD to recover.\n", rel, baseShortSHA(paths))
 	case err != nil:
 		// Some other git failure (e.g. git binary problems) → warn + fallback.
-		return []byte("{}"),
-			"claude_merge_settings: cannot read settings.json at last-sync-commit, treating base as empty\n"
+		return []byte("{}"), unreadable
 	case len(out) == 0, !validJSON(out):
-		return []byte("{}"),
-			"claude_merge_settings: cannot read settings.json at last-sync-commit, treating base as empty\n"
+		return []byte("{}"), unreadable
 	}
 	return out, ""
 }

@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -106,42 +108,165 @@ func TestSync_RefusesProtectedPath(t *testing.T) {
 	}
 }
 
-// TestLinkDirEntries_RefusesProtectedEntry checks the linked-dir site:
-// a repo entry named auth.json is refused before the home entry of the
-// same name is replaced.
-func TestLinkDirEntries_RefusesProtectedEntry(t *testing.T) {
-	p := state.PathsFor(protectedTarget(t))
-	writeProtected(t, filepath.Join(p.RepoDir, "skills", "auth.json"), "repo")
-	home := filepath.Join(p.HomeDir, "skills", "auth.json")
-	writeProtected(t, home, "secret")
+// TestSync_RejectsZeroTarget fails a zero-value Target instead of
+// returning a clean empty run.
+func TestSync_RejectsZeroTarget(t *testing.T) {
+	var out bytes.Buffer
+	_, err := Sync(context.Background(), Target{}, Options{ //nolint:exhaustruct // the zero value is the case under test
+		Out:      &out,
+		Prompter: prompttest.NewFakePrompter(),
+		NewGit:   nil,
+		Reporter: dryrun.NewNullReporter(),
+		Mode:     ModeCopy,
+		DryRun:   false,
+	})
+	require.ErrorIs(t, err, ErrInvalidTarget)
+	assert.Empty(t, out.String())
+}
 
-	err := LinkDirEntries(p, "skills", &bytes.Buffer{}, symlinkfs.InstallOpts{
+// TestSync_GatesOnEachItemRepoDir stops the run when one item's repo
+// parent dir is missing, even though the items share no parent and
+// RepoDir falls back to ConfigDir.
+func TestSync_GatesOnEachItemRepoDir(t *testing.T) {
+	tmp := t.TempDir()
+	config := filepath.Join(tmp, "config")
+	tg := ClaudeLegacyTarget(config, filepath.Join(tmp, "home"))
+	tg.Items = []Item{
+		{HomeRel: "AGENTS.md", RepoRel: "a/AGENTS.md", LegacyRepoRel: "", Kind: KindFile},
+		{HomeRel: "CLAUDE.md", RepoRel: "b/CLAUDE.md", LegacyRepoRel: "", Kind: KindFile},
+	}
+	writeProtected(t, filepath.Join(config, "a", "AGENTS.md"), "a")
+	require.Equal(t, config, state.PathsFor(tg).RepoDir)
+
+	var out bytes.Buffer
+	summary, err := Sync(context.Background(), tg, Options{
+		Out:      &out,
+		Prompter: prompttest.NewFakePrompter(),
+		NewGit:   nil,
+		Reporter: dryrun.NewNullReporter(),
+		Mode:     ModeCopy,
+		DryRun:   false,
+	})
+	require.NoError(t, err)
+	assert.False(t, summary.HadSkips)
+	assert.Equal(t, "claude_setup: "+filepath.Join(config, "b")+" does not exist, skipping\n", out.String())
+	_, err = os.Lstat(tg.HomeDir)
+	assert.True(t, os.IsNotExist(err), "a gated run creates no home dir")
+}
+
+// TestLinkDirEntries_SkipsProtectedEntry checks the linked-dir site. A
+// protected name on both sides, only in the repo, or only at home is
+// skipped with one line each, the run goes on, and the home files keep
+// their bytes and mtime.
+func TestLinkDirEntries_SkipsProtectedEntry(t *testing.T) {
+	p := state.PathsFor(protectedTarget(t))
+	skillsRepo := filepath.Join(p.RepoDir, "skills")
+	skillsHome := filepath.Join(p.HomeDir, "skills")
+	writeProtected(t, filepath.Join(skillsRepo, "auth.json"), "repo")
+	both := filepath.Join(skillsHome, "auth.json")
+	writeProtected(t, both, "secret")
+	writeProtected(t, filepath.Join(skillsRepo, "MCP_Config.json"), "repo only")
+	homeOnly := filepath.Join(skillsHome, ".Credentials.json")
+	writeProtected(t, homeOnly, "token")
+	writeProtected(t, filepath.Join(skillsRepo, "fine", "SKILL.md"), "fine")
+
+	var out bytes.Buffer
+	err := LinkDirEntries(p, "skills", &out, symlinkfs.InstallOpts{
 		DryRun:   false,
 		Reporter: dryrun.NewNullReporter(),
 	})
-	require.ErrorIs(t, err, ErrProtectedPath)
-	assertUntouched(t, home, "secret")
+	require.NoError(t, err)
+
+	assertUntouched(t, both, "secret")
+	assertUntouched(t, homeOnly, "token")
+	_, err = os.Lstat(filepath.Join(skillsHome, "MCP_Config.json"))
+	assert.True(t, os.IsNotExist(err), "a repo-only protected entry is not linked")
+	link, err := os.Readlink(filepath.Join(skillsHome, "fine"))
+	require.NoError(t, err, "the unprotected entry is still linked")
+	assert.Equal(t, filepath.Join(skillsRepo, "fine"), link)
+
+	got := out.String()
+	assert.Equal(t, 1, strings.Count(got, "claude: skipped protected skills/auth.json\n"), got)
+	assert.Contains(t, got, "claude: skipped protected skills/MCP_Config.json\n")
+	assert.Contains(t, got, "claude: skipped protected skills/.Credentials.json\n")
 }
 
-// TestMergeDir_RefusesProtectedEntry checks the merged-dir site: a home
-// file named mcp_config.json inside a merged dir is refused before it
-// is read, removed or backed up.
-func TestMergeDir_RefusesProtectedEntry(t *testing.T) {
+// TestSync_SkipsProtectedInMergedDir checks the merged-dir site through
+// a full copy-mode run with real git. A home-only and a repo-only
+// protected file inside agents/ are skipped with a line each, and the
+// rest of the dir still merges.
+func TestSync_SkipsProtectedInMergedDir(t *testing.T) {
+	tg := protectedTarget(t)
+	p := state.PathsFor(tg)
+	writeProtected(t, filepath.Join(p.RepoDir, "agents", "MCP_Config.json"), "repo only")
+	writeProtected(t, filepath.Join(p.RepoDir, "agents", "ok.md"), "ok")
+	commitAll(t, tg.ConfigDir)
+	homeOnly := filepath.Join(p.HomeDir, "agents", "nested", "mcp_config.json")
+	writeProtected(t, homeOnly, "secret")
+
+	var out bytes.Buffer
+	summary, err := Sync(context.Background(), tg, Options{
+		Out:      &out,
+		Prompter: prompttest.NewFakePrompter(),
+		NewGit:   nil,
+		Reporter: dryrun.NewNullReporter(),
+		Mode:     ModeCopy,
+		DryRun:   false,
+	})
+	require.NoError(t, err)
+	assert.False(t, summary.HadSkips)
+
+	assertUntouched(t, homeOnly, "secret")
+	_, err = os.Lstat(filepath.Join(p.HomeDir, "agents", "MCP_Config.json"))
+	assert.True(t, os.IsNotExist(err), "a repo-only protected file is not copied")
+	ok, err := os.ReadFile(filepath.Join(p.HomeDir, "agents", "ok.md"))
+	require.NoError(t, err)
+	assert.Equal(t, "ok", string(ok))
+	assert.Contains(t, out.String(), "claude: skipped protected agents/MCP_Config.json\n")
+	assert.Contains(t, out.String(), "claude: skipped protected agents/nested/mcp_config.json\n")
+}
+
+// TestMergeDir_ReportsProtectedAsSkipped checks that MergeDir hands a
+// protected rel back in Skipped and never passes it to MergeFile, even
+// when only the base lists it.
+func TestMergeDir_ReportsProtectedAsSkipped(t *testing.T) {
 	p := state.PathsFor(protectedTarget(t))
 	require.NoError(t, os.MkdirAll(filepath.Join(p.RepoDir, "agents"), 0o755))
 	home := filepath.Join(p.HomeDir, "agents", "nested", "mcp_config.json")
 	writeProtected(t, home, "secret")
 
 	git := statetest.NewFakeGit()
-	git.On("ListTree", mock.Anything, mock.Anything).Return([]string{"nested/mcp_config.json"}, nil)
+	git.On("ListTree", mock.Anything, mock.Anything).Return([]string{"nested/mcp_config.json", "old/.credentials"}, nil)
 
-	_, err := files.MergeDir(context.Background(), p, git, "agents", files.Options{
+	r, err := files.MergeDir(context.Background(), p, git, "agents", files.Options{
 		Prompter: prompttest.NewFakePrompter(),
 		Reporter: dryrun.NewNullReporter(),
 		DryRun:   false,
 	})
-	require.ErrorIs(t, err, ErrProtectedPath)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"agents/nested/mcp_config.json", "agents/old/.credentials"}, r.Skipped)
+	assert.Empty(t, r.Files)
 	assertUntouched(t, home, "secret")
+}
+
+// commitAll makes dir a git repo, if it is not one yet, and commits
+// everything in it with a fixed identity.
+func commitAll(t *testing.T, dir string) {
+	t.Helper()
+	run := func(args ...string) {
+		t.Helper()
+		full := append([]string{
+			"-C", dir,
+			"-c", "user.name=test", "-c", "user.email=test@example.invalid",
+			"-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main",
+		}, args...)
+		out, err := exec.CommandContext(context.Background(), "git", full...).CombinedOutput()
+		require.NoError(t, err, "git %v: %s", args, out)
+	}
+	require.NoError(t, os.MkdirAll(dir, 0o755))
+	run("init", "-q")
+	run("add", "-A")
+	run("commit", "-q", "--allow-empty", "-m", "fixture")
 }
 
 // TestLinkDirEntries_PruneSkipsProtectedName checks the prune site: a

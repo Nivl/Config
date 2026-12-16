@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // TestMatchGlob checks the protected-path patterns at the top level, at
@@ -30,6 +31,44 @@ func TestMatchGlob(t *testing.T) {
 	}
 	for _, tc := range cases {
 		assert.Equal(t, tc.want, MatchGlob(tc.pattern, tc.rel), "MatchGlob(%q, %q)", tc.pattern, tc.rel)
+	}
+}
+
+// TestCheckProtected_IgnoresCase refuses protected names in any case,
+// since APFS opens Auth.json and auth.json as the same file.
+func TestCheckProtected_IgnoresCase(t *testing.T) {
+	tg := ClaudeLegacy("/c", "/h")
+	for _, rel := range []string{"skills/Auth.json", "MCP_Config.json", "agents/.Credentials.json"} {
+		require.ErrorIs(t, tg.CheckProtected(rel), ErrProtectedPath, rel)
+	}
+	assert.NoError(t, tg.CheckProtected("skills/Author.json"))
+}
+
+// TestIsProtected_CoversParents treats a path under a protected name as
+// protected.
+func TestIsProtected_CoversParents(t *testing.T) {
+	tg := ClaudeLegacy("/c", "/h")
+	assert.True(t, tg.IsProtected("agents/.credentials/key"))
+	assert.True(t, tg.IsProtected("auth.json/inner"))
+	assert.False(t, tg.IsProtected("agents/credentials/key"))
+}
+
+// TestValidate_RejectsIncompleteTarget refuses the zero value and each
+// missing field, and accepts the legacy target.
+func TestValidate_RejectsIncompleteTarget(t *testing.T) {
+	require.ErrorIs(t, Target{}.Validate(), ErrInvalidTarget) //nolint:exhaustruct // the zero value is the case under test
+
+	full := ClaudeLegacy("/c", "/h")
+	require.NoError(t, full.Validate())
+	for name, edit := range map[string]func(*Target){
+		"no items":    func(tg *Target) { tg.Items = nil },
+		"no config":   func(tg *Target) { tg.ConfigDir = "" },
+		"no home dir": func(tg *Target) { tg.HomeDir = "" },
+		"no state":    func(tg *Target) { tg.StateDir = "" },
+	} {
+		tg := ClaudeLegacy("/c", "/h")
+		edit(&tg)
+		require.ErrorIs(t, tg.Validate(), ErrInvalidTarget, name)
 	}
 }
 

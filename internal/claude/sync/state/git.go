@@ -67,8 +67,8 @@ func NewGit(p Paths, configDir string) Git {
 // realGit is the production Git. Unexported so consumers always go
 // through the Git interface — keeps call sites trivially mockable.
 type realGit struct {
-	paths     Paths
 	configDir string
+	paths     Paths
 }
 
 // ShowBase implements Git.

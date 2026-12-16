@@ -69,8 +69,8 @@ func MergeFile(ctx context.Context, paths state.Paths, git state.Git,
 	if err := paths.Target.CheckProtected(rel); err != nil {
 		return FileResult{}, fmt.Errorf("check protected: %w", err)
 	}
-	localPath := filepath.Join(paths.HomeDir, rel)
-	remotePath := filepath.Join(paths.RepoDir, rel)
+	localPath := paths.HomePath(rel)
+	remotePath := paths.RepoPath(rel)
 
 	localBytes, hasLocal, err := readOptional(localPath)
 	if err != nil {
@@ -285,13 +285,13 @@ func (r *fileConflictRenderer) Summary(w io.Writer) {
 		fmt.Fprintf(w, "  base   (sha %s): absent\n", sha)
 	}
 	if r.presence.HasLocal {
-		sz := fileByteCount(filepath.Join(r.paths.HomeDir, r.rel))
+		sz := fileByteCount(r.paths.HomePath(r.rel))
 		fmt.Fprintf(w, "  local                : present (%d bytes)\n", sz)
 	} else {
 		fmt.Fprintln(w, "  local                : absent")
 	}
 	if r.presence.HasRemote {
-		sz := fileByteCount(filepath.Join(r.paths.RepoDir, r.rel))
+		sz := fileByteCount(r.paths.RepoPath(r.rel))
 		fmt.Fprintf(w, "  remote               : present (%d bytes)\n", sz)
 	} else {
 		fmt.Fprintln(w, "  remote               : absent")
@@ -306,10 +306,10 @@ func (r *fileConflictRenderer) Diff(w io.Writer) {
 	lhs := "/dev/null"
 	rhs := "/dev/null"
 	if r.presence.HasLocal {
-		lhs = filepath.Join(r.paths.HomeDir, r.rel)
+		lhs = r.paths.HomePath(r.rel)
 	}
 	if r.presence.HasRemote {
-		rhs = filepath.Join(r.paths.RepoDir, r.rel)
+		rhs = r.paths.RepoPath(r.rel)
 	}
 	c := exec.CommandContext(r.ctx, "/usr/bin/diff", "-u", lhs, rhs)
 	raw, _ := c.Output()

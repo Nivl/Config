@@ -64,24 +64,30 @@ type Options struct {
 }
 
 // Sync runs the configured mode's full pipeline for t:
-//   - Both modes: protected-path check of every item → activation
-//     gates → MkdirAll(HomeDir) → InstallPrecommitHook (unconditional
-//     before the mode branch).
+//   - Both modes: target validation → protected-path check of every
+//     item → activation gates → MkdirAll(HomeDir) →
+//     InstallPrecommitHook (unconditional before the mode branch).
 //   - ModeSymlink: InstallSymlinks. No EnsureStateDir, no advance.
 //   - ModeCopy: EnsureStateDir → settings items → file items →
 //     linked dirs → merged dirs → AdvanceLastSyncCommit (gated on
 //     HadSkips).
 //
-// An item whose HomeRel is protected fails the whole run with
-// ErrProtectedPath before anything is read or written.
+// A Target that fails Validate, such as the zero value, returns
+// ErrInvalidTarget. An item whose HomeRel is protected fails the whole
+// run with ErrProtectedPath. Both happen before anything is read or
+// written. A protected path inside a linked or merged dir is skipped
+// with a line on opts.Out instead.
 //
 // Module activation gates:
 //   - If `git` is not on PATH, print warning and return empty Summary.
-//   - If the repo dir does not exist as a directory, print warning
-//     and return empty Summary.
+//   - If the parent dir of any item's repo path does not exist as a
+//     directory, print warning and return empty Summary.
 //   - Both gates result in a clean return; the orchestrator continues
 //     with subsequent setup steps.
 func Sync(ctx context.Context, t Target, opts Options) (Summary, error) {
+	if err := t.Validate(); err != nil {
+		return Summary{}, fmt.Errorf("validate target: %w", err)
+	}
 	for _, item := range t.Items {
 		if err := t.CheckProtected(item.HomeRel); err != nil {
 			return Summary{}, fmt.Errorf("check item: %w", err)
@@ -101,11 +107,16 @@ func Sync(ctx context.Context, t Target, opts Options) (Summary, error) {
 		return Summary{}, nil                                      //nolint:nilerr // missing git is an activation gate, not a propagated error
 	}
 
-	// Gate 2: the repo dir exists.
-	info, err := os.Stat(paths.RepoDir)
-	if err != nil || !info.IsDir() {
-		fmt.Fprintf(out, "claude_setup: %s does not exist, skipping\n", paths.RepoDir) //nolint:errcheck // progress output to io.Writer
-		return Summary{}, nil                                                          //nolint:nilerr // missing RepoDir is an activation gate, not a propagated error
+	// Gate 2: every item's repo parent dir exists. It runs per item
+	// because PathsFor falls back to ConfigDir as RepoDir when the
+	// items share no parent, and ConfigDir always exists.
+	for _, item := range t.Items {
+		dir := filepath.Dir(paths.RepoPath(item.HomeRel))
+		info, err := os.Stat(dir)
+		if err != nil || !info.IsDir() {
+			fmt.Fprintf(out, "claude_setup: %s does not exist, skipping\n", dir) //nolint:errcheck // progress output to io.Writer
+			return Summary{}, nil                                                //nolint:nilerr // a missing repo dir is an activation gate, not a propagated error
+		}
 	}
 
 	// mkdir -p the home dir before any mode-specific work. Under dryRun
@@ -212,10 +223,8 @@ func copyItems(ctx context.Context, paths state.Paths, git state.Git, opts Optio
 	reporter := opts.Reporter
 	hadSkips := false
 
-	// settings.Merge reads and writes settings.json under RepoDir and
-	// HomeDir, so a settings item is only ever that file.
-	for range itemsOfKind(paths.Target, KindSettings) {
-		settingsResult, err := settings.Merge(ctx, paths, git, settings.Options{
+	for _, rel := range itemsOfKind(paths.Target, KindSettings) {
+		settingsResult, err := settings.Merge(ctx, paths, git, rel, settings.Options{
 			Prompter: opts.Prompter,
 			Out:      out,
 			DryRun:   opts.DryRun,
@@ -254,6 +263,9 @@ func copyItems(ctx context.Context, paths state.Paths, git state.Git, opts Optio
 		r, err := files.MergeDir(ctx, paths, git, dirName, fileOpts)
 		if err != nil {
 			return false, fmt.Errorf("merge dir %s: %w", dirName, err)
+		}
+		for _, rel := range r.Skipped {
+			_, _ = fmt.Fprintf(out, "%s: skipped protected %s\n", paths.Target.Name, rel)
 		}
 		hadSkips = hadSkips || r.HadSkips
 	}

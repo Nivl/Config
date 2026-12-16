@@ -28,12 +28,14 @@ var updateGolden = flag.Bool("update-golden", false, "rewrite the sync character
 
 // goldenFixture is one characterization run's world: a config repo
 // with two commits and a home dir. sha1 is the merge base a prior sync
-// would have recorded and sha2 is HEAD.
+// would have recorded and sha2 is HEAD. baseOnly holds the files that
+// are in sha1 and deleted in sha2.
 type goldenFixture struct {
-	root  string
-	paths state.Paths
-	sha1  string
-	sha2  string
+	baseOnly map[string]string
+	root     string
+	paths    state.Paths
+	sha1     string
+	sha2     string
 }
 
 // goldenGit runs git in dir with a fixed identity and dates, so the
@@ -65,9 +67,10 @@ func writeTree(t *testing.T, root string, files map[string]string) {
 }
 
 // newGoldenFixture builds the config repo. The first commit is the
-// base and the second is what the repo holds now. Nothing in the home
-// dir exists yet.
-func newGoldenFixture(t *testing.T) *goldenFixture {
+// base and the second is what the repo holds now. baseOnly files are
+// written under the repo dir in the first commit and deleted in the
+// second. Nothing in the home dir exists yet.
+func newGoldenFixture(t *testing.T, baseOnly map[string]string) *goldenFixture {
 	t.Helper()
 	root := t.TempDir()
 	configDir := filepath.Join(root, "config")
@@ -91,6 +94,7 @@ func newGoldenFixture(t *testing.T) *goldenFixture {
 		"agents/reviewer.md":    "base reviewer\n",
 		"commands/c1.md":        "c1\n",
 	})
+	writeTree(t, p.RepoDir, baseOnly)
 	goldenGit(t, configDir, "add", "-A")
 	goldenGit(t, configDir, "commit", "-q", "-m", "base")
 	sha1 := goldenGit(t, configDir, "rev-parse", "HEAD")
@@ -103,11 +107,14 @@ func newGoldenFixture(t *testing.T) *goldenFixture {
 		"agents/new.md":        "new agent\n",
 	})
 	require.NoError(t, os.RemoveAll(filepath.Join(p.RepoDir, "skills", "gone")))
+	for rel := range baseOnly {
+		require.NoError(t, os.Remove(filepath.Join(p.RepoDir, filepath.FromSlash(rel))))
+	}
 	goldenGit(t, configDir, "add", "-A")
 	goldenGit(t, configDir, "commit", "-q", "-m", "remote")
 	sha2 := goldenGit(t, configDir, "rev-parse", "HEAD")
 
-	return &goldenFixture{root: root, paths: p, sha1: sha1, sha2: sha2}
+	return &goldenFixture{baseOnly: baseOnly, root: root, paths: p, sha1: sha1, sha2: sha2}
 }
 
 // seedPriorSync makes the home look like a sync ran at sha1. The state
@@ -124,6 +131,7 @@ func (f *goldenFixture) seedPriorSync(t *testing.T) {
 		"agents/reviewer.md": "base reviewer\n",
 		"commands/c1.md":     "c1\n",
 	})
+	writeTree(t, f.paths.HomeDir, f.baseOnly)
 	skills := filepath.Join(f.paths.HomeDir, "skills")
 	require.NoError(t, os.MkdirAll(skills, 0o755))
 	require.NoError(t, os.Symlink(filepath.Join(f.paths.RepoDir, "skills", "alpha"),
@@ -132,6 +140,8 @@ func (f *goldenFixture) seedPriorSync(t *testing.T) {
 
 // goldenCase is one characterization scenario.
 type goldenCase struct {
+	// baseOnly is passed to newGoldenFixture.
+	baseOnly   map[string]string
 	name       string
 	mode       Mode
 	resolution string
@@ -198,6 +208,22 @@ func TestSync_Characterization(t *testing.T) {
 			},
 		},
 		{
+			// retired.md is unedited at home, so it is removed with a
+			// backup. edited.md was changed at home, so its delete is a
+			// modify-delete conflict, kept local by the resolution.
+			name: "copy_merged_dir_file_deleted", mode: ModeCopy, resolution: "keep-local",
+			baseOnly: map[string]string{
+				"agents/retired.md": "retired agent\n",
+				"agents/edited.md":  "edited agent\n",
+			},
+			setup: func(t *testing.T, f *goldenFixture) {
+				f.seedPriorSync(t)
+				writeTree(t, f.paths.HomeDir, map[string]string{
+					"agents/edited.md": "local edit\n",
+				})
+			},
+		},
+		{
 			name: "symlink_first_sync", mode: ModeSymlink,
 			setup: func(*testing.T, *goldenFixture) {},
 		},
@@ -211,7 +237,7 @@ func TestSync_Characterization(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			f := newGoldenFixture(t)
+			f := newGoldenFixture(t, tc.baseOnly)
 			tc.setup(t, f)
 
 			var out, report bytes.Buffer

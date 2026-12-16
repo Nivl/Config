@@ -17,6 +17,10 @@ import (
 // or back up a path that matches a Target's Protected list.
 var ErrProtectedPath = errors.New("protected path")
 
+// ErrInvalidTarget is returned for a Target the engine cannot run,
+// such as the zero value.
+var ErrInvalidTarget = errors.New("invalid sync target")
+
 // ItemKind selects how the engine syncs an Item.
 type ItemKind int
 
@@ -118,6 +122,26 @@ func ClaudeLegacy(configDir, home string) Target {
 	}
 }
 
+// Validate returns an error wrapping ErrInvalidTarget when t has no
+// items or an empty ConfigDir, HomeDir or StateDir. A zero-value
+// Target fails here instead of syncing nothing.
+func (t Target) Validate() error {
+	var problem string
+	switch {
+	case t.ConfigDir == "":
+		problem = "empty ConfigDir"
+	case t.HomeDir == "":
+		problem = "empty HomeDir"
+	case t.StateDir == "":
+		problem = "empty StateDir"
+	case len(t.Items) == 0:
+		problem = "no items"
+	default:
+		return nil
+	}
+	return fmt.Errorf("target %q: %s: %w", t.Name, problem, ErrInvalidTarget)
+}
+
 // ItemFor returns the item that owns rel, a slash-separated path under
 // HomeDir, and the part of rel below the item ("" when rel is the item
 // itself). ok is false when no item owns rel.
@@ -134,12 +158,18 @@ func (t Target) ItemFor(rel string) (item Item, rest string, ok bool) {
 	return Item{HomeRel: "", RepoRel: "", LegacyRepoRel: "", Kind: KindFile}, "", false
 }
 
-// IsProtected reports whether rel, a path under HomeDir, matches one
-// of the target's Protected patterns.
+// IsProtected reports whether rel, a path under HomeDir, or any of its
+// parent paths matches one of the target's Protected patterns. The
+// parents count so a file inside a dir named .credentials is
+// protected too.
 func (t Target) IsProtected(rel string) bool {
-	for _, pattern := range t.Protected {
-		if MatchGlob(pattern, rel) {
-			return true
+	parts := strings.Split(path.Clean(filepath.ToSlash(rel)), "/")
+	for i := len(parts); i > 0; i-- {
+		prefix := strings.Join(parts[:i], "/")
+		for _, pattern := range t.Protected {
+			if MatchGlob(pattern, prefix) {
+				return true
+			}
 		}
 	}
 	return false
@@ -159,12 +189,14 @@ func (t Target) CheckProtected(rel string) error {
 // "/". A pattern with no slash is treated as "**/<pattern>". A "**"
 // component matches zero or more path components, and any other
 // component is matched with path.Match. A malformed component never
-// matches.
+// matches. Both sides are lowercased first, because APFS is
+// case-insensitive and Auth.json opens the same file as auth.json.
 func MatchGlob(pattern, rel string) bool {
+	pattern = strings.ToLower(pattern)
 	if !strings.Contains(pattern, "/") {
 		pattern = "**/" + pattern
 	}
-	cleaned := path.Clean(filepath.ToSlash(rel))
+	cleaned := strings.ToLower(path.Clean(filepath.ToSlash(rel)))
 	return matchParts(strings.Split(pattern, "/"), strings.Split(cleaned, "/"))
 }
 

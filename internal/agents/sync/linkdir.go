@@ -13,9 +13,14 @@ import (
 	"github.com/Nivl/config/internal/symlinkfs"
 )
 
-// LinkDirEntries makes every top-level entry of <RepoDir>/<dirName> a
-// symlink at <HomeDir>/<dirName>/<entry>, then prunes home links whose
-// repo target is gone. dirName is the item's HomeRel (e.g. "skills").
+// LinkDirEntries makes every top-level entry of the item's repo dir a
+// symlink at paths.HomePath(dirName)/<entry>, then prunes home links
+// whose repo target is gone. dirName is the item's HomeRel (e.g.
+// "skills").
+//
+// An entry on either side whose name is protected is skipped, with one
+// "<target>: skipped protected <rel>" line on out, and the run goes on.
+// It is not stat'd, read, linked, backed up or pruned.
 //
 // Per-entry rather than whole-dir because ~/.claude/<dirName> also
 // holds entries this repo doesn't own. Those are locally authored
@@ -59,6 +64,21 @@ func LinkDirEntries(paths state.Paths, dirName string, out io.Writer,
 		return fmt.Errorf("read remote %s: %w", remoteDir, err)
 	}
 
+	// skipProtected reports whether name is protected, and prints the
+	// skip line the first time it sees that name.
+	reported := map[string]bool{}
+	skipProtected := func(name string) bool {
+		rel := dirName + "/" + name
+		if !paths.Target.IsProtected(rel) {
+			return false
+		}
+		if !reported[name] {
+			reported[name] = true
+			_, _ = fmt.Fprintf(out, "%s: skipped protected %s\n", paths.Target.Name, rel)
+		}
+		return true
+	}
+
 	now := time.Now()
 	for _, entry := range entries {
 		// Dot entries are bookkeeping (.gitkeep) or OS litter
@@ -66,8 +86,8 @@ func LinkDirEntries(paths state.Paths, dirName string, out io.Writer,
 		if entry.Name()[0] == '.' {
 			continue
 		}
-		if err := paths.Target.CheckProtected(dirName + "/" + entry.Name()); err != nil {
-			return fmt.Errorf("check entry: %w", err)
+		if skipProtected(entry.Name()) {
+			continue
 		}
 		source := filepath.Join(remoteDir, entry.Name())
 		target := filepath.Join(localDir, entry.Name())
@@ -86,8 +106,7 @@ func LinkDirEntries(paths state.Paths, dirName string, out io.Writer,
 		}
 	}
 
-	protected := func(name string) bool { return paths.Target.IsProtected(dirName + "/" + name) }
-	if err := pruneDanglingLinks(localDir, remoteDir, protected, installOpts); err != nil {
+	if err := pruneDanglingLinks(localDir, remoteDir, skipProtected, installOpts); err != nil {
 		return fmt.Errorf("prune %s: %w", localDir, err)
 	}
 	return nil

@@ -18,6 +18,9 @@ type DirResult struct {
 	// Files is the list of per-file FileResults, in sort-ascending
 	// order of relative path.
 	Files []FileResult
+	// Skipped lists the home-relative paths left alone because they
+	// match the target's Protected list, in sort order.
+	Skipped []string
 	// HadSkips is true if any file's MergeFile ended in HadSkip.
 	HadSkips bool
 }
@@ -34,11 +37,12 @@ type DirResult struct {
 //   - Union of remote walk + local walk + git ls-tree of the base SHA.
 //   - Filter .gitkeep at every step.
 //   - Sort the union; empty union short-circuits.
-//   - Call MergeFile per entry in sort order.
+//   - Call MergeFile per entry in sort order. A protected entry is
+//     not passed to MergeFile. It goes to DirResult.Skipped instead.
 func MergeDir(ctx context.Context, paths state.Paths, git state.Git,
 	dirName string, opts Options) (DirResult, error) {
-	localDir := filepath.Join(paths.HomeDir, dirName)
-	remoteDir := filepath.Join(paths.RepoDir, dirName)
+	localDir := paths.HomePath(dirName)
+	remoteDir := paths.RepoPath(dirName)
 
 	if opts.DryRun {
 		// MkdirAll is a no-op on existing dirs; report accordingly so
@@ -87,7 +91,14 @@ func MergeDir(ctx context.Context, paths state.Paths, git state.Git,
 
 	result := DirResult{Files: make([]FileResult, 0, len(rels))}
 	for _, rel := range rels {
-		r, err := MergeFile(ctx, paths, git, dirName+"/"+rel, opts)
+		full := dirName + "/" + rel
+		// A protected file inside the dir is the user's, or a repo
+		// mistake. Either way it is left unread and the run goes on.
+		if paths.Target.IsProtected(full) {
+			result.Skipped = append(result.Skipped, full)
+			continue
+		}
+		r, err := MergeFile(ctx, paths, git, full, opts)
 		if err != nil {
 			return result, fmt.Errorf("merge file %s/%s: %w", dirName, rel, err)
 		}

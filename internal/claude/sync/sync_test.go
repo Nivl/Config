@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	agentsync "github.com/Nivl/config/internal/agents/sync"
 	"github.com/Nivl/config/internal/claude/sync/prompt"
 	"github.com/Nivl/config/internal/claude/sync/prompt/prompttest"
 	"github.com/Nivl/config/internal/claude/sync/state"
@@ -53,6 +54,26 @@ func TestSync_MissingRepoDirNoopWithWarn(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, summary.HadSkips)
 	assert.Contains(t, out.String(), "does not exist, skipping")
+}
+
+// TestSync_UsesPathsTarget runs the target carried in paths rather
+// than rebuilding the legacy one. The custom item's repo dir is
+// missing, so the gate line names it.
+func TestSync_UsesPathsTarget(t *testing.T) {
+	p := newSyncEnv(t)
+	tg := p.Target
+	tg.Items = []agentsync.Item{
+		{HomeRel: "AGENTS.md", RepoRel: "elsewhere/AGENTS.md", LegacyRepoRel: "", Kind: agentsync.KindFile},
+	}
+
+	var out bytes.Buffer
+	_, err := Sync(context.Background(), state.PathsFor(tg), Options{
+		Mode: ModeCopy, Out: &out, Prompter: prompttest.NewFakePrompter(),
+		NewGit:   func(state.Paths) state.Git { return statetest.NewFakeGit() },
+		Reporter: dryrun.NewNullReporter(),
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "claude_setup: "+filepath.Join(p.ConfigDir, "elsewhere")+" does not exist, skipping\n", out.String())
 }
 
 // TestSync_PrecommitInstalledInBothModes verifies the precommit hook

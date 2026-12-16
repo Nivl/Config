@@ -27,6 +27,10 @@ const (
 // Target's Protected list.
 var ErrProtectedPath = target.ErrProtectedPath
 
+// ErrInvalidTarget is returned by Sync for a Target it cannot run. See
+// target.ErrInvalidTarget.
+var ErrInvalidTarget = target.ErrInvalidTarget
+
 // ClaudeLegacyTarget returns the Claude target exactly as the sync has
 // always run it: the curated items under shared_config/.claude, synced
 // into <home>/.claude, with the state dir at

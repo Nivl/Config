@@ -51,7 +51,7 @@ func TestMerge_NoChangesReturnsClean(t *testing.T) {
 	fakeP := prompttest.NewFakePrompter()
 
 	var out bytes.Buffer
-	r, err := Merge(context.Background(), p, git, Options{
+	r, err := Merge(context.Background(), p, git, "settings.json", Options{
 		Prompter: fakeP, Out: &out,
 		Reporter: dryrun.NewNullReporter(),
 	})
@@ -72,7 +72,7 @@ func TestMerge_FirstSyncMissingLocalFastCopy(t *testing.T) {
 	git := statetest.NewFakeGit() // no expectations: never called on fast path
 	fakeP := prompttest.NewFakePrompter()
 
-	r, err := Merge(context.Background(), p, git, Options{
+	r, err := Merge(context.Background(), p, git, "settings.json", Options{
 		Prompter: fakeP, Out: &bytes.Buffer{},
 		Reporter: dryrun.NewNullReporter(),
 	})
@@ -98,7 +98,7 @@ func TestMerge_SetMergeLogLineByteIdentical(t *testing.T) {
 	fakeP := prompttest.NewFakePrompter() // no expectations: no conflicts
 
 	var out bytes.Buffer
-	r, err := Merge(context.Background(), p, git, Options{
+	r, err := Merge(context.Background(), p, git, "settings.json", Options{
 		Prompter: fakeP, Out: &out,
 		Reporter: dryrun.NewNullReporter(),
 	})
@@ -131,7 +131,7 @@ func TestMerge_ConflictPromptReturnsTakeRemote(t *testing.T) {
 	fakeP.On("Resolve", mock.Anything, mock.Anything).
 		Return(prompt.ChoiceTakeRemote, nil)
 
-	r, err := Merge(context.Background(), p, git, Options{
+	r, err := Merge(context.Background(), p, git, "settings.json", Options{
 		Prompter: fakeP, Out: &bytes.Buffer{},
 		Reporter: dryrun.NewNullReporter(),
 	})
@@ -161,7 +161,7 @@ func TestMerge_ConflictPromptReturnsSkip(t *testing.T) {
 	fakeP.On("Resolve", mock.Anything, mock.Anything).
 		Return(prompt.ChoiceSkip, nil)
 
-	r, err := Merge(context.Background(), p, git, Options{
+	r, err := Merge(context.Background(), p, git, "settings.json", Options{
 		Prompter: fakeP, Out: &bytes.Buffer{},
 		Reporter: dryrun.NewNullReporter(),
 	})
@@ -189,7 +189,7 @@ func TestMerge_MalformedLocalJSON_WarnsAndReturnsCleanNoTouch(t *testing.T) {
 	fakeP := prompttest.NewFakePrompter()
 
 	var out bytes.Buffer
-	r, err := Merge(context.Background(), p, git, Options{
+	r, err := Merge(context.Background(), p, git, "settings.json", Options{
 		Prompter: fakeP, Out: &out,
 		Reporter: dryrun.NewNullReporter(),
 	})
@@ -221,7 +221,7 @@ func TestMerge_MalformedRemoteJSON_WarnsAndReturnsClean(t *testing.T) {
 	fakeP := prompttest.NewFakePrompter()
 
 	var out bytes.Buffer
-	r, err := Merge(context.Background(), p, git, Options{
+	r, err := Merge(context.Background(), p, git, "settings.json", Options{
 		Prompter: fakeP, Out: &out,
 		Reporter: dryrun.NewNullReporter(),
 	})
@@ -247,7 +247,7 @@ func TestMerge_GitFailureSilentFirstSync(t *testing.T) {
 	fakeP := prompttest.NewFakePrompter()
 
 	var out bytes.Buffer
-	r, err := Merge(context.Background(), p, git, Options{
+	r, err := Merge(context.Background(), p, git, "settings.json", Options{
 		Prompter: fakeP, Out: &out,
 		Reporter: dryrun.NewNullReporter(),
 	})
@@ -276,7 +276,7 @@ func TestMerge_StaleLastSyncWarnsAndFallsBack(t *testing.T) {
 	fakeP := prompttest.NewFakePrompter()
 
 	var out bytes.Buffer
-	_, err := Merge(context.Background(), p, git, Options{
+	_, err := Merge(context.Background(), p, git, "settings.json", Options{
 		Prompter: fakeP, Out: &out,
 		Reporter: dryrun.NewNullReporter(),
 	})
@@ -303,7 +303,7 @@ func TestMerge_UnknownGitErrorWarns(t *testing.T) {
 	fakeP := prompttest.NewFakePrompter()
 
 	var out bytes.Buffer
-	_, err := Merge(context.Background(), p, git, Options{
+	_, err := Merge(context.Background(), p, git, "settings.json", Options{
 		Prompter: fakeP, Out: &out,
 		Reporter: dryrun.NewNullReporter(),
 	})
@@ -326,7 +326,7 @@ func TestMerge_BackupCreatedBeforeWrite(t *testing.T) {
 		Return([]byte(`{"model":"opus"}`), nil)
 	fakeP := prompttest.NewFakePrompter()
 
-	_, err := Merge(context.Background(), p, git, Options{
+	_, err := Merge(context.Background(), p, git, "settings.json", Options{
 		Prompter: fakeP, Out: &bytes.Buffer{},
 		Reporter: dryrun.NewNullReporter(),
 	})
@@ -393,7 +393,7 @@ func TestMerge_DryRunFastPathSkipsWriteReportsChange(t *testing.T) {
 	fakeP := prompttest.NewFakePrompter()
 	rep := &fakeReporter{Reporter: dryrun.NewNullReporter()}
 
-	r, err := Merge(context.Background(), p, git, Options{
+	r, err := Merge(context.Background(), p, git, "settings.json", Options{
 		Prompter: fakeP, Out: &bytes.Buffer{},
 		DryRun: true, Reporter: rep,
 	})
@@ -429,7 +429,7 @@ func TestMerge_DryRunMergeSkipsWriteReportsChange(t *testing.T) {
 	fakeP := prompttest.NewFakePrompter() // no expectations: no conflicts
 	rep := &fakeReporter{Reporter: dryrun.NewNullReporter()}
 
-	r, err := Merge(context.Background(), p, git, Options{
+	r, err := Merge(context.Background(), p, git, "settings.json", Options{
 		Prompter: fakeP, Out: &bytes.Buffer{},
 		DryRun: true, Reporter: rep,
 	})
@@ -468,7 +468,7 @@ func TestMerge_ContextCancellation(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err := Merge(ctx, p, git, Options{Prompter: fakeP, Out: &bytes.Buffer{}, Reporter: dryrun.NewNullReporter()})
+	_, err := Merge(ctx, p, git, "settings.json", Options{Prompter: fakeP, Out: &bytes.Buffer{}, Reporter: dryrun.NewNullReporter()})
 	require.Error(t, err)
 	assert.ErrorIs(t, err, context.Canceled)
 }

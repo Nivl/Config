@@ -13,10 +13,7 @@ import (
 
 // Paths bundles the locations the sync engine reads/writes.
 // Constructed once by NewPaths or PathsFor.
-type Paths struct { //nolint:govet // fieldalignment. Target sits first so Paths ends in a string and the structs holding a Paths stay aligned.
-	// Target is the sync target these paths were derived from. Its
-	// items map a home-relative path to its place in the repo.
-	Target target.Target
+type Paths struct {
 	// ConfigDir is the root of the config repo (typically ~/.melvin/config).
 	// It's the git repo's top-level directory; precommit-hook install
 	// and `git -C` calls work off it.
@@ -34,6 +31,9 @@ type Paths struct { //nolint:govet // fieldalignment. Target sits first so Paths
 	LastSyncFile string
 	// DecisionsFile is <StateDir>/decisions.json — remembered choices.
 	DecisionsFile string
+	// Target is the sync target these paths were derived from. Its
+	// items map a home-relative path to its place in the repo.
+	Target target.Target
 }
 
 // NewPaths builds the Paths of the legacy Claude target from the

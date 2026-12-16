@@ -14,12 +14,14 @@ import (
 	"github.com/stretchr/testify/require"
 
 	agentsync "github.com/Nivl/config/internal/agents/sync"
+	"github.com/Nivl/config/internal/brew"
 	"github.com/Nivl/config/internal/dryrun"
 	"github.com/Nivl/config/internal/iox"
+	"github.com/Nivl/config/internal/packages"
 )
 
 // todaySections is the setup phase list with only the Claude sync.
-var todaySections = []string{"packages", "claude sync", "dotfiles", "configgen", "appsetup"}
+var todaySections = []string{"claude sync", "packages", "dotfiles", "configgen", "appsetup"}
 
 // syncRecorder records the targets the sync factory was asked to run.
 type syncRecorder struct {
@@ -124,7 +126,66 @@ func TestSetup_DefaultAgentsRunsClaudeGeminiCodex(t *testing.T) {
 	assert.Equal(t, []string{"claude", "gemini", "codex"}, rec.names())
 	assert.Equal(t, agentsync.ClaudeTarget(f.configDir, f.home), rec.targets[0])
 	assert.Equal(t, []agentsync.Mode{agentsync.ModeCopy, agentsync.ModeCopy, agentsync.ModeCopy}, modes)
-	assert.Equal(t, []string{"packages", "claude sync", "agents sync", "dotfiles", "configgen", "appsetup"}, f.reporter.sections)
+	assert.Equal(t, []string{"claude sync", "packages", "agents sync", "dotfiles", "configgen", "appsetup"}, f.reporter.sections)
+}
+
+// eventBrewRunner is a noopBrewRunner that appends "brew upgrade" to a
+// shared event log, so a test can place the package install among the
+// agent syncs.
+type eventBrewRunner struct {
+	noopBrewRunner
+
+	events *[]string
+}
+
+// Upgrade implements brew.Runner and records the call.
+func (r eventBrewRunner) Upgrade(context.Context, ...string) error {
+	*r.events = append(*r.events, "brew upgrade")
+	return nil
+}
+
+// TestSetup_ClaudeSyncsBeforePackagesOthersAfter pins where the package
+// install sits among the agent syncs. The Claude sync runs before it,
+// so a pull that removed the files the home Claude config named is
+// repaired before the brew step. Gemini and Codex keep their place
+// after it.
+func TestSetup_ClaudeSyncsBeforePackagesOthersAfter(t *testing.T) {
+	clearSetupEnv(t)
+	f := makeOrchestrationFixture(t)
+	var events []string
+	f.cfg.newBrewRunner = func(iox.Streams) brew.Runner {
+		return eventBrewRunner{events: &events}
+	}
+	f.cfg.newAgentSync = func(_ context.Context, tgt agentsync.Target, _ agentsync.Options) (agentsync.Summary, error) {
+		events = append(events, "sync "+tgt.Name)
+		return agentsync.Summary{}, nil
+	}
+	mkdirs(t, f.home, ".codex", ".gemini")
+	copyRepoFiles(t, f.configDir, "shared_config/.gemini/settings.managed.json")
+	copyRepoFiles(t, f.configDir, codexManagedFiles...)
+
+	require.NoError(t, runSetupRunE(t, f))
+
+	assert.Equal(t, []string{"sync claude", "brew upgrade", "sync gemini", "sync codex"}, events)
+}
+
+// TestSetup_PackagesAbortKeepsClaudeSync checks that an abort at the
+// failed-packages prompt comes after the Claude sync has run, and
+// before any other agent syncs.
+func TestSetup_PackagesAbortKeepsClaudeSync(t *testing.T) {
+	clearSetupEnv(t)
+	f := makeOrchestrationFixture(t)
+	var rec syncRecorder
+	rec.install(f.cfg)
+	f.cfg.newBrewRunner = func(iox.Streams) brew.Runner {
+		return failingCaskBrewRunner{noopBrewRunner: noopBrewRunner{}}
+	}
+	f.cfg.streams.In = strings.NewReader("1\n")
+	mkdirs(t, f.home, ".codex", ".gemini")
+
+	err := runSetupRunE(t, f)
+	require.ErrorIs(t, err, packages.ErrAborted)
+	assert.Equal(t, []string{"claude"}, rec.names())
 }
 
 // TestSetup_DefaultAgentsMissingGeminiSkips runs the default list on a
@@ -226,7 +287,7 @@ func TestSetup_AgentsEnvAddsCodex(t *testing.T) {
 
 	assert.Equal(t, []string{"claude", "codex"}, rec.names())
 	assert.Equal(t, filepath.Join(f.home, ".codex"), rec.targets[1].HomeDir)
-	assert.Equal(t, []string{"packages", "claude sync", "agents sync", "dotfiles", "configgen", "appsetup"}, f.reporter.sections)
+	assert.Equal(t, []string{"claude sync", "packages", "agents sync", "dotfiles", "configgen", "appsetup"}, f.reporter.sections)
 
 	config, err := os.ReadFile(filepath.Join(f.home, ".codex", "config.toml"))
 	require.NoError(t, err)
@@ -277,7 +338,7 @@ func TestSetup_MissingHomeSkipped(t *testing.T) {
 	assert.Equal(t, []string{"claude"}, rec.names())
 	assert.Contains(t, stderr.String(), "codex: "+filepath.Join(f.home, ".codex")+" does not exist, skipping\n")
 	assert.Contains(t, stderr.String(), "gemini: "+filepath.Join(f.home, ".gemini")+" does not exist, skipping\n")
-	assert.Equal(t, []string{"packages", "claude sync", "agents sync", "dotfiles", "configgen", "appsetup"}, f.reporter.sections)
+	assert.Equal(t, []string{"claude sync", "packages", "agents sync", "dotfiles", "configgen", "appsetup"}, f.reporter.sections)
 }
 
 // TestSetup_StaleGeneratedWarnsAndContinues checks that a stale

@@ -156,3 +156,16 @@ To undo, in a regular terminal:
    `shared_config/.claude`. A detached checkout makes the bootstrap's `git pull` fail, so run `melvin-config setup`
    directly, and pass `--legacy-layout` to `setup` and to `agents sync`, or they sync the new layout again. To leave
    the legacy layout, check out the branch again, rebuild the binary and run `melvin-config claude sync`.
+
+### Claude on another machine after the tree removal
+
+A machine that pulls the removal of `shared_config/.claude` before its next Claude sync has a home that names the
+removed tree. In copy mode `~/.claude/settings.json` calls hooks under `shared_config/.claude/hooks`, which are gone.
+In symlink mode (`PERSONAL_COMPUTER=true`) `~/.claude/settings.json`, `CLAUDE.md`, `AGENTS.md`, `agents`, `commands`,
+`skills` and `workflows` are links into the removed tree, so they dangle. Until a sync runs, Claude Code starts
+without those hooks, and in symlink mode without a settings file.
+
+`melvin-config setup` runs the Claude sync before the package install, so `melvin-config update` repairs the home
+before the brew step. After a plain `git pull`, run `melvin-config claude sync` (or `melvin-config agents sync --agent
+claude`) right away. In symlink mode each wrong link is moved aside as `<name>.<YYYYMMDDHHMMSS>.bkp` in `~/.claude`
+before the new link is made. Those backups dangle and can be removed.

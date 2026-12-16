@@ -167,7 +167,7 @@ func TestSetupCmd_OrchestrationOrder(t *testing.T) {
 	require.NoError(t, setupCmd(context.Background(), f.cfg, orchestrationParams()))
 
 	assert.Equal(t,
-		[]string{"packages", "claude sync", "dotfiles", "configgen", "appsetup"},
+		[]string{"claude sync", "packages", "dotfiles", "configgen", "appsetup"},
 		f.reporter.sections,
 		"phase ordering regressed")
 }
@@ -197,7 +197,7 @@ func TestSetupCmd_IgnoredPackageFailuresExitZero(t *testing.T) {
 
 	require.NoError(t, setupCmd(context.Background(), f.cfg, orchestrationParams()))
 	assert.Equal(t,
-		[]string{"packages", "claude sync", "dotfiles", "configgen", "appsetup"},
+		[]string{"claude sync", "packages", "dotfiles", "configgen", "appsetup"},
 		f.reporter.sections,
 		"an ignored package failure must not stop the later phases")
 }
@@ -218,7 +218,7 @@ func TestSetupCmd_FailureResolutionIgnoreRunsUnattended(t *testing.T) {
 	params.installFailureResolution = "ignore"
 	require.NoError(t, setupCmd(context.Background(), f.cfg, params))
 	assert.Equal(t,
-		[]string{"packages", "claude sync", "dotfiles", "configgen", "appsetup"},
+		[]string{"claude sync", "packages", "dotfiles", "configgen", "appsetup"},
 		f.reporter.sections,
 		"a pre-resolved ignore must not stop the later phases")
 	assert.Contains(t, stderr.String(), "failed and were ignored")
@@ -242,7 +242,7 @@ func TestSetupCmd_AbortChoiceHaltsPipeline(t *testing.T) {
 	require.Error(t, err)
 	require.ErrorIs(t, err, packages.ErrAborted)
 	assert.Contains(t, err.Error(), "install packages:")
-	assert.Equal(t, []string{"packages"}, f.reporter.sections,
+	assert.Equal(t, []string{"claude sync", "packages"}, f.reporter.sections,
 		"an abort answer must stop the pipeline before later phases run")
 }
 
@@ -258,13 +258,13 @@ func TestSetupCmd_PackagesErrorAbortsRemainingPhases(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "install packages:",
 		"packages phase error must be wrapped with the phase name")
-	assert.Equal(t, []string{"packages"}, f.reporter.sections,
+	assert.Equal(t, []string{"claude sync", "packages"}, f.reporter.sections,
 		"phases after the failed one must not run")
 }
 
 // TestSetupCmd_ClaudeSyncErrorAbortsRemainingPhases — same shape,
-// but the failure is one phase later. Proves dotfiles / configgen /
-// appsetup don't run.
+// but the failure is in the first phase. Proves packages / dotfiles /
+// configgen / appsetup don't run.
 func TestSetupCmd_ClaudeSyncErrorAbortsRemainingPhases(t *testing.T) {
 	f := makeOrchestrationFixture(t)
 	f.cfg.newAgentSync = func(context.Context, agentsync.Target, agentsync.Options) (agentsync.Summary, error) {
@@ -275,7 +275,7 @@ func TestSetupCmd_ClaudeSyncErrorAbortsRemainingPhases(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "claude sync: sync exploded",
 		"claude sync error must be wrapped with the phase name")
-	assert.Equal(t, []string{"packages", "claude sync"}, f.reporter.sections,
+	assert.Equal(t, []string{"claude sync"}, f.reporter.sections,
 		"phases after claude sync must not run when it errors")
 }
 

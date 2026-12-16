@@ -161,9 +161,9 @@ func warnIfGeneratedStale(cfg *appConfig, configDir string, w io.Writer) {
 // setupCmd is the body of `melvin-config setup`. In order, it:
 //
 //	resolves user inputs (internal/userinput);
-//	installs packages (internal/packages + brew);
 //	runs the claude config sync (internal/agents/sync) when claude
 //	  is in p.agents;
+//	installs packages (internal/packages + brew);
 //	warns when a generated agent file is stale (never fails);
 //	syncs each other agent in p.agents whose home dir exists
 //	  (internal/agents/sync);
@@ -216,26 +216,11 @@ func setupCmd(ctx context.Context, cfg *appConfig, p setupParams) error {
 		return fmt.Errorf("git host: %w", err)
 	}
 
-	// Install packages first.
-	cfg.reporter.Section("packages")
-	brewRunner := cfg.newBrewRunner(cfg.streams)
-	if cfg.dryRun {
-		brewRunner = brew.NewDryRunWrapper(brewRunner, cfg.reporter)
-	}
-	summary, err := packages.InstallWithRetry(ctx, stdin, stdout, stderr, brewRunner, packages.Opts{
-		Personal:          personal,
-		FailureResolution: p.installFailureResolution,
-	})
-	// The trailer is informational and its casks really were skipped —
-	// show it however the packages phase ended (abort, prompt EOF,
-	// catastrophic failure included).
-	summary.PrintSkipped(stdout)
-	if err != nil {
-		return fmt.Errorf("install packages: %w", err)
-	}
-
-	// Run the full claude config sync. Sync owns precommit hook
-	// install, both modes, and last-sync-commit advancement.
+	// Run the claude config sync before the package install. A pull can
+	// remove the files the home Claude config points at, and the long brew
+	// step or an abort there would leave Claude without its hooks until
+	// the sync runs. Sync owns precommit hook install, both modes, and
+	// last-sync-commit advancement.
 	cfg.reporter.Section("claude sync")
 	agents := p.agents
 	if len(agents) == 0 {
@@ -262,6 +247,25 @@ func setupCmd(ctx context.Context, cfg *appConfig, p setupParams) error {
 		}
 		_, _ = fmt.Fprintf(stderr, "claude: not in %s (%s), skipping the Claude sync. Add claude to %s to run it.\n",
 			source, strings.Join(agents, ","), source)
+	}
+
+	// Install packages. The other agents keep their place after this
+	// step, and each of their syncs skips a missing home dir.
+	cfg.reporter.Section("packages")
+	brewRunner := cfg.newBrewRunner(cfg.streams)
+	if cfg.dryRun {
+		brewRunner = brew.NewDryRunWrapper(brewRunner, cfg.reporter)
+	}
+	summary, err := packages.InstallWithRetry(ctx, stdin, stdout, stderr, brewRunner, packages.Opts{
+		Personal:          personal,
+		FailureResolution: p.installFailureResolution,
+	})
+	// The trailer is informational and its casks really were skipped —
+	// show it however the packages phase ended (abort, prompt EOF,
+	// catastrophic failure included).
+	summary.PrintSkipped(stdout)
+	if err != nil {
+		return fmt.Errorf("install packages: %w", err)
 	}
 
 	// A stale generated file is a warning here, never a failure. CI and

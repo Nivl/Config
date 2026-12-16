@@ -60,6 +60,18 @@ assert_eq "deny_code_no_cases" "deny" "$(decision 'git commit -m x')"
 assert_eq "silent_override" "silent" "$(decision 'CASE_LIST_OK=1 git commit -m x')"
 assert_eq "silent_not_commit" "silent" "$(decision 'git status')"
 
+# ---- A request from an agent with no transcript skips the typed t_fix check and says so ----
+reason_for() {
+  jq -nc --arg c "git commit -m x" --arg d "$FIX" --arg s "$SESSION" '{cwd: $d, session_id: $s, tool_input: {command: $c}}' |
+    python3 "$HOOK" "$@" | jq -r '.hookSpecificOutput.permissionDecisionReason'
+}
+# The pre-hooklib copy takes no --agent flag.
+if grep -q hooklib "$HOOK"; then
+  assert_contains "codex_reason_names_skipped_check" "Not checked on codex: typed t_fix stamp." "$(reason_for --agent codex)"
+  CLAUDE_REASON="$(reason_for --agent claude)"
+  assert_eq "claude_reason_has_no_skip_note" "no" "$([[ "$CLAUDE_REASON" == *"Not checked on"* ]] && echo yes || echo no)"
+fi
+
 # ---- A cases line for iteration 2 with reaches= lifts the deny ----
 printf 'cases iter=2 findings=B changes="c"\ncases iter=2 findings=B keeps="k"\ncases iter=2 findings=B reaches="the case; the null path"\n' >>"$LOG"
 assert_eq "silent_with_cases" "silent" "$(decision 'git commit -m x')"

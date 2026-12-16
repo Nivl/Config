@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Exercises the tallyVotes() reducer inside the work-on-validate workflow script. In the baseline
 # tree that script is the javascript fence in shared_config/.claude/skills/work-on/VALIDATION.md.
-# The new tree is selected when SKILLS_ROOT names a directory other than the baseline skills. There
+# The new tree is selected when SKILLS_ROOT names a directory other than the baseline skills, with
+# symlinks resolved on both sides. There
 # the script is the saved Claude workflow WORKFLOWS_ROOT/work-on-validate.js, the fence body moved
 # into a file of its own. WORKFLOWS_ROOT defaults to shared_config/claude_new/workflows, so setting
 # SKILLS_ROOT alone finds it.
@@ -29,7 +30,7 @@ BASELINE_SKILLS="$SCRIPT_DIR/shared_config/.claude/skills"
 WORK_ON_DIR="${SKILLS_ROOT:-$BASELINE_SKILLS}/work-on"
 SKILL="$WORK_ON_DIR/VALIDATION.md"
 SCRIPT_FILE=""
-if [[ -n "${SKILLS_ROOT:-}" && "$(cd "$SKILLS_ROOT" && pwd)" != "$BASELINE_SKILLS" ]]; then
+if [[ -n "${SKILLS_ROOT:-}" && "$(cd "$SKILLS_ROOT" && pwd -P)" != "$(cd "$BASELINE_SKILLS" && pwd -P)" ]]; then
   SCRIPT_FILE="${WORKFLOWS_ROOT:-$SCRIPT_DIR/shared_config/claude_new/workflows}/work-on-validate.js"
 fi
 

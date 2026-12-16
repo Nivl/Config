@@ -7,6 +7,11 @@ what any engine takes and returns, read off those two scripts. The Gemini and Co
 built against it. Where this page and a Claude script disagree, the script is right and this page
 is the bug.
 
+The neutral work-on pages and the Codex and Gemini references pages reach the `TELEMETRY` and
+`TRIAGE` briefs, the lens `ask` strings and the schemas through
+`shared_config/claude_new/workflows/work-on-validate.js`. That holds until Task 5.2 moves the
+neutral prompt data to `shared_config/.agents/workflows/<name>/`.
+
 Key names below are exact. "Absent" means the key is not in the object. "null" means the key is
 present with a null value. An engine keeps that difference, because callers test for it.
 
@@ -42,9 +47,14 @@ present with a null value. An engine keeps that difference, because callers test
 | `role_prompts` | object | Keys are role numbers as strings, values are the role's prompt text. |
 | `common_fragment` | string | Sent ahead of each role prompt. |
 | `skip_ticket` | boolean, optional | When true, role 10 is removed from every instance's set, after `instance_roles` is applied. |
-| `tag` | string, optional | Tells this run apart from the last one on the same target, such as `iter2`. `none` in the stamp when absent. |
+| `tag` | string, optional | Tells this run apart from the last one on the same target, such as `iter2`. The stamp uses `args.tag ?? 'none'`, so `none` appears only when `tag` is absent or null. An empty-string tag stamps `tag=`. |
 | `examined` | string, optional | Findings earlier iterations dropped or the user decided. Appended as the `## Already examined in this run` section when set. |
 | `instance_models` | object, optional | Keys are instance numbers as strings, values are model names. Overrides the role agent's pinned model for that instance only. Effort stays pinned. |
+
+Role numbers in `active_roles` and `instance_roles` must be JSON numbers, not strings.
+`skip_ticket` filters with `r !== 10`, so a string `"10"` would survive it. The keys of
+`role_prompts`, `instance_roles` and `instance_models` are strings, because the script looks them
+up with `String(...)`.
 
 ### Jobs
 
@@ -98,6 +108,8 @@ attempt also returns nothing, the job's result is final with `findings: null` an
   `suggestion`), `category`, `description`, `suggested_fix` and `role_agreement`, plus the optional
   `ticket_id`, `confidence` (always null here), `citation_verified`, `permalink` and `pattern`.
   Each `tickets_examined` entry has `id`, `gaps` and `status`.
+- The engine adds no field to a finding. A finding is the role's output as the schema validated
+  it. The instance and role it came from are on its `results` entry, as `instance` and `role`.
 
 ## `work-on-validate`
 
@@ -114,7 +126,7 @@ The engine itself reads these:
 |---|---|
 | `telemetry.datadog`, `telemetry.amplitude` | Truthy turns on that telemetry probe. |
 | `kind` | `"bug"` turns on the `reachability` and `fix-cost` triage agents. `"security"` turns on `exploit-realism` and `fix-cost`. |
-| `takeover` | When present, every code-reading prompt gets the take-over section, which judges the ticket against `takeover.baseline`. |
+| `takeover` | When present, the take-over section, which judges the ticket against `takeover.baseline`, is interpolated at three sites: `triageRules()` (the triage agents), `rules()` (the lenses, both skeptic passes and the critic) and the synthesizer prompt. The telemetry probes' `telemetryRules()` does not carry it. When absent, the section is the empty string. |
 | `repo.branch_commits`, `repo.missing_commits`, `repo.missing_stat` | Replaced by an `<omitted: ...>` note in the skeptic and synthesizer context. The lenses and the critic get them in full. |
 
 ### Stages
@@ -130,7 +142,9 @@ The engine itself reads these:
    `MAX_REFUTED` = 6. Two skeptics run, one per angle (`evidence`, `alternative-explanation`). Each
    returns one ballot per finding, keyed by `finding_id`, the index the engine assigned. Then the gate
    pass. Triage findings with `gate_critical: true` are taken round-robin by source, up to
-   `MAX_GATE_REFUTED` = 2, and attacked by the same two angles.
+   `MAX_GATE_REFUTED` = 2, and attacked by the same two angles. The Claude engine launches both
+   skeptic agents in each pass even when `toRefute` or `gateToRefute` is empty. Another engine may
+   skip a pass whose list is empty, since its outputs are the same either way.
 3. **Critique.** One completeness critic, with the coverage gaps, the triage coverage and the
    standing findings.
 4. **Synthesize.** One synthesizer returns the verdict.
@@ -171,8 +185,8 @@ probes.
 | Key | Value |
 |---|---|
 | `verdict` | The `VERDICT_SCHEMA` object, or null when synthesis died. |
-| `findings` | Standing verdict findings, each with `refutationRan` and, when it is false, `whyUnrefuted` (`not-verdict-critical`, `budget-exhausted`, `unaccounted` or `panel-failed`). |
-| `telemetry` | Each telemetry probe's result. |
+| `findings` | Standing verdict findings, from the lenses and the telemetry probes. Each carries the fields in "Fields an engine adds to each finding" below. |
+| `telemetry` | Each telemetry probe's result that came back, with `probeKey` and `probeKind` added. |
 | `telemetry_unavailable` | `[{ source, reason }]` for each probe that reported `available: false`. |
 | `refuted` | `[{ claim, votes }]` killed by a full panel. |
 | `contested` | `[{ claim, votes }]` with a split full panel. |
@@ -182,7 +196,7 @@ probes.
 | `refute_duplicates_collapsed` | `[{ claim, lens }]` deduplicated before refuting. |
 | `unearned_questions` | `[{ from, question }]` asked with an empty `searched`. |
 | `coverage_gaps` | `probes_that_returned_nothing`, `telemetry_unavailable`, `critical_findings_never_refuted`, `findings_kept_without_a_full_challenge`, the four `gate_coverage` keys, and `completeness_critique_ran`. |
-| `triage` | Standing triage findings, with `whyUnrefuted` `argues-for-fixing`, `gate-budget-exhausted`, `unaccounted` or `panel-failed` where a panel did not run. |
+| `triage` | Standing triage findings. Each carries the fields in "Fields an engine adds to each finding" below. |
 | `triage_loe` | `[{ agent, loe: { size, because } }]` from the agents that returned a size. |
 | `dismissals_refuted` | `[{ claim, votes }]`. |
 | `dismissals_contested` | `[{ claim, votes }]`. |
@@ -191,6 +205,33 @@ probes.
 | `critique_ran` | Boolean. |
 
 VALIDATION.md's "Reading the result" says how the caller reads these.
+
+### Fields an engine adds to each finding
+
+An entry of `findings` or `triage` is the agent's `FINDING_ITEM` or `TRIAGE_FINDING_ITEM` plus the
+fields below. An entry of `telemetry` is the probe's `TELEMETRY_SCHEMA` object plus `probeKey` and
+`probeKind`. Callers read these, `panelShort` and `also_reported_by` among them, so an engine sets
+each one under the same condition.
+
+| Field | On | Set by | Meaning |
+|---|---|---|---|
+| `lens` | every `findings` and `triage` entry | the Investigate fan-in | The probe key the engine dispatched, such as `reproduce`, `datadog` or `fix-cost`. Taken from the dispatch, never from the agent's own `lens` or `source` field. |
+| `probeKey`, `probeKind` | every `telemetry` entry | the Investigate fan-in | The dispatched key (`datadog` or `amplitude`) and the kind (`telemetry`). |
+| `also_reported_by` | verdict-critical `findings` entries | `selectForRefutation` | Array of lens keys whose critical findings had the same claim, locator and status, compared trimmed and lowercased. Those duplicates are dropped from `findings` and listed in `refute_duplicates_collapsed`. Absent when there were none. |
+| `contradicted_by` | verdict-critical `findings` entries | `selectForRefutation` | `[{ lens, status }]` for each other kept critical finding with the same claim and locator but a different status. Absent when there is no such finding. |
+| `refutationRan` | every `findings` and `triage` entry | `composeStanding`, `composeGateStanding`, `tallyVotes` | True when at least one skeptic cast a live vote on it. False for a finding no skeptic was sent, and for one whose whole panel died or abstained. |
+| `whyUnrefuted` | entries with `refutationRan: false` | as below | For `findings`: `not-verdict-critical`, `budget-exhausted` or `unaccounted` from `composeStanding`. For `triage`: `argues-for-fixing`, `gate-budget-exhausted` or `unaccounted` from `composeGateStanding`. `panel-failed` from `tallyVotes` in both. |
+| `survived` | entries a skeptic panel judged | `tallyVotes` | False only when the full panel voted and every live vote refuted. Only survivors reach `findings` and `triage`, so there it is true. |
+| `contested` | entries a skeptic panel judged | `tallyVotes` | True when the panel was full and the live votes split. |
+| `panelShort` | entries a skeptic panel judged | `tallyVotes` | True when fewer live votes came back than the panel size, which is 2. |
+| `votes` | entries a skeptic panel judged | `tallyVotes` | The live ballots, each a `REFUTE_SCHEMA` object with `finding_id`. Undecided and null ballots are not in it. |
+| `voteSummary` | entries a skeptic panel judged | `tallyVotes` | `[{ refuted, counter_locator }]`, one per live ballot. Prompts carry this in place of `votes`. |
+
+Two rules hold for every entry:
+
+- A `refutationRan: true` entry carries no `whyUnrefuted`.
+- `whyUnrefuted: 'panel-failed'` comes from `tallyVotes`, when no live vote came back for a finding
+  a skeptic panel was sent. `composeStanding` and `composeGateStanding` never set it.
 
 This batch has no prompt stamp. Its agents are labelled `lens:<key>`, `triage:<key>`,
 `telemetry:<key>`, `refute:<angle>`, `refute-retry:<angle>`, `gate-refute:<angle>`,

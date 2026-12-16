@@ -43,7 +43,9 @@
 # equals the file's whole content. A trailing newline at the end of the file
 # is optional. An entry naming a missing file fails, and so does one whose
 # file matches no baseline block body. Two entries may name the same file to
-# excuse two copies of one block.
+# excuse two copies of one block. A path with a leading "/" or a ".." segment
+# fails. So does one whose resolved path, symlinks followed, falls outside
+# REPO_ROOT or under shared_config/.claude, the frozen baseline.
 #
 # Rule 3, sentences. This rule writes a report and never fails.
 # The report is REPORT_DIR/skills-coverage-<skill>.txt. It lists the baseline
@@ -248,13 +250,32 @@ check_skill() {
   named_files "$new/references/claude-code.md" >"$work/new-file-paths"
   : >"$work/new-files"
   : >"$work/new-file-entries"
+  root_real="$(realpath "$REPO_ROOT")"
   while IFS= read -r rel; do
+    if [[ "$rel" == /* || "/$rel/" == */../* ]]; then
+      fail=1
+      echo "FAIL $skill: 'File: $rel' must be repo-relative, with no leading / and no .. segment"
+      continue
+    fi
     if [[ ! -f "$REPO_ROOT/$rel" ]]; then
       fail=1
       echo "FAIL $skill: 'File: $rel' under '## Moved to the Claude workflow' names no file under $REPO_ROOT"
       continue
     fi
-    body="$(file_body "$REPO_ROOT/$rel")"
+    # A symlink inside the repo can still point outside it, or into the frozen baseline, which
+    # would let the baseline excuse its own block. So the check is on the resolved path.
+    real="$(realpath "$REPO_ROOT/$rel")"
+    if [[ "$real" != "$root_real"/* ]]; then
+      fail=1
+      echo "FAIL $skill: 'File: $rel' resolves outside $REPO_ROOT"
+      continue
+    fi
+    if [[ "$real" == "$root_real"/shared_config/.claude/* ]]; then
+      fail=1
+      echo "FAIL $skill: 'File: $rel' resolves under shared_config/.claude, the frozen baseline"
+      continue
+    fi
+    body="$(file_body "$real")"
     printf '%s\n' "$body" >>"$work/new-files"
     printf '%s%s%s\n' "$rel" "$US" "$body" >>"$work/new-file-entries"
   done <"$work/new-file-paths"
@@ -602,6 +623,41 @@ self_test() {
   printf '## Moved to the Claude workflow\n\nFile: wf/run.js\n' >"$FIX/new/script/references/codex.md"
   run_case script
   assert_eq "entry on another page rc" 1 "$RC"
+
+  # A path with a leading / or a .. segment fails before it is read, even when it names the right bytes.
+  printf '# Claude\n\n## Moved to the Claude workflow\n\nFile: %s\n' "$FIX/repo/wf/run.js" >"$FIX/new/script/references/claude-code.md"
+  rm -f "$FIX/new/script/references/codex.md"
+  run_case script
+  assert_eq "absolute path rc" 1 "$RC"
+  assert_contains "absolute path says so" "must be repo-relative" "$OUT"
+  printf '# Claude\n\n## Moved to the Claude workflow\n\nFile: wf/../wf/run.js\n' >"$FIX/new/script/references/claude-code.md"
+  run_case script
+  assert_eq "dotdot path rc" 1 "$RC"
+  assert_contains "dotdot path says so" "must be repo-relative" "$OUT"
+  # A file named directly under shared_config/.claude fails.
+  mkdir -p "$FIX/repo/shared_config/.claude/wf"
+  printf 'const a = 1\n\nrun(a)\n' >"$FIX/repo/shared_config/.claude/wf/run.js"
+  printf '# Claude\n\n## Moved to the Claude workflow\n\nFile: shared_config/.claude/wf/run.js\n' >"$FIX/new/script/references/claude-code.md"
+  run_case script
+  assert_eq "baseline path rc" 1 "$RC"
+  assert_contains "baseline path says so" "the frozen baseline" "$OUT"
+  # A symlink in the repo that resolves into shared_config/.claude fails too.
+  ln -sf "$FIX/repo/shared_config/.claude/wf/run.js" "$FIX/repo/wf/link.js"
+  printf '# Claude\n\n## Moved to the Claude workflow\n\nFile: wf/link.js\n' >"$FIX/new/script/references/claude-code.md"
+  run_case script
+  assert_eq "symlink into baseline rc" 1 "$RC"
+  assert_contains "symlink into baseline says so" "the frozen baseline" "$OUT"
+  # A symlink in the repo that resolves outside it fails.
+  mkdir -p "$FIX/outside"
+  printf 'const a = 1\n\nrun(a)\n' >"$FIX/outside/run.js"
+  ln -sf "$FIX/outside/run.js" "$FIX/repo/wf/link.js"
+  run_case script
+  assert_eq "symlink outside rc" 1 "$RC"
+  assert_contains "symlink outside says so" "resolves outside" "$OUT"
+  # The same entry naming the plain file still passes, so the cases above failed on the path alone.
+  printf '# Claude\n\n## Moved to the Claude workflow\n\nFile: wf/run.js\n' >"$FIX/new/script/references/claude-code.md"
+  run_case script
+  assert_eq "plain path after path cases rc" 0 "$RC"
 
   # One entry excuses one baseline block. Two identical blocks need two entries.
   mkdir -p "$FIX/base/onefile" "$FIX/new/onefile/references"

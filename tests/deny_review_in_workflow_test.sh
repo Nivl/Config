@@ -210,13 +210,14 @@ assert_eq "deny_within_read_cap" "deny" \
 # denied name fail here instead of at run time.
 #
 # The new tree is selected when SKILLS_ROOT names a directory other than the
-# baseline skills. Its scripts are saved workflows under WORKFLOWS_ROOT, which
+# baseline skills, with symlinks resolved on both sides. Its scripts are saved
+# workflows under WORKFLOWS_ROOT, which
 # defaults to shared_config/claude_new/workflows so that setting SKILLS_ROOT
 # alone finds them.
 BASELINE_SKILLS="$SCRIPT_DIR/shared_config/.claude/skills"
 WORKFLOWS_ROOT="${WORKFLOWS_ROOT:-$SCRIPT_DIR/shared_config/claude_new/workflows}"
 NEW_TREE=0
-if [[ -n "${SKILLS_ROOT:-}" && "$(cd "$SKILLS_ROOT" && pwd)" != "$BASELINE_SKILLS" ]]; then
+if [[ -n "${SKILLS_ROOT:-}" && "$(cd "$SKILLS_ROOT" && pwd -P)" != "$(cd "$BASELINE_SKILLS" && pwd -P)" ]]; then
   NEW_TREE=1
 fi
 REAL_SCRIPTS=("$SCRIPT_DIR/shared_config/.claude/workflows/review-roles.js")

@@ -18,12 +18,22 @@ When you make a change that matches a row below, update the named section in the
 | Top-level `melvin-config` subcommand added/renamed/removed | [Go packages](#go-packages) (`internal/cmd` row) |
 | Convention/idiom established or changed (error wrapping, doc comments, resolve helpers, test sub-packages, etc.) | [Conventions](#conventions) |
 | A hook under `shared_config/.claude/hooks/`, or a review skill's gate or cost accounting | [Claude Code hooks and review-skill internals](#claude-code-hooks-and-review-skill-internals), plus its short note in `shared_config/.claude/AGENTS.md` |
+| Which files hold an agent's config, or an agent's conventions (tool names, limits, hook or permission format) | [Changing one agent's config](#changing-one-agents-config) |
 
 ## What this repo is
 
 A personal dotfiles + macOS bootstrap repository. The source of truth is this repo at `~/.melvin/config`; `$HOME` gets thin symlinks back into it, plus a small set of materialized config files (`~/.zshrc`, `~/.gitconfig`, `~/.zprofile`) whose repo-relative content is managed via a sentinel-fenced block that gets re-checked on every setup run.
 
 The runtime is a Go binary (`cmd/melvin-config`) backed by the packages under `internal/`. The user-facing entrypoint is `install.bootstrap.sh`, which resolves prereqs (brew, git, go), clones/pulls the repo, builds the `melvin-config` binary, and execs `melvin-config setup`. See [Go packages](#go-packages) for what each package owns.
+
+## Changing one agent's config
+
+This repo configures three agents: Claude Code, Codex and Gemini (Antigravity). When a change touches one agent's config, at least ask the user whether it also applies to the other two before you finish. Do not mirror it silently, and do not skip the question because the change looks specific to one agent. The user decides.
+
+- **Shared sources reach every agent already.** A change under `shared_config/.agents/` (the core `AGENTS.md`, `agents/`, `permissions.json`, `hooks/`, `skills/`, `workflows/`) is shared by design. Run `melvin-config agents generate`, then read each agent's generated output to check the change came out right for it. No question is needed.
+- **One agent's own files are where the question applies.** That is `shared_config/claude_new/`, `shared_config/.codex/`, `shared_config/.gemini/`, an agent's `AGENTS.fragment.md`, a skill's `references/<agent>.md` page, or an `<!-- agents:only ... -->` block. When the user says it applies elsewhere, make the matching change in each other agent's own files, in that agent's form. When the change is not really agent-specific, propose moving it to the shared source instead.
+- **Follow each agent's conventions.** Read `shared_config/.agents/agent-tools/<agent>.md` for how that agent carries out each verb (delegating, running a batch, asking the user, the shell CWD, the registered hooks). Name tools the way that page does, and keep agent-specific tool names out of shared text. Skill and rules files must stay inside the size and frontmatter limits `tests/agents_limits_test.sh` checks. Register a hook per agent in `shared_config/.agents/hooks/registry.json`, not in a settings file. Change permissions with `melvin-config agents perms`. A rule an agent cannot express is reported as a gap, in `.codex/PERMISSION-GAPS.md` or `.gemini/PERMISSION-GAPS.md`. Do not force it into another form.
+- **Do not hand-edit a generated file or the frozen tree.** The generated files are listed in the `shared_config/.agents/` row of [Layout](#layout), and the `agents-generated` CI job fails when they drift. `shared_config/.claude/` is frozen, and `tests/claude_frozen_test.sh` fails when it changes.
 
 ## Layout
 

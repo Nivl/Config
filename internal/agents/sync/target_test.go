@@ -118,18 +118,20 @@ func wantProtected() []string {
 	return []string{"auth.json", ".credentials*", "**/mcp_oauth_tokens.json*", "**/mcp_config.json"}
 }
 
-// TestGeminiTarget_Items pins the Gemini items, the plugin dir, the
-// state dir and the flags that keep every backup out of plugins/.
+// TestGeminiTarget_Items pins the Gemini item, the plugins dir, the
+// state dir, the retired plugin dir and the flags that keep every
+// backup out of plugins/.
 func TestGeminiTarget_Items(t *testing.T) {
 	tg := GeminiTarget("/u/.melvin/config", "/u")
 	assert.Equal(t, []Item{
-		{HomeRel: "plugin.json", RepoRel: "shared_config/.gemini/plugin.json", LegacyRepoRel: "", Kind: KindFile},
-		{HomeRel: "hooks.json", RepoRel: "shared_config/.gemini/hooks.json", LegacyRepoRel: "", Kind: KindFile},
-		{HomeRel: "rules/AGENTS.md", RepoRel: "shared_config/.gemini/rules/AGENTS.md", LegacyRepoRel: "", Kind: KindFile},
-		{HomeRel: "skills", RepoRel: "shared_config/.agents/skills", LegacyRepoRel: "", Kind: KindLinkedDir},
+		{HomeRel: "melvin", RepoRel: "shared_config/.gemini/plugins/melvin", LegacyRepoRel: "", Kind: KindDirLink},
 	}, tg.Items)
+	assert.Equal(t, []string{"melvin-dev-kit"}, tg.Retired)
+	assert.Empty(t, CodexTarget("/c", "/u").Retired)
+	assert.Empty(t, ClaudeTarget("/c", "/u").Retired)
+	assert.Empty(t, ClaudeLegacyTarget("/c", "/u").Retired)
 	assert.Equal(t, "gemini", tg.Name)
-	assert.Equal(t, "/u/.gemini/config/plugins/melvin-dev-kit", tg.HomeDir)
+	assert.Equal(t, "/u/.gemini/config/plugins", tg.HomeDir)
 	assert.Equal(t, "/u/.melvin/config/shared_config/.sync-state/gemini", tg.StateDir)
 	assert.Empty(t, tg.LegacyStateDir)
 	assert.Equal(t, wantProtected(), tg.Protected)

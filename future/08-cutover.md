@@ -6,7 +6,7 @@ Each agent switches on its own. Claude goes last. Before each switch, write that
 
 ### Task 1: Gemini
 
-- [ ] **Step 1:** Append to `ROLLBACK.md`: restore `~/.gemini/config/plugins/melvin-dev-kit` from the backup path the dry-run reports, and restore `~/.gemini/antigravity-cli/settings.json` from its `.bkp`.
+- [ ] **Step 1:** Append to `ROLLBACK.md`: remove the `~/.gemini/config/plugins/melvin` link, restore `~/.gemini/config/plugins/melvin-dev-kit` from the state-dir backup the dry-run reports (`shared_config/.sync-state/gemini/backup/<stamp>/.gemini/config/plugins/melvin-dev-kit`), and restore `~/.gemini/antigravity-cli/settings.json` from its `.bkp`.
 - [ ] **Step 2:** Run `melvin-config agents sync --agent gemini --dry-run`. Read the diff with the user. Expected: no line touches `mcp_config.json`, `mcp_oauth_tokens.json` or `trustedWorkspaces`.
 - [ ] **Step 3:** Run it for real. Then in Antigravity:
   - (a) the 11 skills are listed once

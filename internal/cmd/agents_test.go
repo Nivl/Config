@@ -69,10 +69,10 @@ var wantGeneratedFiles = []string{
 	"shared_config/.codex/config.managed.toml",
 	"shared_config/.codex/hooks.managed.json",
 	"shared_config/.codex/PERMISSION-GAPS.md",
-	"shared_config/.gemini/rules/AGENTS.md",
+	"shared_config/.gemini/plugins/melvin/rules/AGENTS.md",
 	"shared_config/.gemini/personas/review-scorer.md",
 	"shared_config/.gemini/settings.managed.json",
-	"shared_config/.gemini/hooks.json",
+	"shared_config/.gemini/plugins/melvin/hooks.json",
 	"shared_config/.gemini/PERMISSION-GAPS.md",
 }
 
@@ -118,6 +118,57 @@ func TestAgentsGenerate_CheckDetectsHandEdit(t *testing.T) {
 	after, readErr := os.ReadFile(path)
 	require.NoError(t, readErr)
 	assert.True(t, strings.HasSuffix(string(after), " "), "check must not rewrite the file")
+}
+
+// TestAgentsGenerate_LeavesPluginLinksAlone commits the Gemini plugin's
+// hooks and skills links into the fixture, as the repo does, then runs
+// generate and check. The links stay links and nothing under
+// shared_config/.agents changes.
+func TestAgentsGenerate_LeavesPluginLinksAlone(t *testing.T) {
+	dir, cfg, _ := setupAgentsTestRepo(t)
+	agents := filepath.Join(dir, "shared_config", ".agents")
+	require.NoError(t, os.MkdirAll(filepath.Join(agents, "skills", "fix-pr"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(agents, "skills", "fix-pr", "SKILL.md"), []byte("fix-pr\n"), 0o644))
+	plugin := filepath.Join(dir, "shared_config", ".gemini", "plugins", "melvin")
+	require.NoError(t, os.MkdirAll(plugin, 0o755))
+	for _, name := range []string{"hooks", "skills"} {
+		require.NoError(t, os.Symlink("../../../.agents/"+name, filepath.Join(plugin, name)))
+	}
+	before := treeListing(t, agents)
+
+	require.NoError(t, agentsGenerate(t.Context(), cfg, agentsGenerateParams{Check: false}))
+	require.NoError(t, agentsGenerate(t.Context(), cfg, agentsGenerateParams{Check: true}))
+
+	for _, name := range []string{"hooks", "skills"} {
+		link, err := os.Readlink(filepath.Join(plugin, name))
+		require.NoError(t, err, name)
+		assert.Equal(t, "../../../.agents/"+name, link)
+	}
+	assert.Equal(t, before, treeListing(t, agents))
+}
+
+// treeListing returns every path under root with its file bytes, so two
+// listings differ when a file is added, removed or rewritten.
+func treeListing(t *testing.T, root string) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		body := ""
+		if d.Type().IsRegular() {
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			body = string(data)
+		}
+		out[path] = body
+		return nil
+	})
+	require.NoError(t, err)
+	return out
 }
 
 func TestAgentsGenerate_RemovesOrphanAgentFile(t *testing.T) {

@@ -105,7 +105,7 @@ func TestSync_RefusesHomeLinkedIntoRepo(t *testing.T) {
 		{"codex home is the repo root", codex, ".codex", ""},
 		{"codex rules dir in the repo", codex, ".codex/rules", "shared_config/.codex/rules"},
 		{"codex .agents in the repo", codex, ".agents", "shared_config/.agents"},
-		{"gemini plugin dir in the repo", gemini, ".gemini/config/plugins/melvin-dev-kit", "shared_config/.gemini"},
+		{"gemini config dir in the repo", gemini, ".gemini/config", "shared_config/.gemini"},
 		{"gemini plugins parent in the repo", gemini, ".gemini/config/plugins", "shared_config"},
 		{"claude home in the repo", claude, ".claude", "shared_config/claude_new"},
 	}
@@ -278,10 +278,11 @@ func TestCheckRepoLinkedPaths_DanglingLinkAcrossAliases(t *testing.T) {
 	})
 }
 
-// TestSync_RefusesLinkedHomeOutsideRepo makes a linked dir's home path,
-// or the Gemini plugin dir, a symlink to a real tree outside the repo
-// holding an entry named like a repo entry, for Codex and Gemini in
-// both modes. Each run must fail with ErrHomeLinksOutsideRepo naming
+// TestSync_RefusesLinkedHomeOutsideRepo makes a linked dir's home path
+// a symlink to a real tree outside the repo holding an entry named
+// like a repo entry, for Codex in both modes. Gemini has no linked
+// dir. TestGeminiTarget_PluginLinkOutsideRepoMovedAside covers its
+// one link. Each run must fail with ErrHomeLinksOutsideRepo naming
 // the link and where it leads, and leave the outside tree unchanged.
 func TestSync_RefusesLinkedHomeOutsideRepo(t *testing.T) {
 	type linkCase struct {
@@ -294,8 +295,6 @@ func TestSync_RefusesLinkedHomeOutsideRepo(t *testing.T) {
 		{"codex agents", newCodexFixture, ".codex/agents", map[string]string{"reviewer.toml": "theirs\n"}},
 		{"codex workflows", newCodexFixture, ".codex/workflows", map[string]string{"run.mjs": "theirs\n"}},
 		{"codex shared skills", newCodexFixture, ".agents/skills", map[string]string{"fix-pr/SKILL.md": "theirs\n"}},
-		{"gemini skills", newGeminiFixture, ".gemini/config/plugins/melvin-dev-kit/skills", map[string]string{"fix-pr/SKILL.md": "theirs\n"}},
-		{"gemini plugin dir", newGeminiFixture, ".gemini/config/plugins/melvin-dev-kit", map[string]string{"plugin.json": "theirs\n", "skills/x/SKILL.md": "theirs\n"}},
 	}
 	for _, c := range cases {
 		for _, mode := range []Mode{ModeCopy, ModeSymlink} {

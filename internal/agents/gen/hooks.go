@@ -112,7 +112,7 @@ func CodexHooks(reg []HookEntry) []byte {
 	return out
 }
 
-// GeminiHooks renders the melvin-dev-kit hooks.json, keyed by hook name, for the
+// GeminiHooks renders the melvin plugin hooks.json, keyed by hook name, for the
 // hooks that register for Gemini.
 func GeminiHooks(reg []HookEntry) []byte {
 	out := map[string]map[string][]hookGroup{}

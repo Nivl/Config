@@ -21,6 +21,9 @@ const (
 	KindLinkedDir = target.KindLinkedDir
 	// KindMergedDir is a directory whose files are each 3-way merged.
 	KindMergedDir = target.KindMergedDir
+	// KindDirLink is a directory linked into the home dir as one
+	// symlink, in both modes.
+	KindDirLink = target.KindDirLink
 )
 
 // ErrProtectedPath is returned when the sync would touch a path on a
@@ -45,8 +48,8 @@ func CodexTarget(configDir, home string) Target {
 	return target.Codex(configDir, home)
 }
 
-// GeminiTarget returns the Gemini target, synced into the
-// melvin-dev-kit plugin dir under <home>/.gemini/config/plugins, with
+// GeminiTarget returns the Gemini target, one link at
+// <home>/.gemini/config/plugins/melvin to the repo's plugin dir, with
 // every backup in its StateDir. See target.Gemini.
 func GeminiTarget(configDir, home string) Target {
 	return target.Gemini(configDir, home)

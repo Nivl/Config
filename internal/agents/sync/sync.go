@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"time"
 
 	"github.com/Nivl/config/internal/claude/sync/files"
 	"github.com/Nivl/config/internal/claude/sync/prompt"
@@ -66,11 +67,11 @@ type Options struct {
 // Sync runs the configured mode's full pipeline for t:
 //   - Both modes: target validation → protected-path check of every
 //     item → activation gates → MkdirAll(HomeDir) →
-//     InstallPrecommitHook (unconditional before the mode branch).
+//     InstallPrecommitHook → retirePaths (both before the mode branch).
 //   - ModeSymlink: InstallSymlinks. No EnsureStateDir, no advance.
 //   - ModeCopy: EnsureStateDir → settings items → file items →
-//     linked dirs → merged dirs → AdvanceLastSyncCommit (gated on
-//     HadSkips).
+//     linked dirs → merged dirs → dir links → AdvanceLastSyncCommit
+//     (gated on HadSkips).
 //
 // A Target that fails Validate, such as the zero value, returns
 // ErrInvalidTarget. An item whose HomeRel is protected fails the whole
@@ -79,9 +80,9 @@ type Options struct {
 // with a line on opts.Out instead. On a target that is not Legacy,
 // a home path that is a symlink into the config repo fails the run
 // with ErrHomeLinksIntoRepo, also before anything is written. See
-// checkRepoLinkedHome. A linked dir's home path, or a HomeDir the
-// target owns, that is a symlink out of the repo fails it with
-// ErrHomeLinksOutsideRepo. See checkOutsideLinkedHome.
+// checkRepoLinkedHome. A linked dir's home path that is a symlink out
+// of the repo fails it with ErrHomeLinksOutsideRepo. See
+// checkOutsideLinkedHome.
 //
 // Module activation gates:
 //   - If `git` is not on PATH, print warning and return empty Summary.
@@ -96,6 +97,11 @@ func Sync(ctx context.Context, t Target, opts Options) (Summary, error) {
 	for _, item := range t.Items {
 		if err := t.CheckProtected(item.HomeRel); err != nil {
 			return Summary{}, fmt.Errorf("check item: %w", err)
+		}
+	}
+	for _, rel := range t.Retired {
+		if err := t.CheckProtected(rel); err != nil {
+			return Summary{}, fmt.Errorf("check retired path: %w", err)
 		}
 	}
 	if err := checkRepoLinkedHome(t); err != nil {
@@ -154,13 +160,15 @@ func Sync(ctx context.Context, t Target, opts Options) (Summary, error) {
 		return Summary{}, fmt.Errorf("install precommit hook: %w", err)
 	}
 
+	installOpts := symlinkfs.InstallOpts{DryRun: opts.DryRun, Reporter: reporter}
+	if err := retirePaths(paths, time.Now(), out, installOpts); err != nil {
+		return Summary{}, err
+	}
+
 	// Symlink mode: install absolute-target symlinks then return.
 	// No state dir, no advance, no decisions.json access.
 	if opts.Mode == ModeSymlink {
-		if err := InstallSymlinks(ctx, paths, out, symlinkfs.InstallOpts{
-			DryRun:   opts.DryRun,
-			Reporter: reporter,
-		}); err != nil {
+		if err := InstallSymlinks(ctx, paths, out, installOpts); err != nil {
 			return Summary{}, fmt.Errorf("install symlinks: %w", err)
 		}
 		return Summary{}, nil
@@ -226,7 +234,8 @@ func itemsOfKind(t Target, k ItemKind) []string {
 }
 
 // copyItems runs the copy-mode merges over paths.Target's items, one
-// kind at a time: settings, files, linked dirs, then merged dirs. Each
+// kind at a time: settings, files, linked dirs, merged dirs, then dir
+// links, which are linked as in symlink mode. Each
 // kind keeps Items order, so stderr progress is deterministic. It
 // reports whether any merge skipped a conflict.
 func copyItems(ctx context.Context, paths state.Paths, git state.Git, opts Options) (bool, error) {
@@ -279,6 +288,19 @@ func copyItems(ctx context.Context, paths state.Paths, git state.Git, opts Optio
 			_, _ = fmt.Fprintf(out, "%s: skipped protected %s\n", paths.Target.Name, rel)
 		}
 		hadSkips = hadSkips || r.HadSkips
+	}
+
+	now := time.Now()
+	for _, item := range paths.Target.Items {
+		if item.Kind != KindDirLink {
+			continue
+		}
+		if err := linkItem(paths, item, now, out, symlinkfs.InstallOpts{
+			DryRun:   opts.DryRun,
+			Reporter: reporter,
+		}); err != nil {
+			return false, err
+		}
 	}
 	return hadSkips, nil
 }

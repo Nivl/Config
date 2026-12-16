@@ -56,7 +56,7 @@ check_tree() {
       fi
     done < <(find "$dir" -type f -name '*.md' | sort)
   done
-  for rules in "$root/claude_new/AGENTS.md" "$root/.codex/AGENTS.md" "$root/.gemini/rules/AGENTS.md"; do
+  for rules in "$root/claude_new/AGENTS.md" "$root/.codex/AGENTS.md" "$root/.gemini/plugins/melvin/rules/AGENTS.md"; do
     [[ -f "$rules" ]] || continue
     size="$(wc -c <"$rules" | tr -d ' ')"
     if ((size > RULES_MAX)); then

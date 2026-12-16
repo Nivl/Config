@@ -212,9 +212,9 @@ func buildAgentOutputsFrom(sharedDir string, perms *permset.File) (map[string][]
 		return nil, err
 	}
 	for rel, fragment := range map[string]string{
-		"shared_config/claude_new/AGENTS.md":    "claude_new/AGENTS.fragment.md",
-		"shared_config/.codex/AGENTS.md":        ".codex/AGENTS.fragment.md",
-		"shared_config/.gemini/rules/AGENTS.md": ".gemini/AGENTS.fragment.md",
+		"shared_config/claude_new/AGENTS.md":                   "claude_new/AGENTS.fragment.md",
+		"shared_config/.codex/AGENTS.md":                       ".codex/AGENTS.fragment.md",
+		"shared_config/.gemini/plugins/melvin/rules/AGENTS.md": ".gemini/AGENTS.fragment.md",
 	} {
 		frag, err := readSource(sharedDir, fragment)
 		if err != nil {
@@ -268,7 +268,7 @@ func buildAgentOutputsFrom(sharedDir string, perms *permset.File) (map[string][]
 		return nil, fmt.Errorf("marshal gemini settings: %w", err)
 	}
 	out["shared_config/.gemini/settings.managed.json"] = append(managedJSON, '\n')
-	out["shared_config/.gemini/hooks.json"] = gen.GeminiHooks(reg)
+	out["shared_config/.gemini/plugins/melvin/hooks.json"] = gen.GeminiHooks(reg)
 	out["shared_config/.gemini/PERMISSION-GAPS.md"] = gen.GapsMarkdown("Gemini", geminiGaps)
 	return out, nil
 }

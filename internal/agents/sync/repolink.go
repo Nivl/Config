@@ -151,24 +151,21 @@ func within(root, p string) bool {
 }
 
 // ErrHomeLinksOutsideRepo is returned by Sync when a linked dir's home
-// path, or a HomeDir the target owns, is a symlink that resolves
-// outside the config repo. Following it would back up and replace
-// another tree's files.
+// path is a symlink that resolves outside the config repo. Following
+// it would back up and replace another tree's files.
 var ErrHomeLinksOutsideRepo = errors.New("home path is a symlink outside the config repo")
 
 // checkOutsideLinkedHome refuses t when the home path of a
-// KindLinkedDir item, or HomeDir when t.OwnsHomeDir is set, is a
-// symlink that resolves outside t.ConfigDir. A symlink into the repo
-// passes here. checkRepoLinkedHome and unlinkRepoDirLink handle it. A
+// KindLinkedDir item is a symlink that resolves outside t.ConfigDir. A
+// symlink into the repo passes here. checkRepoLinkedHome and
+// unlinkRepoDirLink handle it. A KindDirLink item is not checked,
+// because the sync moves that link aside without following it. A
 // Legacy target is not checked, so it keeps its behavior.
 func checkOutsideLinkedHome(t Target) error {
 	if t.Legacy {
 		return nil
 	}
 	var paths []string
-	if t.OwnsHomeDir {
-		paths = append(paths, filepath.Clean(t.HomeDir))
-	}
 	for _, it := range t.Items {
 		if it.Kind == KindLinkedDir {
 			paths = append(paths, filepath.Join(t.HomeDir, filepath.FromSlash(it.HomeRel)))

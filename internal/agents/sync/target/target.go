@@ -34,6 +34,9 @@ const (
 	KindLinkedDir
 	// KindMergedDir is a directory whose files are each 3-way merged.
 	KindMergedDir
+	// KindDirLink is a directory linked into the home dir as one
+	// symlink, in both modes. Nothing is merged or copied into it.
+	KindDirLink
 )
 
 // Item is one synced member of a Target.
@@ -81,6 +84,11 @@ type Target struct {
 	// matches a path component at any depth. "**" matches zero or more
 	// components.
 	Protected []string
+	// Retired lists slash-separated paths under HomeDir that earlier
+	// versions of the target synced and this one does not. Every sync
+	// removes one that is a symlink into the config repo and moves
+	// anything else there to <StateDir>/backup.
+	Retired []string
 	// LinkEntries makes symlink mode link each linked dir per entry,
 	// as copy mode does, instead of linking the whole dir. A whole-dir
 	// link would move aside the entries the repo does not own.
@@ -96,11 +104,6 @@ type Target struct {
 	// home dir's parent and would load a sibling backup as a real
 	// entry, as Antigravity does with a .bkp dir under plugins/.
 	BackupInStateDir bool
-	// OwnsHomeDir marks a HomeDir the repo fills on its own, such as a
-	// plugin dir, rather than an agent home that holds the user's
-	// files. The sync then refuses a HomeDir that is a symlink out of
-	// the repo, as it does for a linked dir's home path.
-	OwnsHomeDir bool
 	// Legacy marks the frozen Claude sync that runs from
 	// shared_config/.claude. It keeps the "claude_setup:" progress
 	// prefix and the original state-dir README, and it is exempt from
@@ -162,7 +165,7 @@ func ClaudeLegacy(configDir, home string) Target {
 		LinkEntries:      false,
 		BackupFirstSync:  false,
 		BackupInStateDir: false,
-		OwnsHomeDir:      false,
+		Retired:          nil,
 		Legacy:           true,
 	}
 }
@@ -186,7 +189,7 @@ func newTarget(name, configDir, home, homeSubdir string, items []Item) Target {
 		LinkEntries:      true,
 		BackupFirstSync:  true,
 		BackupInStateDir: false,
-		OwnsHomeDir:      false,
+		Retired:          nil,
 		Legacy:           false,
 	}
 }
@@ -205,24 +208,22 @@ func Codex(configDir, home string) Target {
 	})
 }
 
-// geminiPluginDir is the melvin-dev-kit plugin dir under $HOME.
-const geminiPluginDir = ".gemini/config/plugins/melvin-dev-kit"
+// geminiPluginsDir is the Antigravity plugins dir under $HOME.
+const geminiPluginsDir = ".gemini/config/plugins"
 
-// Gemini returns the Gemini target, synced into the melvin-dev-kit
-// plugin dir under <home>/.gemini/config/plugins. The skills are
-// linked per entry. Antigravity loads every dir under plugins/ as a
+// Gemini returns the Gemini target: one link,
+// <home>/.gemini/config/plugins/melvin, to the plugin dir in the repo,
+// made in both modes. Antigravity loads every dir under plugins/ as a
 // plugin, a .bkp one included, so every backup goes to StateDir. The
+// melvin-dev-kit plugin dir an earlier version synced is retired. The
 // settings file is not an item. See GeminiSettings in the sync
 // package.
 func Gemini(configDir, home string) Target {
-	t := newTarget("gemini", configDir, home, filepath.FromSlash(geminiPluginDir), []Item{
-		{HomeRel: "plugin.json", RepoRel: "shared_config/.gemini/plugin.json", LegacyRepoRel: "", Kind: KindFile},
-		{HomeRel: "hooks.json", RepoRel: "shared_config/.gemini/hooks.json", LegacyRepoRel: "", Kind: KindFile},
-		{HomeRel: "rules/AGENTS.md", RepoRel: "shared_config/.gemini/rules/AGENTS.md", LegacyRepoRel: "", Kind: KindFile},
-		{HomeRel: "skills", RepoRel: "shared_config/.agents/skills", LegacyRepoRel: "", Kind: KindLinkedDir},
+	t := newTarget("gemini", configDir, home, filepath.FromSlash(geminiPluginsDir), []Item{
+		{HomeRel: "melvin", RepoRel: "shared_config/.gemini/plugins/melvin", LegacyRepoRel: "", Kind: KindDirLink},
 	})
 	t.BackupInStateDir = true
-	t.OwnsHomeDir = true
+	t.Retired = []string{"melvin-dev-kit"}
 	return t
 }
 
@@ -272,6 +273,7 @@ func (t Target) Label() string {
 // inside ConfigDir. It is also an item with an empty or absolute
 // path, a repo path that leaves ConfigDir, or a home path that does
 // not resolve strictly inside Home or that resolves to HomeDir itself.
+// It is also a Retired path that is not local to HomeDir.
 func (t Target) Validate() error {
 	var problem string
 	switch {
@@ -315,6 +317,11 @@ func (t Target) itemProblem() string {
 			return fmt.Sprintf("item %q: RepoRel %q must stay inside ConfigDir", it.HomeRel, it.RepoRel)
 		case it.LegacyRepoRel != "" && !filepath.IsLocal(filepath.FromSlash(it.LegacyRepoRel)):
 			return fmt.Sprintf("item %q: LegacyRepoRel %q must stay inside ConfigDir", it.HomeRel, it.LegacyRepoRel)
+		}
+	}
+	for _, r := range t.Retired {
+		if !filepath.IsLocal(filepath.FromSlash(r)) {
+			return fmt.Sprintf("retired %q: must be a path inside HomeDir", r)
 		}
 	}
 	return ""

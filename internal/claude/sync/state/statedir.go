@@ -45,23 +45,29 @@ func readmeFor(p Paths) string {
 	if p.Target.Legacy || p.Target.Name == "" {
 		return readmeContent
 	}
-	var merged, linked []string
+	var merged, linked, whole []string
 	for _, it := range p.Target.Items {
-		if it.Kind == target.KindLinkedDir {
+		switch it.Kind {
+		case target.KindLinkedDir:
 			linked = append(linked, it.HomeRel+"/")
-			continue
+		case target.KindDirLink:
+			whole = append(whole, it.HomeRel+"/")
+		case target.KindSettings, target.KindFile, target.KindMergedDir:
+			merged = append(merged, it.HomeRel)
 		}
-		merged = append(merged, it.HomeRel)
 	}
 	mergedText := "nothing"
 	if len(merged) > 0 {
 		mergedText = strings.Join(merged, ", ")
 	}
-	linkedText := ""
+	var notes []string
 	if len(linked) > 0 {
-		linkedText = strings.Join(linked, ", ") + " are symlinked per entry, not merged, so they never consult this SHA."
+		notes = append(notes, strings.Join(linked, ", ")+" are symlinked per entry, not merged, so they never consult this SHA.")
 	}
-	return fmt.Sprintf(targetReadmeFormat, p.Target.Name, mergedText, linkedText)
+	if len(whole) > 0 {
+		notes = append(notes, strings.Join(whole, ", ")+" are each one symlink into the repo, not merged, so they never consult this SHA.")
+	}
+	return fmt.Sprintf(targetReadmeFormat, p.Target.Name, mergedText, strings.Join(notes, " "))
 }
 
 // initialDecisions is the first-run content for decisions.json.

@@ -25,7 +25,7 @@ const (
 	agentClaude = "claude"
 	// agentCodex is the Codex CLI.
 	agentCodex = "codex"
-	// agentGemini is Antigravity, through the melvin-dev-kit plugin.
+	// agentGemini is Antigravity, through the melvin plugin.
 	agentGemini = "gemini"
 )
 
@@ -84,7 +84,7 @@ func newAgentsSyncCmd(cfg *appConfig) *cobra.Command {
 		Short: "Sync the per-agent config from the repo into each agent's home dir",
 		Long: `Syncs each named agent's config from shared_config into its home dir:
 claude into ~/.claude, codex into ~/.codex and ~/.agents/skills, gemini into
-the melvin-dev-kit plugin under ~/.gemini. The agents come from --agent, or
+the melvin plugin link under ~/.gemini. The agents come from --agent, or
 else --agents, or else MELVIN_AGENTS, or else "claude". An agent other than
 claude whose home dir is missing is skipped with a note.
 

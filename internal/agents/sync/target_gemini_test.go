@@ -1,6 +1,8 @@
 package sync
 
 import (
+	"bytes"
+	"context"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -9,22 +11,27 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/Nivl/config/internal/claude/sync/prompt"
+	"github.com/Nivl/config/internal/claude/sync/state"
+	"github.com/Nivl/config/internal/dryrun"
 )
 
 // geminiRepoFiles are the Gemini sources the fixture config repo
-// holds.
+// holds. The plugin dir's hooks and skills are links, added by
+// newGeminiFixture.
 var geminiRepoFiles = map[string]string{
-	".githooks/pre-commit":                         "#!/bin/sh\nexit 0\n",
-	"shared_config/.gemini/plugin.json":            "{\n  \"name\": \"melvin-dev-kit\"\n}\n",
-	"shared_config/.gemini/hooks.json":             "{\"hooks\": \"repo\"}\n",
-	"shared_config/.gemini/rules/AGENTS.md":        "repo rules\n",
-	"shared_config/.agents/skills/fix-pr/SKILL.md": "fix-pr\n",
+	".githooks/pre-commit":                                 "#!/bin/sh\nexit 0\n",
+	"shared_config/.gemini/plugins/melvin/plugin.json":     "{\n  \"name\": \"melvin\"\n}\n",
+	"shared_config/.gemini/plugins/melvin/hooks.json":      "{\"hooks\": \"repo\"}\n",
+	"shared_config/.gemini/plugins/melvin/rules/AGENTS.md": "repo rules\n",
+	"shared_config/.agents/skills/fix-pr/SKILL.md":         "fix-pr\n",
+	"shared_config/.agents/hooks/registry.json":            "[]\n",
 }
 
 // oldPluginFiles is a plugin dir like the one the earlier Gemini port
-// left: its own copies of every item, a skill dir the repo also
-// carries, a skill the repo does not carry, and files that are not
-// items.
+// left: its own copies of the plugin files, a skill the repo also
+// carries, a skill the repo does not carry, and a hooks dir.
 var oldPluginFiles = map[string]string{
 	"plugin.json":            "{\"name\": \"melvin-dev-kit\", \"old\": true}\n",
 	"hooks.json":             "{\"hooks\": \"old\"}\n",
@@ -36,24 +43,46 @@ var oldPluginFiles = map[string]string{
 }
 
 // newGeminiFixture builds a config repo holding the Gemini sources,
-// committed once, and the Gemini target over a temp home. The home
-// has a real plugins/melvin-dev-kit dir from oldPluginFiles and a
-// second plugin beside it.
+// with the plugin dir's hooks and skills as relative links into
+// shared_config/.agents, committed once, and the Gemini target over a
+// home under /tmp/claude. The home has a real plugins/melvin-dev-kit
+// dir from oldPluginFiles and a second plugin beside it.
 func newGeminiFixture(t *testing.T) (tg Target, home string) {
 	t.Helper()
-	tmp := t.TempDir()
+	require.NoError(t, os.MkdirAll("/tmp/claude", 0o755))
+	tmp, err := os.MkdirTemp("/tmp/claude", "gemini-target-") //nolint:usetesting // the fixture HOME must sit under /tmp/claude, which t.TempDir does not use
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(tmp) })
 	config := filepath.Join(tmp, "config")
 	home = filepath.Join(tmp, "home")
 	writeFiles(t, config, geminiRepoFiles)
+	plugin := filepath.Join(config, "shared_config", ".gemini", "plugins", "melvin")
+	require.NoError(t, os.Symlink("../../../.agents/hooks", filepath.Join(plugin, "hooks")))
+	require.NoError(t, os.Symlink("../../../.agents/skills", filepath.Join(plugin, "skills")))
 	commitAll(t, config)
 	tg = GeminiTarget(config, home)
-	writeFiles(t, tg.HomeDir, oldPluginFiles)
-	writeFiles(t, filepath.Join(home, ".gemini", "config", "plugins", "datadog"), map[string]string{"plugin.json": "{\"name\": \"datadog\"}\n"})
+	writeFiles(t, oldPluginDir(home), oldPluginFiles)
+	writeFiles(t, filepath.Join(pluginsDir(home), "datadog"), map[string]string{"plugin.json": "{\"name\": \"datadog\"}\n"})
 	return tg, home
 }
 
+// pluginsDir is the Antigravity plugins dir under home.
+func pluginsDir(home string) string {
+	return filepath.Join(home, ".gemini", "config", "plugins")
+}
+
+// oldPluginDir is the retired melvin-dev-kit plugin dir under home.
+func oldPluginDir(home string) string {
+	return filepath.Join(pluginsDir(home), "melvin-dev-kit")
+}
+
+// repoPluginDir is the plugin dir in tg's config repo.
+func repoPluginDir(tg Target) string {
+	return filepath.Join(tg.ConfigDir, "shared_config", ".gemini", "plugins", "melvin")
+}
+
 // assertNoBkpUnder fails when any entry under dir has ".bkp" in its
-// name.
+// name. The walk does not follow links.
 func assertNoBkpUnder(t *testing.T, dir string) {
 	t.Helper()
 	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
@@ -66,68 +95,212 @@ func assertNoBkpUnder(t *testing.T, dir string) {
 	require.NoError(t, err)
 }
 
-// stateBackup returns the one backup of rel, a path under the plugin
-// dir, in the target's state dir.
+// stateBackup returns the one backup of rel, a path under plugins/, in
+// the target's state dir.
 func stateBackup(t *testing.T, tg Target, rel string) string {
 	t.Helper()
-	matches, err := filepath.Glob(filepath.Join(tg.StateDir, "backup", "*", ".gemini", "config", "plugins", "melvin-dev-kit", filepath.FromSlash(rel)))
+	matches, err := filepath.Glob(filepath.Join(tg.StateDir, "backup", "*", ".gemini", "config", "plugins", filepath.FromSlash(rel)))
 	require.NoError(t, err)
 	require.Len(t, matches, 1, rel)
 	return matches[0]
 }
 
-// TestGeminiTarget_ExistingPluginDirBackedUpToStateDir runs a first
-// sync, in copy mode with take-remote and in symlink mode, over a home
-// that already holds a real plugins/melvin-dev-kit dir. Every item the
-// repo owns replaces the old copy, every old copy is kept under the
-// state dir, nothing named *.bkp appears under plugins/, and the
-// entries the repo does not own stay as they were.
-func TestGeminiTarget_ExistingPluginDirBackedUpToStateDir(t *testing.T) {
+// dirNames returns the entry names of dir, sorted.
+func dirNames(t *testing.T, dir string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	return names
+}
+
+// assertPluginLinked checks that plugins/melvin is a symlink to the
+// repo's plugin dir.
+func assertPluginLinked(t *testing.T, tg Target, home string) {
+	t.Helper()
+	link, err := os.Readlink(filepath.Join(pluginsDir(home), "melvin"))
+	require.NoError(t, err)
+	assert.Equal(t, repoPluginDir(tg), link)
+}
+
+// dryRunSync runs a dry-run Sync of tg with a reporter writing to the
+// returned output.
+func dryRunSync(t *testing.T, tg Target, mode Mode) string {
+	t.Helper()
+	var buf bytes.Buffer
+	reporter := dryrun.NewReporter(&buf)
+	_, err := Sync(context.Background(), tg, Options{
+		Out:      &buf,
+		Prompter: prompt.NewPrompter(state.PathsFor(tg), strings.NewReader(""), &buf, "take-remote", true, reporter),
+		NewGit:   nil,
+		Reporter: reporter,
+		Mode:     mode,
+		DryRun:   true,
+	})
+	require.NoError(t, err)
+	return buf.String()
+}
+
+// modeName names a mode for subtests.
+func modeName(mode Mode) string {
+	return map[Mode]string{ModeCopy: "copy", ModeSymlink: "symlink"}[mode]
+}
+
+// TestGeminiTarget_LinksPluginAndRetiresOldDir runs the sync in both
+// modes over a home that holds a real plugins/melvin-dev-kit dir with
+// skills and hooks. plugins/melvin becomes a link to the repo's plugin
+// dir, melvin-dev-kit leaves plugins/ with its bytes kept under the
+// state dir, nothing named *.bkp appears under plugins/, the other
+// plugin is untouched, and the repo's plugin dir is unchanged. A second
+// run changes nothing.
+func TestGeminiTarget_LinksPluginAndRetiresOldDir(t *testing.T) {
 	for _, mode := range []Mode{ModeCopy, ModeSymlink} {
-		t.Run(map[Mode]string{ModeCopy: "copy", ModeSymlink: "symlink"}[mode], func(t *testing.T) {
+		t.Run(modeName(mode), func(t *testing.T) {
 			tg, home := newGeminiFixture(t)
-			plugins := filepath.Join(home, ".gemini", "config", "plugins")
-			mine := filepath.Join(tg.HomeDir, "skills", "mine", "SKILL.md")
-			writeProtected(t, mine, "mine\n")
+			plugins := pluginsDir(home)
+			repoBefore := snapshotTree(t, repoPluginDir(tg))
+			agentsBefore := snapshotTree(t, filepath.Join(tg.ConfigDir, "shared_config", ".agents"))
 
-			runSync(t, tg, mode, "take-remote")
-
-			assertNoBkpUnder(t, plugins)
-			entries, err := os.ReadDir(plugins)
-			require.NoError(t, err)
-			names := make([]string, 0, len(entries))
-			for _, e := range entries {
-				names = append(names, e.Name())
-			}
-			assert.Equal(t, []string{"datadog", "melvin-dev-kit"}, names, "no new plugin dir")
-
-			for _, rel := range []string{"plugin.json", "hooks.json", "rules/AGENTS.md"} {
-				repo := geminiRepoFiles["shared_config/.gemini/"+rel]
-				assertFile(t, filepath.Join(tg.HomeDir, filepath.FromSlash(rel)), repo)
-				assertFile(t, stateBackup(t, tg, rel), oldPluginFiles[rel])
-				if mode == ModeSymlink {
-					link, err := os.Readlink(filepath.Join(tg.HomeDir, filepath.FromSlash(rel)))
-					require.NoError(t, err)
-					assert.Equal(t, filepath.Join(tg.ConfigDir, "shared_config", ".gemini", filepath.FromSlash(rel)), link)
-				}
-			}
-			assertFile(t, filepath.Join(stateBackup(t, tg, "skills/fix-pr"), "SKILL.md"), "old fix-pr\n")
-			link, err := os.Readlink(filepath.Join(tg.HomeDir, "skills", "fix-pr"))
-			require.NoError(t, err)
-			assert.Equal(t, filepath.Join(tg.ConfigDir, "shared_config", ".agents", "skills", "fix-pr"), link)
-
-			assertUntouched(t, mine, "mine\n")
-			assertFile(t, filepath.Join(tg.HomeDir, "hooks", "old-hook.py"), oldPluginFiles["hooks/old-hook.py"])
-			assertFile(t, filepath.Join(tg.HomeDir, "README.md"), oldPluginFiles["README.md"])
-			assertFile(t, filepath.Join(plugins, "datadog", "plugin.json"), "{\"name\": \"datadog\"}\n")
-
-			// A second run finds everything in place and backs up nothing more.
-			before := countFiles(t, filepath.Join(tg.StateDir, "backup"))
 			_, out := runSync(t, tg, mode, "take-remote")
-			assert.Equal(t, before, countFiles(t, filepath.Join(tg.StateDir, "backup")))
-			assert.NotContains(t, out, "backed up")
+
+			assertPluginLinked(t, tg, home)
+			assert.Equal(t, []string{"datadog", "melvin"}, dirNames(t, plugins))
 			assertNoBkpUnder(t, plugins)
+			for rel, body := range oldPluginFiles {
+				assertFile(t, filepath.Join(stateBackup(t, tg, "melvin-dev-kit"), filepath.FromSlash(rel)), body)
+			}
+			assert.Contains(t, out, "gemini: backed up "+oldPluginDir(home)+" to "+stateBackup(t, tg, "melvin-dev-kit"))
+			assertFile(t, filepath.Join(plugins, "datadog", "plugin.json"), "{\"name\": \"datadog\"}\n")
+			assertFile(t, filepath.Join(plugins, "melvin", "skills", "fix-pr", "SKILL.md"), "fix-pr\n")
+			assert.Equal(t, repoBefore, snapshotTree(t, repoPluginDir(tg)), "the sync must not write inside the plugin dir")
+			assert.Equal(t, agentsBefore, snapshotTree(t, filepath.Join(tg.ConfigDir, "shared_config", ".agents")))
+
+			homeBefore := snapshotTree(t, home)
+			backupsBefore := countFiles(t, filepath.Join(tg.StateDir, "backup"))
+			_, out = runSync(t, tg, mode, "take-remote")
+			assert.NotContains(t, out, "backed up")
+			assert.NotContains(t, out, "retired")
+			assert.Equal(t, homeBefore, snapshotTree(t, home))
+			assert.Equal(t, backupsBefore, countFiles(t, filepath.Join(tg.StateDir, "backup")))
 		})
+	}
+}
+
+// TestGeminiTarget_DryRunChangesNothing runs a dry-run sync in both
+// modes over the same home. The output names the plugin link and the
+// move of melvin-dev-kit, and neither the home nor the state dir
+// changes.
+func TestGeminiTarget_DryRunChangesNothing(t *testing.T) {
+	for _, mode := range []Mode{ModeCopy, ModeSymlink} {
+		t.Run(modeName(mode), func(t *testing.T) {
+			tg, home := newGeminiFixture(t)
+			homeBefore := snapshotTree(t, home)
+			repoBefore := snapshotTree(t, filepath.Join(tg.ConfigDir, "shared_config"))
+
+			out := dryRunSync(t, tg, mode)
+
+			assert.Contains(t, out, oldPluginDir(home))
+			assert.Contains(t, out, "would move to "+filepath.Join(tg.StateDir, "backup"))
+			assert.Contains(t, out, filepath.Join(pluginsDir(home), "melvin"))
+			assert.Equal(t, homeBefore, snapshotTree(t, home))
+			assert.Equal(t, repoBefore, snapshotTree(t, filepath.Join(tg.ConfigDir, "shared_config")))
+		})
+	}
+}
+
+// TestGeminiTarget_RetiredLinkIntoRepoRemoved makes melvin-dev-kit a
+// link into the repo, as an earlier whole-dir link would leave. The
+// sync removes the link with no backup, in both modes, and a dry run
+// only reports it.
+func TestGeminiTarget_RetiredLinkIntoRepoRemoved(t *testing.T) {
+	for _, mode := range []Mode{ModeCopy, ModeSymlink} {
+		t.Run(modeName(mode), func(t *testing.T) {
+			tg, home := newGeminiFixture(t)
+			old := oldPluginDir(home)
+			require.NoError(t, os.RemoveAll(old))
+			to := filepath.Join(tg.ConfigDir, "shared_config", ".gemini")
+			require.NoError(t, os.Symlink(to, old))
+
+			out := dryRunSync(t, tg, mode)
+			assert.Contains(t, out, "would remove retired link to "+to)
+			_, err := os.Lstat(old)
+			require.NoError(t, err, "a dry run keeps the link")
+
+			_, out = runSync(t, tg, mode, "take-remote")
+
+			assert.Contains(t, out, "gemini: removed retired link "+old+" -> "+to)
+			assert.Equal(t, []string{"datadog", "melvin"}, dirNames(t, pluginsDir(home)))
+			assertPluginLinked(t, tg, home)
+			_, err = os.Stat(filepath.Join(tg.StateDir, "backup"))
+			assert.ErrorIs(t, err, fs.ErrNotExist, "nothing was backed up")
+		})
+	}
+}
+
+// TestGeminiTarget_PluginPathCollisionMovedAside puts something other
+// than the right link at plugins/melvin: a real dir, a file, a link
+// into another place in the repo, and a link to a tree outside the
+// repo. Each is moved to the state-dir backup and replaced by the
+// link, in both modes, except the repo link, which is replaced with no
+// backup. The outside tree is not changed.
+func TestGeminiTarget_PluginPathCollisionMovedAside(t *testing.T) {
+	type collision struct {
+		name   string
+		make   func(t *testing.T, tg Target, path string) (outside string)
+		backup bool
+	}
+	cases := []collision{
+		{"real dir", func(t *testing.T, _ Target, path string) string {
+			t.Helper()
+			writeFiles(t, path, map[string]string{"plugin.json": "mine\n"})
+			return ""
+		}, true},
+		{"file", func(t *testing.T, _ Target, path string) string {
+			t.Helper()
+			writeFiles(t, filepath.Dir(path), map[string]string{filepath.Base(path): "mine\n"})
+			return ""
+		}, true},
+		{"link into the repo", func(t *testing.T, tg Target, path string) string {
+			t.Helper()
+			require.NoError(t, os.Symlink(filepath.Join(tg.ConfigDir, "shared_config", ".gemini"), path))
+			return ""
+		}, false},
+		{"link outside the repo", func(t *testing.T, tg Target, path string) string {
+			t.Helper()
+			outside := filepath.Join(filepath.Dir(tg.ConfigDir), "outside")
+			writeFiles(t, outside, map[string]string{"plugin.json": "theirs\n"})
+			require.NoError(t, os.Symlink(outside, path))
+			return outside
+		}, true},
+	}
+	for _, c := range cases {
+		for _, mode := range []Mode{ModeCopy, ModeSymlink} {
+			t.Run(c.name+"/"+modeName(mode), func(t *testing.T) {
+				tg, home := newGeminiFixture(t)
+				path := filepath.Join(pluginsDir(home), "melvin")
+				outside := c.make(t, tg, path)
+				outsideBefore := ""
+				if outside != "" {
+					outsideBefore = snapshotTree(t, outside)
+				}
+
+				_, out := runSync(t, tg, mode, "take-remote")
+
+				assertPluginLinked(t, tg, home)
+				assertNoBkpUnder(t, pluginsDir(home))
+				if c.backup {
+					assert.Contains(t, out, "gemini: backed up "+path+" to "+stateBackup(t, tg, "melvin"))
+				} else {
+					assert.NotContains(t, out, "backed up "+path+" to")
+				}
+				if outside != "" {
+					assert.Equal(t, outsideBefore, snapshotTree(t, outside), "the outside tree must not change")
+				}
+			})
+		}
 	}
 }
 

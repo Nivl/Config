@@ -75,7 +75,7 @@ func TestBackupLocal_StateDirOrSibling(t *testing.T) {
 	p := PathsFor(tg)
 	require.NoError(t, backupLocalAt(p, src, now))
 	require.NoError(t, backupLocalAt(p, src, now))
-	base := filepath.Join(tg.StateDir, "backup", "20260511143045", ".gemini", "config", "plugins", "melvin-dev-kit", "plugin.json")
+	base := filepath.Join(tg.StateDir, "backup", "20260511143045", ".gemini", "config", "plugins", "plugin.json")
 	copies := []string{base, base + "-1"}
 	for _, c := range copies {
 		got, err := os.ReadFile(c)

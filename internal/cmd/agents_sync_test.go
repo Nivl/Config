@@ -154,7 +154,7 @@ func TestSetup_ClaudeSyncsBeforePackagesOthersAfter(t *testing.T) {
 	f := makeOrchestrationFixture(t)
 	var events []string
 	f.cfg.newBrewRunner = func(iox.Streams) brew.Runner {
-		return eventBrewRunner{events: &events}
+		return eventBrewRunner{noopBrewRunner: noopBrewRunner{}, events: &events}
 	}
 	f.cfg.newAgentSync = func(_ context.Context, tgt agentsync.Target, _ agentsync.Options) (agentsync.Summary, error) {
 		events = append(events, "sync "+tgt.Name)

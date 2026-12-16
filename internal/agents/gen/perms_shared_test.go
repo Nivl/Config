@@ -25,9 +25,20 @@ func loadPerms(t *testing.T) *permset.File {
 func TestPermissionsFile_SharedRulesFailClosedOnGemini(t *testing.T) {
 	pf := loadPerms(t)
 	require.NotEmpty(t, pf.Shared.Allow)
-	allow, gaps := GeminiPermissions(pf.Effective(permset.Gemini))
+	allow, gaps := GeminiPermissions(pf.Shared)
 	assert.Empty(t, allow)
 	assert.Len(t, gaps, len(pf.Shared.Allow))
+}
+
+// TestPermissionsFile_GeminiAllowsOnlyItsReadRules checks the Gemini allow
+// list is exactly the two read rules the linked skills need.
+func TestPermissionsFile_GeminiAllowsOnlyItsReadRules(t *testing.T) {
+	pf := loadPerms(t)
+	allow, _ := GeminiPermissions(pf.Effective(permset.Gemini))
+	assert.Equal(t, []string{
+		"read_file(/Users/melvin/.melvin/config/shared_config/.agents)",
+		"read_file(/Users/melvin/.melvin/config/shared_config/.gemini)",
+	}, allow)
 }
 
 // TestPermissionsFile_SharedRulesFailClosedOnCodex checks Codex never allows a

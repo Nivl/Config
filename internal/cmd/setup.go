@@ -45,7 +45,7 @@ func newSetupCmd(cfg *appConfig) *cobra.Command {
 	gitHost := cmd.Flags().String("git-host", "", "Git SSH host (overrides GIT_HOST env)")
 	dryRun := cmd.Flags().Bool("dry-run", false,
 		"preview changes without applying them (also MELVIN_DRY_RUN env)")
-	agents := cmd.Flags().String("agents", "", "comma list of agents to sync: claude,codex,gemini (overrides MELVIN_AGENTS env, default claude,gemini)")
+	agents := cmd.Flags().String("agents", "", "comma list of agents to sync: claude,codex,gemini (overrides MELVIN_AGENTS env, default claude,gemini,codex)")
 
 	cmd.RunE = func(cobraCmd *cobra.Command, _ []string) error {
 		p := setupParams{

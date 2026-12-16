@@ -110,12 +110,11 @@ func mkdirs(t *testing.T, root string, rels ...string) {
 	}
 }
 
-// TestSetup_DefaultAgentsRunsClaudeThenGemini pins the default list,
-// claude then gemini. With MELVIN_AGENTS unset and no --agents, setup
-// runs the legacy Claude sync with the same paths and mode as before,
-// then the Gemini target, in that order. ~/.codex exists and stays
-// empty, and no Codex target runs.
-func TestSetup_DefaultAgentsRunsClaudeThenGemini(t *testing.T) {
+// TestSetup_DefaultAgentsRunsClaudeGeminiCodex pins the default list,
+// claude, gemini, then codex. With MELVIN_AGENTS unset and no --agents,
+// setup runs the legacy Claude sync with the same paths and mode as
+// before, then the Gemini target, then the Codex target, in that order.
+func TestSetup_DefaultAgentsRunsClaudeGeminiCodex(t *testing.T) {
 	clearSetupEnv(t)
 	f := makeOrchestrationFixture(t)
 	var rec syncRecorder
@@ -132,23 +131,21 @@ func TestSetup_DefaultAgentsRunsClaudeThenGemini(t *testing.T) {
 	}
 	mkdirs(t, f.home, ".codex", ".gemini")
 	copyRepoFiles(t, f.configDir, "shared_config/.gemini/settings.managed.json")
+	copyRepoFiles(t, f.configDir, codexManagedFiles...)
 
 	require.NoError(t, runSetupRunE(t, f))
 
 	require.Len(t, rec.legacyPaths, 1)
 	assert.Equal(t, state.NewPaths(f.configDir, f.home), rec.legacyPaths[0])
 	assert.Equal(t, []sync.Mode{sync.ModeCopy}, rec.legacyModes)
-	assert.Equal(t, []string{"gemini"}, rec.names())
-	assert.Equal(t, []string{"claude", "gemini"}, order)
+	assert.Equal(t, []string{"gemini", "codex"}, rec.names())
+	assert.Equal(t, []string{"claude", "gemini", "codex"}, order)
 	assert.Equal(t, []string{"packages", "claude sync", "agents sync", "dotfiles", "configgen", "appsetup"}, f.reporter.sections)
-	entries, err := os.ReadDir(filepath.Join(f.home, ".codex"))
-	require.NoError(t, err)
-	assert.Empty(t, entries, "the default must not touch ~/.codex")
 }
 
 // TestSetup_DefaultAgentsMissingGeminiSkips runs the default list on a
-// home with no ~/.gemini. Gemini is skipped with its note, no
-// non-legacy target runs, and setup finishes.
+// home with ~/.codex but no ~/.gemini. Gemini is skipped with its note
+// and Codex still runs.
 func TestSetup_DefaultAgentsMissingGeminiSkips(t *testing.T) {
 	clearSetupEnv(t)
 	f := makeOrchestrationFixture(t)
@@ -156,13 +153,36 @@ func TestSetup_DefaultAgentsMissingGeminiSkips(t *testing.T) {
 	rec.install(f.cfg)
 	var stderr bytes.Buffer
 	f.cfg.streams.Err = &stderr
+	mkdirs(t, f.home, ".codex")
+	copyRepoFiles(t, f.configDir, codexManagedFiles...)
 
 	require.NoError(t, runSetupRunE(t, f))
 
 	assert.Len(t, rec.legacyPaths, 1)
-	assert.Empty(t, rec.targets)
+	assert.Equal(t, []string{"codex"}, rec.names())
 	assert.Contains(t, stderr.String(), "gemini: "+filepath.Join(f.home, ".gemini")+" does not exist, skipping\n")
-	assert.NotContains(t, stderr.String(), "codex")
+}
+
+// TestSetup_DefaultAgentsMissingCodexSkips runs the default list on a
+// home with ~/.gemini but no ~/.codex. Codex is skipped with its note
+// and Gemini still runs.
+func TestSetup_DefaultAgentsMissingCodexSkips(t *testing.T) {
+	clearSetupEnv(t)
+	f := makeOrchestrationFixture(t)
+	var rec syncRecorder
+	rec.install(f.cfg)
+	var stderr bytes.Buffer
+	f.cfg.streams.Err = &stderr
+	mkdirs(t, f.home, ".gemini")
+	copyRepoFiles(t, f.configDir, "shared_config/.gemini/settings.managed.json")
+
+	require.NoError(t, runSetupRunE(t, f))
+
+	assert.Len(t, rec.legacyPaths, 1)
+	assert.Equal(t, []string{"gemini"}, rec.names())
+	assert.Contains(t, stderr.String(), "codex: "+filepath.Join(f.home, ".codex")+" does not exist, skipping\n")
+	_, err := os.Stat(filepath.Join(f.home, ".codex"))
+	assert.ErrorIs(t, err, os.ErrNotExist)
 }
 
 // TestSetup_AgentsEnvClaudeOnly sets MELVIN_AGENTS=claude. Setup runs

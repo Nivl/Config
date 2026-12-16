@@ -148,6 +148,9 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
+      - name: Install sd
+        run: brew install sd
+
       - name: Run require-run-log-complete test
         run: bash tests/require_run_log_complete_test.sh
 
@@ -247,6 +250,9 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
+      - name: Install sd
+        run: brew install sd
+
       - name: Run hooks-codex test
         run: bash tests/hooks_codex_test.sh
 
@@ -257,6 +263,9 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+
+      - name: Install sd
+        run: brew install sd
 
       - name: Run hooks-gemini test
         run: bash tests/hooks_gemini_test.sh

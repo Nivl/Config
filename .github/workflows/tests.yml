@@ -96,6 +96,19 @@ jobs:
       - name: Run deny-review-in-workflow test
         run: bash tests/deny_review_in_workflow_test.sh
 
+  claude-frozen:
+    name: shared_config/.claude frozen test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run claude-frozen test
+        run: bash tests/claude_frozen_test.sh
+
   # ubuntu, unlike the hook tests above. This one is bash plus tr and grep with
   # no zsh, no brew and no darwin build tag, so it behaves identically and
   # Linux minutes bill at a tenth the rate.

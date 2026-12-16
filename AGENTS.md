@@ -172,6 +172,7 @@ CI workflow at `.github/workflows/tests.yml` runs on `pull_request` and pushes t
 | `write-under-roots-hook` | `bash tests/write_under_roots_test.sh` |
 | `read-guard-hook` | `bash tests/read_guard_test.sh` |
 | `deny-review-in-workflow-hook` | `bash tests/deny_review_in_workflow_test.sh` |
+| `claude-frozen` | `bash tests/claude_frozen_test.sh` (fails if `shared_config/.claude` differs from the commit in `future/BASELINE`; needs full git history) |
 | `open-ticket-contract` | `bash tests/open_ticket_contract_test.sh` |
 | `work-on-validation` | `bash tests/work_on_validation_test.sh` |
 | `go-unit` | `go test ./internal/... ./cmd/...` + `golangci-lint run` (in service-images-go-dev container on ubuntu-latest) |

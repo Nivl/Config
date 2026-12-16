@@ -38,14 +38,17 @@ const (
 
 // Item is one synced member of a Target.
 type Item struct {
-	// HomeRel is the path under Target.HomeDir, e.g. "skills".
+	// HomeRel is the slash-separated path under Target.HomeDir, e.g.
+	// "skills". It may climb out of HomeDir with "..", as Codex's
+	// "../.agents/skills" does, but Validate refuses one that resolves
+	// outside Target.Home.
 	HomeRel string
 	// RepoRel is the slash-separated path under the config repo, e.g.
 	// "shared_config/.agents/skills".
 	RepoRel string
 	// LegacyRepoRel is optional. It names where the merge base lived
-	// before this item moved, and is read only when this target has no
-	// last-sync-commit.
+	// before this item moved. It is read only when this target has no
+	// last-sync-commit and Target.LegacyStateDir holds one.
 	LegacyRepoRel string
 	// Kind selects the sync strategy.
 	Kind ItemKind
@@ -59,11 +62,18 @@ type Target struct {
 	// ConfigDir is the root of the config repo. Item.RepoRel is
 	// relative to it, and git runs in it.
 	ConfigDir string
+	// Home is the user's home dir. Every item's home path must resolve
+	// strictly inside it.
+	Home string
 	// HomeDir is the agent's home dir, e.g. $HOME/.claude.
 	HomeDir string
 	// StateDir holds last-sync-commit and decisions.json for this
 	// target.
 	StateDir string
+	// LegacyStateDir is optional. When StateDir has no
+	// last-sync-commit, the one in LegacyStateDir is the merge base of
+	// every item that sets LegacyRepoRel.
+	LegacyStateDir string
 	// Items are synced in this order within each kind.
 	Items []Item
 	// Protected lists slash-separated home-relative globs the engine
@@ -113,33 +123,140 @@ func ClaudeLegacy(configDir, home string) Target {
 		})
 	}
 	return Target{
-		Name:      "claude",
-		ConfigDir: configDir,
-		HomeDir:   filepath.Join(home, ".claude"),
-		StateDir:  filepath.Join(configDir, filepath.FromSlash(claudeRepoSubdir), ".sync-state"),
-		Items:     items,
-		Protected: DefaultProtected(),
+		Name:           "claude",
+		ConfigDir:      configDir,
+		Home:           home,
+		HomeDir:        filepath.Join(home, ".claude"),
+		StateDir:       filepath.Join(configDir, filepath.FromSlash(claudeRepoSubdir), ".sync-state"),
+		LegacyStateDir: "",
+		Items:          items,
+		Protected:      DefaultProtected(),
 	}
 }
 
-// Validate returns an error wrapping ErrInvalidTarget when t has no
-// items or an empty ConfigDir, HomeDir or StateDir. A zero-value
-// Target fails here instead of syncing nothing.
+// stateRoot holds the state dirs of the targets that are not legacy,
+// one subdir per target name, relative to the repo root.
+const stateRoot = "shared_config/.sync-state"
+
+// newTarget builds a target whose state dir is under stateRoot and
+// whose home dir is <home>/<homeSubdir>.
+func newTarget(name, configDir, home, homeSubdir string, items []Item) Target {
+	return Target{
+		Name:           name,
+		ConfigDir:      configDir,
+		Home:           home,
+		HomeDir:        filepath.Join(home, homeSubdir),
+		StateDir:       filepath.Join(configDir, filepath.FromSlash(stateRoot), name),
+		LegacyStateDir: "",
+		Items:          items,
+		Protected:      DefaultProtected(),
+	}
+}
+
+// Codex returns the Codex target, synced into <home>/.codex. Skills go
+// to <home>/.agents/skills, which is reached from there as
+// "../.agents/skills". config.toml and hooks.json are not items,
+// because the user's copies hold content the repo does not own.
+func Codex(configDir, home string) Target {
+	return newTarget("codex", configDir, home, ".codex", []Item{
+		{HomeRel: "AGENTS.md", RepoRel: "shared_config/.codex/AGENTS.md", LegacyRepoRel: "", Kind: KindFile},
+		{HomeRel: "agents", RepoRel: "shared_config/.codex/agents", LegacyRepoRel: "", Kind: KindLinkedDir},
+		{HomeRel: "workflows", RepoRel: "shared_config/.codex/workflows", LegacyRepoRel: "", Kind: KindLinkedDir},
+		{HomeRel: "rules/melvin.rules", RepoRel: "shared_config/.codex/rules/melvin.rules", LegacyRepoRel: "", Kind: KindFile},
+		{HomeRel: "../.agents/skills", RepoRel: "shared_config/.agents/skills", LegacyRepoRel: "", Kind: KindLinkedDir},
+	})
+}
+
+// Gemini returns the Gemini target, synced into <home>/.gemini. It has
+// no items yet, so Sync refuses it with ErrInvalidTarget until its
+// items are defined.
+func Gemini(configDir, home string) Target {
+	return newTarget("gemini", configDir, home, ".gemini", nil)
+}
+
+// Claude returns the Claude target in the new layout: the generated
+// files under shared_config/claude_new and the shared skills under
+// shared_config/.agents/skills, synced into <home>/.claude. Its state
+// dir is new, so every item except the linked dirs names its old path
+// under shared_config/.claude, and the legacy state dir supplies the
+// base SHA for that path on its first sync. There is no hooks item, because
+// settings.json calls each hook by its repo path.
+func Claude(configDir, home string) Target {
+	const repo = "shared_config/claude_new"
+	item := func(name string, kind ItemKind) Item {
+		return Item{
+			HomeRel:       name,
+			RepoRel:       repo + "/" + name,
+			LegacyRepoRel: claudeRepoSubdir + "/" + name,
+			Kind:          kind,
+		}
+	}
+	t := newTarget("claude", configDir, home, ".claude", []Item{
+		item("settings.json", KindSettings),
+		item("CLAUDE.md", KindFile),
+		item("AGENTS.md", KindFile),
+		{HomeRel: "skills", RepoRel: "shared_config/.agents/skills", LegacyRepoRel: "", Kind: KindLinkedDir},
+		{HomeRel: "workflows", RepoRel: repo + "/workflows", LegacyRepoRel: "", Kind: KindLinkedDir},
+		item("agents", KindMergedDir),
+		item("commands", KindMergedDir),
+	})
+	t.LegacyStateDir = ClaudeLegacy(configDir, home).StateDir
+	return t
+}
+
+// Validate returns an error wrapping ErrInvalidTarget when t cannot be
+// run. That is a target with no items, or an empty ConfigDir, Home,
+// HomeDir or StateDir, which covers the zero value. It is also an item
+// with an empty or absolute path, a repo path that leaves ConfigDir,
+// or a home path that does not resolve strictly inside Home.
 func (t Target) Validate() error {
 	var problem string
 	switch {
 	case t.ConfigDir == "":
 		problem = "empty ConfigDir"
+	case t.Home == "":
+		problem = "empty Home"
 	case t.HomeDir == "":
 		problem = "empty HomeDir"
 	case t.StateDir == "":
 		problem = "empty StateDir"
 	case len(t.Items) == 0:
 		problem = "no items"
+	case !insideHome(t.Home, t.HomeDir):
+		problem = "HomeDir " + t.HomeDir + " is not inside " + t.Home
 	default:
+		problem = t.itemProblem()
+	}
+	if problem == "" {
 		return nil
 	}
 	return fmt.Errorf("target %q: %s: %w", t.Name, problem, ErrInvalidTarget)
+}
+
+// itemProblem describes the first item Validate refuses, or returns ""
+// when every item is valid.
+func (t Target) itemProblem() string {
+	for _, it := range t.Items {
+		switch {
+		case it.HomeRel == "" || path.IsAbs(it.HomeRel) || filepath.IsAbs(it.HomeRel):
+			return fmt.Sprintf("item %q: HomeRel must be a relative path", it.HomeRel)
+		case !insideHome(t.Home, filepath.Join(t.HomeDir, filepath.FromSlash(it.HomeRel))):
+			return fmt.Sprintf("item %q: resolves outside %s", it.HomeRel, t.Home)
+		case !filepath.IsLocal(filepath.FromSlash(it.RepoRel)):
+			return fmt.Sprintf("item %q: RepoRel %q must stay inside ConfigDir", it.HomeRel, it.RepoRel)
+		case it.LegacyRepoRel != "" && !filepath.IsLocal(filepath.FromSlash(it.LegacyRepoRel)):
+			return fmt.Sprintf("item %q: LegacyRepoRel %q must stay inside ConfigDir", it.HomeRel, it.LegacyRepoRel)
+		}
+	}
+	return ""
+}
+
+// insideHome reports whether p is strictly below home, comparing the
+// cleaned paths. Home itself is not inside. The check is lexical, so a
+// symlink under home that points elsewhere is not detected.
+func insideHome(home, p string) bool {
+	rel, err := filepath.Rel(filepath.Clean(home), filepath.Clean(p))
+	return err == nil && rel != "." && filepath.IsLocal(rel)
 }
 
 // ItemFor returns the item that owns rel, a slash-separated path under

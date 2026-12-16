@@ -364,7 +364,7 @@ func fileByteCount(path string) int64 {
 // internal/claude/sync/settings/merge.go but copied here so files/
 // stays independent of settings/.
 func baseShortSHA(p state.Paths) string {
-	sha, err := state.ReadLastSyncSHA(p)
+	sha, err := state.ReadAnchorSHA(p)
 	if err != nil || sha == "" {
 		return "none"
 	}

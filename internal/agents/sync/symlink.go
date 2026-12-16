@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/Nivl/config/internal/claude/sync/state"
@@ -43,6 +44,18 @@ func InstallSymlinks(_ context.Context, paths state.Paths, out io.Writer, instal
 			continue
 		} else if err != nil {
 			return fmt.Errorf("lstat source %s: %w", item.HomeRel, err)
+		}
+
+		// Sync already made HomeDir. An item below a subdir, or outside
+		// HomeDir like "../.agents/skills", needs its own parent.
+		if parent := filepath.Dir(target); parent != paths.HomeDir {
+			if installOpts.DryRun {
+				if !dirExists(parent) {
+					installOpts.Reporter.FileChange(parent, nil, nil, "would mkdir 0o755")
+				}
+			} else if err := os.MkdirAll(parent, 0o755); err != nil { //nolint:gosec // 0755 conventional mkdir -p default
+				return fmt.Errorf("mkdir parent of %s: %w", item.HomeRel, err)
+			}
 		}
 
 		if err := symlinkfs.Install(source, target, now, installOpts); err != nil {

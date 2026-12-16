@@ -224,7 +224,7 @@ func validJSON(data []byte) bool {
 // baseShortSHA reads the anchor SHA and returns its first 7 chars,
 // or "none" if no anchor.
 func baseShortSHA(paths state.Paths) string {
-	sha, _ := state.ReadLastSyncSHA(paths)
+	sha, _ := state.ReadAnchorSHA(paths)
 	if sha == "" {
 		return "none"
 	}

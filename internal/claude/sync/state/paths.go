@@ -31,6 +31,10 @@ type Paths struct {
 	LastSyncFile string
 	// DecisionsFile is <StateDir>/decisions.json — remembered choices.
 	DecisionsFile string
+	// LegacyLastSyncFile is <Target.LegacyStateDir>/last-sync-commit,
+	// or "" when the target has no legacy state dir. Git reads it only
+	// when LastSyncFile holds no SHA.
+	LegacyLastSyncFile string
 	// Target is the sync target these paths were derived from. Its
 	// items map a home-relative path to its place in the repo.
 	Target target.Target
@@ -46,15 +50,34 @@ func NewPaths(configDir, homeDir string) Paths {
 // PathsFor derives the Paths of t. RepoDir is the parent dir its
 // items share, or ConfigDir when they do not share one.
 func PathsFor(t target.Target) Paths {
-	return Paths{
-		Target:        t,
-		ConfigDir:     t.ConfigDir,
-		RepoDir:       filepath.Join(t.ConfigDir, filepath.FromSlash(commonRepoParent(t.Items))),
-		HomeDir:       t.HomeDir,
-		StateDir:      t.StateDir,
-		LastSyncFile:  filepath.Join(t.StateDir, "last-sync-commit"),
-		DecisionsFile: filepath.Join(t.StateDir, "decisions.json"),
+	legacy := ""
+	if t.LegacyStateDir != "" {
+		legacy = filepath.Join(t.LegacyStateDir, "last-sync-commit")
 	}
+	return Paths{
+		Target:             t,
+		ConfigDir:          t.ConfigDir,
+		RepoDir:            filepath.Join(t.ConfigDir, filepath.FromSlash(commonRepoParent(t.Items))),
+		HomeDir:            t.HomeDir,
+		StateDir:           t.StateDir,
+		LastSyncFile:       filepath.Join(t.StateDir, "last-sync-commit"),
+		DecisionsFile:      filepath.Join(t.StateDir, "decisions.json"),
+		LegacyLastSyncFile: legacy,
+	}
+}
+
+// LegacyRepoRelPath maps rel, a slash-separated path under HomeDir, to
+// its slash-separated path under ConfigDir before its item moved. ok
+// is false when no item owns rel or the item has no LegacyRepoRel.
+func (p Paths) LegacyRepoRelPath(rel string) (string, bool) {
+	item, rest, ok := p.Target.ItemFor(rel)
+	if !ok || item.LegacyRepoRel == "" {
+		return "", false
+	}
+	if rest == "" {
+		return item.LegacyRepoRel, true
+	}
+	return item.LegacyRepoRel + "/" + rest, true
 }
 
 // commonRepoParent returns the slash-separated parent dir every item's

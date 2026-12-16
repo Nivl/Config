@@ -72,12 +72,14 @@ func TestValidate_RejectsIncompleteTarget(t *testing.T) {
 	}
 }
 
-// TestDefaultProtected_OnEveryTarget pins the legacy target to the
-// default protected list.
+// TestDefaultProtected_OnEveryTarget pins each constructor's target to
+// the default protected list.
 func TestDefaultProtected_OnEveryTarget(t *testing.T) {
-	assert.Equal(t,
-		[]string{"auth.json", ".credentials*", "**/mcp_oauth_tokens.json*", "**/mcp_config.json"},
-		ClaudeLegacy("/c", "/h").Protected)
+	want := []string{"auth.json", ".credentials*", "**/mcp_oauth_tokens.json*", "**/mcp_config.json"}
+	for _, build := range []func(string, string) Target{ClaudeLegacy, Claude, Codex, Gemini} {
+		tg := build("/c", "/h")
+		assert.Equal(t, want, tg.Protected, tg.Name)
+	}
 }
 
 // TestItemFor maps a home path to its item and the part below it.

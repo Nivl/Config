@@ -38,3 +38,22 @@ var ErrInvalidTarget = target.ErrInvalidTarget
 func ClaudeLegacyTarget(configDir, home string) Target {
 	return target.ClaudeLegacy(configDir, home)
 }
+
+// CodexTarget returns the Codex target, synced into <home>/.codex and
+// <home>/.agents/skills. See target.Codex.
+func CodexTarget(configDir, home string) Target {
+	return target.Codex(configDir, home)
+}
+
+// GeminiTarget returns the Gemini target. It has no items yet, so Sync
+// refuses it. See target.Gemini.
+func GeminiTarget(configDir, home string) Target {
+	return target.Gemini(configDir, home)
+}
+
+// ClaudeTarget returns the Claude target in the new layout, whose
+// first sync takes its merge base from the legacy target's state. See
+// target.Claude.
+func ClaudeTarget(configDir, home string) Target {
+	return target.Claude(configDir, home)
+}

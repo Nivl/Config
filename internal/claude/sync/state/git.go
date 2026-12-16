@@ -27,7 +27,10 @@ var ErrBaseUnreadable = errors.New("base unreadable at anchor SHA")
 // "show me the repo copy of <rel> at SHA X", "did it exist at SHA X",
 // "list the files under the repo copy of <dir> at SHA X", and "what is
 // the current HEAD SHA". A home-relative <rel> maps to its repo path
-// through Paths.RepoRelPath.
+// through Paths.RepoRelPath. When LastSyncFile holds no SHA, the
+// anchor of an item with a LegacyRepoRel is the SHA in
+// LegacyLastSyncFile, at Paths.LegacyRepoRelPath. The "anchor SHA"
+// below is whichever of the two applies.
 type Git interface {
 	// ShowBase returns the bytes of the repo copy of <rel> at the SHA in
 	// LastSyncFile. Returns (nil, ErrNoBase) when there is no anchor SHA
@@ -71,16 +74,39 @@ type realGit struct {
 	paths     Paths
 }
 
+// baseRef returns the SHA and the repo path that hold rel's merge
+// base. The target's own last-sync-commit wins. Without one, an item
+// with a LegacyRepoRel uses the legacy state dir's SHA at its legacy
+// path. sha is "" when rel has no base.
+func (g *realGit) baseRef(rel string) (sha, repoPath string, err error) {
+	sha, err = ReadLastSyncSHA(g.paths)
+	if err != nil {
+		return "", "", fmt.Errorf("read last-sync sha: %w", err)
+	}
+	if sha != "" {
+		return sha, g.paths.RepoRelPath(rel), nil
+	}
+	legacyPath, ok := g.paths.LegacyRepoRelPath(rel)
+	if !ok {
+		return "", "", nil
+	}
+	sha, err = ReadLegacySHA(g.paths)
+	if err != nil {
+		return "", "", fmt.Errorf("read legacy last-sync sha: %w", err)
+	}
+	return sha, legacyPath, nil
+}
+
 // ShowBase implements Git.
 func (g *realGit) ShowBase(ctx context.Context, rel string) ([]byte, error) {
-	sha, err := ReadLastSyncSHA(g.paths)
+	sha, repoPath, err := g.baseRef(rel)
 	if err != nil {
-		return nil, fmt.Errorf("read last-sync sha: %w", err)
+		return nil, err
 	}
 	if sha == "" {
 		return nil, ErrNoBase
 	}
-	target := sha + ":" + g.paths.RepoRelPath(rel)
+	target := sha + ":" + repoPath
 	c := exec.CommandContext(ctx, "git", "-C", g.configDir, "show", target) //nolint:gosec // configDir/rel are sync-managed local paths
 	out, err := c.Output()
 	if err != nil {
@@ -100,14 +126,14 @@ func (g *realGit) ShowBase(ctx context.Context, rel string) ([]byte, error) {
 
 // BaseHas implements Git.
 func (g *realGit) BaseHas(ctx context.Context, rel string) (bool, error) {
-	sha, err := ReadLastSyncSHA(g.paths)
+	sha, repoPath, err := g.baseRef(rel)
 	if err != nil {
-		return false, fmt.Errorf("read last-sync sha: %w", err)
+		return false, err
 	}
 	if sha == "" {
 		return false, nil
 	}
-	target := sha + ":" + g.paths.RepoRelPath(rel)
+	target := sha + ":" + repoPath
 	c := exec.CommandContext(ctx, "git", "-C", g.configDir, "cat-file", "-e", target) //nolint:gosec // configDir/rel are sync-managed local paths
 	if err := c.Run(); err != nil {
 		var exitErr *exec.ExitError
@@ -121,14 +147,13 @@ func (g *realGit) BaseHas(ctx context.Context, rel string) (bool, error) {
 
 // ListTree implements Git.
 func (g *realGit) ListTree(ctx context.Context, dir string) ([]string, error) {
-	sha, err := ReadLastSyncSHA(g.paths)
+	sha, pathInRepo, err := g.baseRef(dir)
 	if err != nil {
-		return nil, fmt.Errorf("read last-sync sha: %w", err)
+		return nil, err
 	}
 	if sha == "" {
 		return nil, nil
 	}
-	pathInRepo := g.paths.RepoRelPath(dir)
 	prefix := pathInRepo + "/"
 	c := exec.CommandContext(ctx, "git", "-C", g.configDir, "ls-tree", "-r", "--name-only", sha, "--", pathInRepo) //nolint:gosec // configDir/dir are sync-managed local paths
 	c.Stderr = io.Discard

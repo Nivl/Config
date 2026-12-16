@@ -15,7 +15,33 @@ import (
 // bare SHA. An empty SHA signals "no prior sync" — callers treat
 // the base as missing.
 func ReadLastSyncSHA(p Paths) (string, error) {
-	data, err := os.ReadFile(p.LastSyncFile)
+	return readSHA(p.LastSyncFile)
+}
+
+// ReadLegacySHA returns the SHA in LegacyLastSyncFile, or "" when the
+// target has no legacy state dir or the file is missing or empty.
+func ReadLegacySHA(p Paths) (string, error) {
+	if p.LegacyLastSyncFile == "" {
+		return "", nil
+	}
+	return readSHA(p.LegacyLastSyncFile)
+}
+
+// ReadAnchorSHA returns the target's own SHA, or the legacy SHA when
+// the target has none. It is for display. The base of a given item
+// comes from Git, which uses the legacy SHA only for an item with a
+// LegacyRepoRel.
+func ReadAnchorSHA(p Paths) (string, error) {
+	sha, err := ReadLastSyncSHA(p)
+	if err != nil || sha != "" {
+		return sha, err
+	}
+	return ReadLegacySHA(p)
+}
+
+// readSHA returns the trimmed content of path, or "" when it is missing.
+func readSHA(path string) (string, error) {
+	data, err := os.ReadFile(path) //nolint:gosec // sync-managed state path
 	if errors.Is(err, os.ErrNotExist) {
 		return "", nil
 	}

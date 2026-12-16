@@ -29,3 +29,6 @@ __pycache__
 
 # Raw port diffs from the multi-agent audit (future/AUDIT.md is the record)
 /future/audit/
+
+# Sync state for the agent targets, one dir per target name
+shared_config/.sync-state/

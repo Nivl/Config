@@ -72,15 +72,17 @@ Gemini's Atlassian MCP takes a different schema from the one JIRA-FORMAT.md and 
 
 ## Step 2: the `work-on-validate` batch
 
-Run `run_workflow` with `ScriptPath` = `~/.melvin/config/shared_config/.gemini/workflows/work-on-validate.py`,
+Run `run_workflow` with `ScriptPath` = `~/.melvin/config/shared_config/.gemini/workflows/work_on_validate.py`,
 `Cwd` = the repo root or `<WORKTREE_PATH>`, a short `Description`, and the `args` object as `Args`
 (row G43). The runner takes its stages, briefs and schemas from
-`~/.melvin/config/shared_config/.agents/workflows/work-on-validate/` and does not condense them (row G44). Phase 5 builds that runner. When the script is
-missing or `run_workflow` is not among your tools, take PREFLIGHT-AND-VALIDATE.md's fallback: one
-`invoke_subagent` per lens, then the refute and synthesize passes the same way.
+`~/.melvin/config/shared_config/.agents/workflows/work-on-validate/` and does not condense them
+(row G44). When the script is missing or `run_workflow` is not among your tools, take
+PREFLIGHT-AND-VALIDATE.md's fallback: one `invoke_subagent` per lens, then the refute and
+synthesize passes the same way.
 
 Models follow row U1: `pro` for the lenses, triage agents, skeptics, critic and synthesizer, and
-`flash` for the telemetry probes.
+`flash` for the telemetry probes. Each agent gets 900 seconds, and a timeout counts as an agent
+that returned nothing. A refute pass with no finding to attack starts no skeptics.
 
 ## Step 2: delegating the telemetry probes and triage agents
 

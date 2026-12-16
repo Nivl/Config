@@ -26,7 +26,7 @@ session resumed from an earlier day holds on Gemini too.
 ## Step 0 item 4: fan-out capabilities
 
 - **Running the `review-roles` batch** is `run_workflow` with `ScriptPath` =
-  `~/.melvin/config/shared_config/.gemini/workflows/review-roles.py`.
+  `~/.melvin/config/shared_config/.gemini/workflows/review_roles.py`.
 - **Delegating** is `invoke_subagent`, with the agent's persona from
   `~/.melvin/config/shared_config/.gemini/personas/<type>.md` prepended to the prompt. The gh-style
   finder and the scorer are delegated.
@@ -75,11 +75,11 @@ fenced blocks in `in-depth-review/roles/`. The script puts the common fragment a
 prompt, so do not prepend it yourself as well. Start the gh-style `invoke_subagent` in the same
 turn. `Args` as an object is what "structured data, not a string holding JSON" means here.
 
-The script prepends the `in-depth-review-role` persona to roles 4 and 10 and the
-`in-depth-review-role-lite` persona to the rest. Roles run on `pro`, the Gemini split in row U1 of
-`future/AUDIT.md`. Pass no `model` and no `effort` in `args`. The script gives each role attempt a
-time limit and counts a timeout as a dead attempt, so a role that times out twice comes back
-`findings: null`.
+The script puts the `in-depth-review-role` persona on the line after the stamp for roles 4 and 10,
+and the `in-depth-review-role-lite` persona for the rest. Roles run on `pro`, the Gemini split in row
+U1 of `future/AUDIT.md`. Pass no `model` and no `effort` in `args`. The script gives each role
+attempt a 600-second time limit and counts a timeout as a dead attempt, so a role that times out
+twice comes back `findings: null`.
 
 **`--ab-model`.** The value is a Gemini model name, such as `flash` or `flash_lite`. Iteration 1
 then runs instance 2 on it and instance 1 on `pro`.
@@ -93,8 +93,8 @@ The shell working directory does not persist between `run_command` calls. Pass `
 **A worktree whose parent `.git` the roles cannot reach.** Antigravity's sandbox can hide it. When
 it does, export the diff before the launch with
 `git diff <RANGE_BASE>...HEAD > /tmp/agy/<run log basename>-iter<N>-diff.txt` and pass that path as
-`diff_file` in `Args`, if the script accepts `diff_file`. If it does not, the roles cannot read the
-diff, so tell the user and stop before the launch.
+`diff_file` in `Args`. The script adds a line to each role prompt that points the role at that
+file.
 
 ## Step 1: the gh-style sub-agent
 

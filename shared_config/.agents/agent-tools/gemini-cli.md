@@ -9,7 +9,7 @@ Your agent name is `gemini-cli`, so this page is `gemini-cli.md`, and per-skill 
 | Verb in skills | How to do it in Gemini |
 |---|---|
 | delegate to the `<type>` agent | follow `~/.melvin/config/shared_config/.gemini/personas/<type>.md` in a sub-agent |
-| run the `<name>` batch | `run_workflow` with `ScriptPath` = `~/.melvin/config/shared_config/.gemini/workflows/<name>.py` |
+| run the `<name>` batch | `run_workflow` with `ScriptPath` = `~/.melvin/config/shared_config/.gemini/workflows/<name>.py`, the name's hyphens written as underscores (`review_roles.py`, `work_on_validate.py`) |
 | ask the user | `ask_question` |
 | track tasks | the task list tool |
 | open a worktree | `wt <branch>`, then `Cwd` on each call |

@@ -246,6 +246,17 @@ jobs:
       - name: Run workflow-data-parity test
         run: bash tests/workflow_data_parity_test.sh
 
+  gemini-workflows:
+    name: Gemini workflow engines test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Run gemini-workflows test
+        run: bash tests/gemini_workflows_test.sh
+
   agents-limits:
     name: agents size-limit test
     runs-on: ubuntu-latest

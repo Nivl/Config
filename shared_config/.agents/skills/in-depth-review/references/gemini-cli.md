@@ -7,7 +7,7 @@ SKILL.md hold on Gemini unchanged. This page names only the mechanism.
 ## Fan-out capabilities
 
 - **Running the `review-roles` batch** is `run_workflow` with `ScriptPath` =
-  `~/.melvin/config/shared_config/.gemini/workflows/review-roles.py`.
+  `~/.melvin/config/shared_config/.gemini/workflows/review_roles.py`.
 - **Delegating** is `invoke_subagent`, with the agent's persona from
   `~/.melvin/config/shared_config/.gemini/personas/<type>.md` prepended to the prompt.
 
@@ -20,19 +20,21 @@ the shared payload in OUTPUT-JSON.md. Do not fall back to spawning the roles one
 
 Call `run_workflow` with the script path above, a short `Description`, `Cwd` set to the repo, and
 the Step 1 `args` as `Args`. Pass `role_prompts` and `common_fragment` built from the fenced blocks
-in `roles/`, as Step 1 says. The script can read the role files itself when they are absent, but
-passing them keeps one contract across agents. The script puts the common fragment ahead of each
+in `roles/`, as Step 1 says. The script needs both. It stops before launching anything when a role
+it would run has no entry in `role_prompts`. The script puts the common fragment ahead of each
 role prompt, so do not prepend it yourself as well.
 
-The script gives each role attempt a time limit and counts a timeout as a dead attempt. A role that
-times out twice comes back `findings: null` and goes in `roles_missing` like any other.
+The script gives each role attempt a time limit, 600 seconds unless `role_timeout_s` in `args`
+says otherwise, and counts a timeout as a dead attempt. A role that times out twice comes back
+`findings: null` and goes in `roles_missing` like any other.
 
 The return has the shape Step 1 item 3 describes.
 
 ## Agent types and tier
 
-Gemini has no named agent types. The script prepends the `in-depth-review-role` persona to roles 4
-and 10 and the `in-depth-review-role-lite` persona to the rest. Roles run on `pro`, the Gemini
+Gemini has no named agent types. The script puts the `in-depth-review-role` persona on the line
+after the stamp for roles 4 and 10, and the `in-depth-review-role-lite` persona for the rest, so the
+stamp stays the first line. Roles run on `pro`, the Gemini
 split in row U1 of `future/AUDIT.md`. Pass no `model` and no `effort` in `args`, as SKILL.md
 Step 1 says.
 

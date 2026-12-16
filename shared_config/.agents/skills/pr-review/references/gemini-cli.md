@@ -12,7 +12,7 @@ directly. When none is available, use `gh` and `acli` as SKILL.md says.
 ## Step 0 item 4: fan-out capabilities
 
 - **Running the `review-roles` batch** is `run_workflow` with `ScriptPath` =
-  `~/.melvin/config/shared_config/.gemini/workflows/review-roles.py`.
+  `~/.melvin/config/shared_config/.gemini/workflows/review_roles.py`.
 - **Delegating** is `invoke_subagent`, with the agent's persona from
   `~/.melvin/config/shared_config/.gemini/personas/<type>.md` prepended to the prompt. The gh-style
   finder, the scorer, the proposer and the judge are all delegated.
@@ -41,11 +41,11 @@ fenced blocks in `in-depth-review/roles/`. The script puts the common fragment a
 prompt, so do not prepend it yourself as well. Start the gh-style `invoke_subagent` in the same
 turn.
 
-The script prepends the `in-depth-review-role` persona to roles 4 and 10 and the
-`in-depth-review-role-lite` persona to the rest. Roles run on `pro`, the Gemini split in row U1 of
-`future/AUDIT.md`. Pass no `model` and no `effort` in `args`. The script gives each role attempt a
-time limit and counts a timeout as a dead attempt, so a role that times out twice comes back
-`findings: null`.
+The script puts the `in-depth-review-role` persona on the line after the stamp for roles 4 and 10,
+and the `in-depth-review-role-lite` persona for the rest. Roles run on `pro`, the Gemini split in row
+U1 of `future/AUDIT.md`. Pass no `model` and no `effort` in `args`. The script gives each role
+attempt a 600-second time limit and counts a timeout as a dead attempt, so a role that times out
+twice comes back `findings: null`.
 
 ## Step 1: the gh-style sub-agent
 

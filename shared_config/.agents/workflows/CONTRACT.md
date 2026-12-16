@@ -4,7 +4,8 @@ The skills run two batches by name, `review-roles` and `work-on-validate`. Each 
 engine for them. Claude's engines are the saved workflows in `shared_config/claude_new/workflows/`,
 byte copies of the baseline (`tests/claude_workflows_parity_test.sh` checks this). This page states
 what any engine takes and returns, read off those two scripts. The Gemini and Codex engines are
-built against it. Where this page and a Claude script disagree, the script is right and this page
+built against it. Gemini's are `shared_config/.gemini/workflows/review_roles.py` and
+`work_on_validate.py`, which `tests/gemini_workflows_test.sh` checks against this page. Where this page and a Claude script disagree, the script is right and this page
 is the bug.
 
 The agent-neutral data of each batch lives in `shared_config/.agents/workflows/review-roles/` and

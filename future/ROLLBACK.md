@@ -4,17 +4,18 @@ Undo steps for each agent's cutover, written before that cutover runs. Run them 
 
 ## Gemini (Task 8.1)
 
-Before the real sync, the whole plugin dir is copied to
-`~/.melvin/config/shared_config/.sync-state/gemini/pre-cutover/melvin-dev-kit`. The copy sits outside
-`~/.gemini/config/plugins/` because Antigravity loads any dir there as a plugin, a backup included.
+The sync moves the old plugin dir `~/.gemini/config/plugins/melvin-dev-kit`, whole, to
+`~/.melvin/config/shared_config/.sync-state/gemini/backup/<YYYYMMDDHHMMSS>/.gemini/config/plugins/melvin-dev-kit`,
+and prints that path. It then creates the link
+`~/.gemini/config/plugins/melvin -> ~/.melvin/config/shared_config/.gemini/plugins/melvin`.
 
-To undo:
+To undo, with `<stamp>` taken from the sync's output (or the only dir under `.sync-state/gemini/backup/`):
 
-1. Put the old plugin dir back:
+1. Remove the link and put the old plugin dir back:
 
    ```
-   /bin/rm -rf ~/.gemini/config/plugins/melvin-dev-kit
-   cp -R ~/.melvin/config/shared_config/.sync-state/gemini/pre-cutover/melvin-dev-kit ~/.gemini/config/plugins/
+   /bin/rm ~/.gemini/config/plugins/melvin
+   mv ~/.melvin/config/shared_config/.sync-state/gemini/backup/<stamp>/.gemini/config/plugins/melvin-dev-kit ~/.gemini/config/plugins/
    ```
 
 2. Forget the sync state, so the next Gemini sync is a first sync again:
@@ -27,8 +28,5 @@ To undo:
    `gemini permissions in sync`). If a later sync writes it, the original is beside it as
    `settings.json.<YYYYMMDDHHMMSS>.bkp`. Copy that over `settings.json`.
 
-4. Keep `gemini` out of `MELVIN_AGENTS` so `setup` does not sync it again.
-
-The sync also moves each old skill dir to
-`~/.melvin/config/shared_config/.sync-state/gemini/backup/<stamp>/.gemini/config/plugins/melvin-dev-kit/skills/`.
-Step 1 already restores them, so those moves need no separate undo.
+4. Keep `gemini` out of `MELVIN_AGENTS` so `setup` does not sync it again. While it is out, a manual
+   `melvin-config agents sync --agent gemini` would retire `melvin-dev-kit` again.

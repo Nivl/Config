@@ -97,9 +97,31 @@ func TestRules_PortedAgents(t *testing.T) {
 	}
 }
 
-// TestRules_ClaudeSizeReported records the Claude baseline size without asserting a limit,
-// since the Claude output must match the baseline exactly.
-func TestRules_ClaudeSizeReported(t *testing.T) {
-	b := readFile(t, sharedConfig, ".claude", "AGENTS.md")
-	t.Logf("claude AGENTS.md bytes: %d (limit %d)", len(b), maxRulesBytes)
+// TestRules_ClaudeSize checks the Claude output, equal to the baseline, is within the limit.
+// If the baseline ever grows past it, report that instead of editing the baseline.
+func TestRules_ClaudeSize(t *testing.T) {
+	core := readFile(t, sharedConfig, ".agents", "AGENTS.md")
+	frag := readFile(t, sharedConfig, "claude_new", "AGENTS.fragment.md")
+	got, err := Rules(core, frag)
+	require.NoError(t, err)
+	t.Logf("claude AGENTS.md bytes: %d (limit %d)", len(got), maxRulesBytes)
+	assert.LessOrEqual(t, len(got), maxRulesBytes)
+}
+
+// TestRules_MalformedMarkerErrors checks a near-miss marker is an error and not copied through.
+func TestRules_MalformedMarkerErrors(t *testing.T) {
+	core := []byte("## A\n\nbody\n")
+	cases := map[string]string{
+		"trailing space": "<!-- agents:section \"A\" --> \n",
+		"crlf":           "<!-- agents:section \"A\" -->\r\n",
+		"leading space":  " <!-- agents:section \"A\" -->\n",
+		"no close":       "<!-- agents:section \"A\"\n",
+	}
+	for name, frag := range cases {
+		t.Run(name, func(t *testing.T) {
+			_, err := Rules(core, []byte(frag))
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "malformed")
+		})
+	}
 }

@@ -73,6 +73,9 @@ func Rules(core, fragment []byte) ([]byte, error) {
 		for line := range strings.SplitSeq(frag, "\n") {
 			m := sectionMarker.FindStringSubmatch(line)
 			if m == nil {
+				if strings.Contains(line, "agents:section") {
+					return nil, fmt.Errorf("parse fragment line %q: malformed agents:section marker", line)
+				}
 				sb.WriteString(line)
 				sb.WriteString("\n")
 				continue

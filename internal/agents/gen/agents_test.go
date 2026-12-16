@@ -3,7 +3,6 @@ package gen
 import (
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -65,12 +64,89 @@ func paragraphs(s string) []string {
 	return out
 }
 
-// claudeTierWording matches the Claude-only pin and tier text that the Codex port kept by
-// mistake (AUDIT rows C79b and C80), which the generated body replaces.
-var claudeTierWording = regexp.MustCompile("^## Tier|`model` and `effort`|`tools` is|`tools` is limited|/effort|Sonnet|`opus`|~/.claude/")
+// paraRule names one paragraph of a Codex agent body that may differ from the port.
+// A paragraph matches when the agent, its first line, its last line and the has substring agree.
+type paraRule struct {
+	agent string
+	row   string
+	first string
+	last  string
+	has   string
+}
+
+// matches reports whether the paragraph p of the named agent is the one the rule names.
+func (r paraRule) matches(agent, p string) bool {
+	lines := strings.Split(p, "\n")
+	return r.agent == agent && lines[0] == r.first && lines[len(lines)-1] == r.last && strings.Contains(p, r.has)
+}
+
+const (
+	pinsFirst = "`model` and `effort` are pinned in this definition because the Agent tool has no `effort`"
+	toolsPin  = "`tools` is pinned in this definition to `Bash, Read, Grep, Glob`, which removes `Edit` and"
+	rubric1   = "**Read the rubric before scoring anything.** Your caller names its path in your prompt. When it does"
+	rubric2   = "calibration rule that are specific to it."
+)
+
+// portDropped lists the port paragraphs the generated Codex body leaves out.
+// C79b is the Claude model and effort wording, C80 the Claude tools wording, C81 the rubric path.
+var portDropped = []paraRule{
+	{"in-depth-review-role", "C79b", pinsFirst, "it.", ""},
+	{"in-depth-review-role-lite", "C79b", pinsFirst, "it.", ""},
+	{"in-depth-review-role-lite", "C80", "`tools` is limited to the four read tools on purpose. With every tool available, the harness", "commands it names as the fallback.", ""},
+	{"pr-review-approach-proposer", "C79b", "`model` and `effort` are pinned here. This role runs on Sonnet because measured approach-finding", "The paired judge stays on Opus, because judging is judgment and proposing is recall.", ""},
+	{"pr-review-approach-proposer", "C80", toolsPin, "needs git reads.", ""},
+	{"pr-review-finder-ghstyle", "C79b", "`model` and `effort` are pinned in this definition so review cost does not track whatever the", "user last set with `/effort`. Do not reason about your own tier.", ""},
+	{"pr-review-finder-ghstyle", "C79b", "The tier here is `opus` at `medium`, matching `in-depth-review-role`, and the reason is that this", "prompts.", ""},
+	{"pr-review-finder-ghstyle", "C79b", "`tools` is deliberately not pinned in this definition, unlike on the two judge agents. This", "the write access it would remove.", ""},
+	{"pr-review-nuanced-judge", "C79b", "`model` and `effort` are pinned here, and this is the one stage held at the top tier on purpose.", "Everything upstream of you is a recall pass and runs cheaper. Do not lower this tier to save cost.", ""},
+	{"pr-review-nuanced-judge", "C80", toolsPin, "needs git reads.", ""},
+	{"review-scorer", "C79b", "## Tier", "## Tier", ""},
+	{"review-scorer", "C79b", "`model` and `effort` are pinned in this definition so scoring cost does not track whatever the user", "it.", ""},
+	{"review-scorer", "C79b", "Sonnet rather than Haiku, which is a change from how this stage used to run. It was one agent per", "one consistent reading of the bands is worth more than the saving.", ""},
+	{"review-scorer", "C81", rubric1, rubric2, "~/.claude/skills/in-depth-review/SCORING.md"},
+}
+
+// generatedAdded lists the generated paragraphs that are not in the port.
+var generatedAdded = []paraRule{
+	{"in-depth-review-role-lite", "C80", "This role needs no MCP server. Where your prompt says to prefer a GitHub MCP tool, use the", "read-only `gh` commands it names as the fallback.", ""},
+	{"review-scorer", "C81", rubric1, rubric2, "~/.agents/skills/in-depth-review/SCORING.md"},
+}
+
+// unexplained returns the paragraphs of src that are not in other and match no rule for agent.
+// It also returns the rules that matched nothing, so a stale rule fails the test.
+func unexplained(agent string, src, other []string, rules []paraRule) (bad []string, unused []paraRule) {
+	otherSet := map[string]bool{}
+	for _, p := range other {
+		otherSet[p] = true
+	}
+	used := make([]bool, len(rules))
+	for _, p := range src {
+		if otherSet[p] {
+			continue
+		}
+		found := false
+		for i, r := range rules {
+			if !used[i] && r.matches(agent, p) {
+				used[i], found = true, true
+				break
+			}
+		}
+		if !found {
+			bad = append(bad, p)
+		}
+	}
+	for i, r := range rules {
+		if r.agent == agent && !used[i] {
+			unused = append(unused, r)
+		}
+	}
+	return bad, unused
+}
 
 // TestCodexAgent_FieldSet checks the generated toml parses and carries the port's keys.
-// Differences from the port are the U1 model and effort, plus the adapted rows C79b, C80 and C81.
+// Allowed differences from the port are the U1 model and effort, and the adapt rows C79b, C80
+// and C81. No `fix` row touches the agent files. The body paragraphs must equal the port's
+// except for the paragraphs listed in portDropped and generatedAdded.
 func TestCodexAgent_FieldSet(t *testing.T) {
 	for _, name := range agentNames {
 		t.Run(name, func(t *testing.T) {
@@ -96,16 +172,18 @@ func TestCodexAgent_FieldSet(t *testing.T) {
 			assert.Equal(t, codexModel, got["model"])
 			assert.Equal(t, codexEffort[name], got["model_reasoning_effort"])
 
-			gotParas := map[string]bool{}
-			for _, p := range paragraphs(got["developer_instructions"].(string)) {
-				gotParas[p] = true
-			}
-			for _, p := range paragraphs(port["developer_instructions"].(string)) {
-				if !gotParas[p] {
-					assert.Regexp(t, claudeTierWording, p, "port paragraph missing from generated body")
-				}
-			}
-			assert.NotRegexp(t, "`model` and `effort`|/effort", got["developer_instructions"])
+			portBody, ok := port["developer_instructions"].(string)
+			require.True(t, ok, "port developer_instructions is not a string")
+			gotBody, ok := got["developer_instructions"].(string)
+			require.True(t, ok, "generated developer_instructions is not a string")
+			portParas, gotParas := paragraphs(portBody), paragraphs(gotBody)
+
+			bad, unused := unexplained(name, portParas, gotParas, portDropped)
+			assert.Empty(t, bad, "port paragraphs missing from the generated body with no rule")
+			assert.Empty(t, unused, "portDropped rules that matched nothing")
+			bad, unused = unexplained(name, gotParas, portParas, generatedAdded)
+			assert.Empty(t, bad, "generated paragraphs not in the port with no rule")
+			assert.Empty(t, unused, "generatedAdded rules that matched nothing")
 		})
 	}
 }

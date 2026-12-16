@@ -322,10 +322,22 @@ func TestCodexHooks_NoBackupForNewFile(t *testing.T) {
 	assert.Empty(t, configBackups(t, path))
 }
 
-// pilotHooks holds one hook of the old pilot under
-// ~/.codex/claude-migration and one unrelated foreign hook.
+// pilotHooks holds two hooks of the old pilot under ~/.codex/claude-migration
+// (one sharing a group with a foreign hook, one alone in its event) and a
+// herdr-style foreign SessionStart hook.
 const pilotHooks = `{
   "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash '/Users/example/.codex/herdr-agent-state.sh'",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
     "PreToolUse": [
       {
         "matcher": "^Bash$",
@@ -342,28 +354,69 @@ const pilotHooks = `{
           }
         ]
       }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 /Users/example/.codex/claude-migration/hooks/stop.py",
+            "timeout": 10
+          }
+        ]
+      }
     ]
   }
 }
 `
 
-// TestCodexHooks_ReportsKeptPilotHooks checks that each kept pilot hook
-// gets one line on opts.Out, in a real run, a dry run and a no-change
-// rerun, and that the hook itself is kept.
-func TestCodexHooks_ReportsKeptPilotHooks(t *testing.T) {
+// TestCodexHooks_RemovesPilotHooks checks that pilot hooks are dropped
+// and reported once, that the herdr hook and other foreign hooks stay,
+// that the generated hooks are appended, that dry run reports without
+// writing, and that a rerun is silent.
+func TestCodexHooks_RemovesPilotHooks(t *testing.T) {
 	tmp := t.TempDir()
 	path := filepath.Join(tmp, ".codex", "hooks.json")
 	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
 	require.NoError(t, os.WriteFile(path, []byte(pilotHooks), 0o644))
-	want := "codex hooks: kept pilot hook PreToolUse: python3 /Users/example/.codex/claude-migration/hooks/deny.py\n"
+	want := "codex hooks: removed pilot hook PreToolUse: python3 /Users/example/.codex/claude-migration/hooks/deny.py\n" +
+		"codex hooks: removed pilot hook Stop: python3 /Users/example/.codex/claude-migration/hooks/stop.py\n"
 
-	for _, dry := range []bool{true, false, false} {
-		var out bytes.Buffer
-		opts := UpsertOpts{Reporter: dryrun.NewNullReporter(), Out: &out, DryRun: dry}
-		require.NoError(t, CodexHooks(path, []byte(generatedHooks), tmp, opts, io.Discard))
-		assert.Equal(t, want, out.String(), "dry=%v", dry)
-	}
+	var dryOut bytes.Buffer
+	dry := UpsertOpts{Reporter: dryrun.NewNullReporter(), Out: &dryOut, DryRun: true}
+	require.NoError(t, CodexHooks(path, []byte(generatedHooks), tmp, dry, io.Discard))
+	assert.Equal(t, want, dryOut.String())
+	assertFile(t, path, pilotHooks)
+	assert.Empty(t, configBackups(t, path), "dry run writes no backup")
+
+	var out bytes.Buffer
+	opts := UpsertOpts{Reporter: dryrun.NewNullReporter(), Out: &out, DryRun: false}
+	require.NoError(t, CodexHooks(path, []byte(generatedHooks), tmp, opts, io.Discard))
+	assert.Equal(t, want, out.String())
+	backups := configBackups(t, path)
+	require.Len(t, backups, 1)
+	assertFile(t, backups[0], pilotHooks)
+
 	got, err := os.ReadFile(path)
 	require.NoError(t, err)
-	assert.Contains(t, hookCommands(t, got)["PreToolUse"], "python3 /Users/example/.codex/claude-migration/hooks/deny.py")
+	assert.NotContains(t, string(got), "claude-migration")
+	cmds := hookCommands(t, got)
+	assert.Equal(t, []string{"bash '/Users/example/.codex/herdr-agent-state.sh'"}, cmds["SessionStart"][:1])
+	assert.Contains(t, cmds["PreToolUse"], "python3 /Users/example/other/hook.py")
+	assert.NotContains(t, cmds, "Stop", "an event left empty is dropped")
+	want2 := hookCommands(t, mustExpand(t, generatedHooks, tmp))
+	assert.Equal(t, want2["PreToolUse"], cmds["PreToolUse"][1:])
+
+	out.Reset()
+	require.NoError(t, CodexHooks(path, []byte(generatedHooks), tmp, opts, io.Discard))
+	assert.Empty(t, out.String(), "a rerun reports nothing")
+	assert.Len(t, configBackups(t, path), 1, "a rerun writes no backup")
+}
+
+// mustExpand returns generated with $HOME replaced by home.
+func mustExpand(t *testing.T, generated, home string) []byte {
+	t.Helper()
+	b, err := ExpandHomeInHooks([]byte(generated), home)
+	require.NoError(t, err)
+	return b
 }

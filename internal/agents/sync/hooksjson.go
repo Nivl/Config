@@ -20,8 +20,8 @@ import (
 const ownedHookMarker = "/.melvin/config/shared_config/"
 
 // pilotHookMarker is the path fragment of the old Codex pilot's hooks.
-// They are foreign to the merge and kept, and dropping them is the
-// user's call at cutover.
+// The merge drops them, like the repo's own hooks, and CodexHooks reports
+// each one it removed.
 const pilotHookMarker = "/.codex/claude-migration/"
 
 // CodexHooksRetrust is printed after hooks.json changes. Codex keys
@@ -62,32 +62,47 @@ func (o jsonObject) set(key string, v any) jsonObject {
 	return append(o, jsonMember{Key: key, Value: v})
 }
 
-// MergeHooksJSON keeps every hook entry whose command does not contain "/.melvin/config/shared_config/",
-// drops owned entries no longer generated, and adds the generated ones, in generated order after foreign entries.
+// MergeHooksJSON keeps every hook entry whose command contains neither "/.melvin/config/shared_config/"
+// nor "/.codex/claude-migration/", drops the others, and adds the generated ones, in generated order after foreign entries.
 //
 // A hook entry is one element of a group's "hooks" array, and a group
 // is one element of an event's array under the top-level "hooks"
-// object. Every owned entry is dropped and every generated group is
-// appended to its event, so a rerun gives the same bytes. A group left
+// object. Every owned or pilot entry is dropped and every generated group
+// is appended to its event, so a rerun gives the same bytes. A group left
 // empty by the drop goes, and so does an event left empty. Every other
 // key, at any level, is kept in its order. Empty existing input counts
 // as {}. The output is indented by two spaces and ends in a newline.
 func MergeHooksJSON(existing, generated []byte) ([]byte, error) {
+	merged, _, err := mergeHooks(existing, generated)
+	return merged, err
+}
+
+// removedPilotHook is one pilot hook dropped by mergeHooks.
+type removedPilotHook struct {
+	// Event is the hooks.json event the hook sat under.
+	Event string
+	// Command is the hook's command.
+	Command string
+}
+
+// mergeHooks is MergeHooksJSON plus the pilot hooks it dropped, in file order.
+func mergeHooks(existing, generated []byte) ([]byte, []removedPilotHook, error) {
+	var pilots []removedPilotHook
 	root, err := decodeHooksRoot(existing, "existing hooks.json")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	gen, err := decodeHooksRoot(generated, "generated hooks.json")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	events, err := hooksObject(root, "existing hooks.json")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	genEvents, err := hooksObject(gen, "generated hooks.json")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	kept := jsonObject{}
@@ -97,7 +112,7 @@ func MergeHooksJSON(existing, generated []byte) ([]byte, error) {
 			kept = append(kept, ev)
 			continue
 		}
-		next, dropped := dropOwnedGroups(groups)
+		next, dropped := dropOwnedGroups(groups, ev.Key, &pilots)
 		if dropped && len(next) == 0 {
 			continue
 		}
@@ -106,7 +121,7 @@ func MergeHooksJSON(existing, generated []byte) ([]byte, error) {
 	for _, ev := range genEvents {
 		genGroups, ok := ev.Value.([]any)
 		if !ok {
-			return nil, fmt.Errorf("generated hooks.json: event %q is not an array", ev.Key)
+			return nil, nil, fmt.Errorf("generated hooks.json: event %q is not an array", ev.Key)
 		}
 		cur, present := kept.get(ev.Key)
 		if !present {
@@ -115,18 +130,22 @@ func MergeHooksJSON(existing, generated []byte) ([]byte, error) {
 		}
 		curGroups, ok := cur.([]any)
 		if !ok {
-			return nil, fmt.Errorf("existing hooks.json: event %q is not an array", ev.Key)
+			return nil, nil, fmt.Errorf("existing hooks.json: event %q is not an array", ev.Key)
 		}
 		kept = kept.set(ev.Key, append(curGroups, genGroups...))
 	}
 	root = root.set("hooks", kept)
-	return encodeJSON(root)
+	out, err := encodeJSON(root)
+	if err != nil {
+		return nil, nil, err
+	}
+	return out, pilots, nil
 }
 
-// dropOwnedGroups removes owned entries from each group. A group that
-// held only owned entries is removed. dropped reports whether anything
-// went.
-func dropOwnedGroups(groups []any) (out []any, dropped bool) {
+// dropOwnedGroups removes owned and pilot entries from each group of
+// event, appending each pilot entry to pilots. A group that held only
+// dropped entries is removed. dropped reports whether anything went.
+func dropOwnedGroups(groups []any, event string, pilots *[]removedPilotHook) (out []any, dropped bool) {
 	out = []any{}
 	for _, g := range groups {
 		obj, ok := g.(jsonObject)
@@ -142,8 +161,13 @@ func dropOwnedGroups(groups []any) (out []any, dropped bool) {
 		}
 		keptEntries := []any{}
 		for _, e := range entries {
-			if isOwnedHook(e) {
+			if hookCommandHas(e, ownedHookMarker) {
 				dropped = true
+				continue
+			}
+			if hookCommandHas(e, pilotHookMarker) {
+				dropped = true
+				*pilots = append(*pilots, removedPilotHook{Event: event, Command: hookCommand(e)})
 				continue
 			}
 			keptEntries = append(keptEntries, e)
@@ -162,16 +186,20 @@ func cloneObject(o jsonObject) jsonObject {
 	return append(jsonObject{}, o...)
 }
 
-// isOwnedHook reports whether a hook entry's command names a file of
-// this repo.
-func isOwnedHook(e any) bool {
+// hookCommand returns a hook entry's command, or "" when it has none.
+func hookCommand(e any) string {
 	obj, ok := e.(jsonObject)
 	if !ok {
-		return false
+		return ""
 	}
 	v, _ := obj.get("command")
-	cmd, ok := v.(string)
-	return ok && strings.Contains(cmd, ownedHookMarker)
+	cmd, _ := v.(string)
+	return cmd
+}
+
+// hookCommandHas reports whether a hook entry's command contains marker.
+func hookCommandHas(e any, marker string) bool {
+	return strings.Contains(hookCommand(e), marker)
 }
 
 // decodeHooksRoot decodes data as a JSON object, treating empty input
@@ -357,8 +385,8 @@ func ExpandHomeInHooks(generated []byte, home string) ([]byte, error) {
 //
 // Before a write over an existing file, the original is copied to
 // <path>.<YYYYMMDDHHMMSS>.bkp, mode 0600, as CodexConfig does. Each
-// kept hook whose command contains pilotHookMarker gets one line on
-// opts.Out, dry run included, since dropping it is left to the user.
+// pilot hook the merge removes, meaning a command containing
+// pilotHookMarker, gets one line on opts.Out, dry run included.
 func CodexHooks(path string, generated []byte, home string, opts UpsertOpts, out io.Writer) error {
 	expanded, err := ExpandHomeInHooks(generated, home)
 	if err != nil {
@@ -369,12 +397,14 @@ func CodexHooks(path string, generated []byte, home string, opts UpsertOpts, out
 	if err != nil && !missing {
 		return fmt.Errorf("read %s: %w", path, err)
 	}
-	merged, err := MergeHooksJSON(existing, expanded)
+	merged, pilots, err := mergeHooks(existing, expanded)
 	if err != nil {
 		return fmt.Errorf("merge %s: %w", path, err)
 	}
-	if err := reportPilotHooks(merged, opts.Out); err != nil {
-		return fmt.Errorf("list pilot hooks in %s: %w", path, err)
+	if opts.Out != nil {
+		for _, p := range pilots {
+			_, _ = fmt.Fprintf(opts.Out, "codex hooks: removed pilot hook %s: %s\n", p.Event, p.Command)
+		}
 	}
 	if !missing {
 		root, err := decodeHooksRoot(existing, path)
@@ -411,44 +441,5 @@ func CodexHooks(path string, generated []byte, home string, opts UpsertOpts, out
 		return fmt.Errorf("write %s: %w", path, err)
 	}
 	_, _ = fmt.Fprintln(out, CodexHooksRetrust)
-	return nil
-}
-
-// reportPilotHooks prints one line on out for each hook in merged whose
-// command contains pilotHookMarker. A nil out prints nothing.
-func reportPilotHooks(merged []byte, out io.Writer) error {
-	if out == nil {
-		return nil
-	}
-	root, err := decodeHooksRoot(merged, "merged hooks.json")
-	if err != nil {
-		return err
-	}
-	events, err := hooksObject(root, "merged hooks.json")
-	if err != nil {
-		return err
-	}
-	for _, ev := range events {
-		groups, _ := ev.Value.([]any)
-		for _, g := range groups {
-			obj, ok := g.(jsonObject)
-			if !ok {
-				continue
-			}
-			v, _ := obj.get("hooks")
-			entries, _ := v.([]any)
-			for _, e := range entries {
-				entry, ok := e.(jsonObject)
-				if !ok {
-					continue
-				}
-				c, _ := entry.get("command")
-				cmd, ok := c.(string)
-				if ok && strings.Contains(cmd, pilotHookMarker) {
-					_, _ = fmt.Fprintf(out, "codex hooks: kept pilot hook %s: %s\n", ev.Key, cmd)
-				}
-			}
-		}
-	}
 	return nil
 }

@@ -111,6 +111,102 @@ jobs:
           HOOK_ROOT: ${{ matrix.hook_root == 'new' && format('{0}/shared_config/.agents/hooks', github.workspace) || '' }}
         run: bash tests/deny_review_in_workflow_test.sh
 
+  ask-prose-claims-hook:
+    name: ask-prose-claims hook test (matrix: ${{ matrix.hook_root }})
+    runs-on: macos-latest
+    strategy:
+      matrix:
+        hook_root: [old, new]
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Run ask-prose-claims test
+        env:
+          HOOK_ROOT: ${{ matrix.hook_root == 'new' && format('{0}/shared_config/.agents/hooks', github.workspace) || '' }}
+        run: bash tests/ask_prose_claims_test.sh
+
+  check-staged-code-hook:
+    name: check-staged-code hook test (matrix: ${{ matrix.hook_root }})
+    runs-on: macos-latest
+    strategy:
+      matrix:
+        hook_root: [old, new]
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Run check-staged-code test
+        env:
+          HOOK_ROOT: ${{ matrix.hook_root == 'new' && format('{0}/shared_config/.agents/hooks', github.workspace) || '' }}
+        run: bash tests/check_staged_code_test.sh
+
+  deny-git-init-in-repo-hook:
+    name: deny-git-init-in-repo hook test (matrix: ${{ matrix.hook_root }})
+    runs-on: macos-latest
+    strategy:
+      matrix:
+        hook_root: [old, new]
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Run deny-git-init-in-repo test
+        env:
+          HOOK_ROOT: ${{ matrix.hook_root == 'new' && format('{0}/shared_config/.agents/hooks', github.workspace) || '' }}
+        run: bash tests/deny_git_init_in_repo_test.sh
+
+  require-case-list-hook:
+    name: require-case-list hook test (matrix: ${{ matrix.hook_root }})
+    runs-on: macos-latest
+    strategy:
+      matrix:
+        hook_root: [old, new]
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Run require-case-list test
+        env:
+          HOOK_ROOT: ${{ matrix.hook_root == 'new' && format('{0}/shared_config/.agents/hooks', github.workspace) || '' }}
+        run: bash tests/require_case_list_test.sh
+
+  require-run-log-complete-hook:
+    name: require-run-log-complete hook test (matrix: ${{ matrix.hook_root }})
+    runs-on: macos-latest
+    strategy:
+      matrix:
+        hook_root: [old, new]
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Run require-run-log-complete test
+        env:
+          HOOK_ROOT: ${{ matrix.hook_root == 'new' && format('{0}/shared_config/.agents/hooks', github.workspace) || '' }}
+        run: bash tests/require_run_log_complete_test.sh
+
+  usage-lines-hook:
+    name: usage-lines hook test (matrix: ${{ matrix.hook_root }})
+    runs-on: macos-latest
+    strategy:
+      matrix:
+        hook_root: [old, new]
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Run usage-lines test
+        env:
+          HOOK_ROOT: ${{ matrix.hook_root == 'new' && format('{0}/shared_config/claude_new/hooks', github.workspace) || '' }}
+        run: bash tests/usage_lines_test.sh
+
   claude-frozen:
     name: shared_config/.claude frozen test
     runs-on: ubuntu-latest

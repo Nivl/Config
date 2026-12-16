@@ -172,6 +172,12 @@ CI workflow at `.github/workflows/tests.yml` runs on `pull_request` and pushes t
 | `write-under-roots-hook` | `bash tests/write_under_roots_test.sh`, run twice by a `hook_root: [old, new]` matrix. `new` sets `HOOK_ROOT` to `shared_config/claude_new/hooks`, `old` leaves it unset so the suite uses `shared_config/.claude/hooks` |
 | `read-guard-hook` | `bash tests/read_guard_test.sh`, run twice by a `hook_root: [old, new]` matrix. `new` sets `HOOK_ROOT` to `shared_config/claude_new/hooks`, `old` leaves it unset so the suite uses `shared_config/.claude/hooks` |
 | `deny-review-in-workflow-hook` | `bash tests/deny_review_in_workflow_test.sh`, run twice by a `hook_root: [old, new]` matrix. `new` sets `HOOK_ROOT` to `shared_config/.agents/hooks`, `old` leaves it unset so the suite uses `shared_config/.claude/hooks` |
+| `ask-prose-claims-hook` | `bash tests/ask_prose_claims_test.sh`, same `hook_root: [old, new]` matrix (`new` sets `HOOK_ROOT` to `shared_config/.agents/hooks`) |
+| `check-staged-code-hook` | `bash tests/check_staged_code_test.sh`, same `hook_root: [old, new]` matrix (`new` sets `HOOK_ROOT` to `shared_config/.agents/hooks`) |
+| `deny-git-init-in-repo-hook` | `bash tests/deny_git_init_in_repo_test.sh`, same `hook_root: [old, new]` matrix (`new` sets `HOOK_ROOT` to `shared_config/.agents/hooks`) |
+| `require-case-list-hook` | `bash tests/require_case_list_test.sh`, same `hook_root: [old, new]` matrix (`new` sets `HOOK_ROOT` to `shared_config/.agents/hooks`) |
+| `require-run-log-complete-hook` | `bash tests/require_run_log_complete_test.sh`, same `hook_root: [old, new]` matrix (`new` sets `HOOK_ROOT` to `shared_config/.agents/hooks`) |
+| `usage-lines-hook` | `bash tests/usage_lines_test.sh`, same `hook_root: [old, new]` matrix (`new` sets `HOOK_ROOT` to `shared_config/claude_new/hooks`) |
 | `claude-frozen` | `bash tests/claude_frozen_test.sh` (fails if `shared_config/.claude` differs from the commit in `future/BASELINE`; needs full git history) |
 | `agents-limits` | `bash tests/agents_limits_test.sh` (skill and rules file size limits and skill frontmatter under `shared_config/.agents`. Vacuous until that tree exists. `AGENTS_ROOT` points it at a fixture tree) |
 | `agents-no-secrets` | `bash tests/agents_no_secrets_test.sh` (scans `git ls-files` for `shared_config/.agents`, `.codex`, `.gemini`, `claude_new` and `future` for credential patterns, private keys, `[mcp_servers` tables and auth file names. `AGENTS_ROOT` scans a fixture dir instead) |
@@ -183,7 +189,7 @@ CI workflow at `.github/workflows/tests.yml` runs on `pull_request` and pushes t
 | `go-integration` | `go test -run 'FakeBinarySubprocess' ./internal/brew/...` (macos-latest, Go version from `go.mod`) |
 | `go-integration-configgen` | `go test -tags integration ./internal/configgen/...` (macos-latest, Go version from `go.mod`) |
 
-Every hook suite reads `HOOK_ROOT` (default `shared_config/.claude/hooks`) so the same assertions run against the old tree and the hooklib ports in `shared_config/.agents/hooks` and `shared_config/claude_new/hooks`. `tests/usage_lines_test.sh` and `tests/deny_review_in_workflow_test.sh` also read `SKILLS_ROOT` (default `shared_config/.claude/skills`). Test scripts use `set -euo pipefail`. Several test files share assertion helpers via `tests/test_helpers.sh` (sourced — no shebang, no `set` directive). Run any of them locally with `bash tests/<script>.sh`. The runtime is Go; test coverage for every subsystem lives under `internal/`.
+Every hook suite reads `HOOK_ROOT` (default `shared_config/.claude/hooks`) so the same assertions run against the old tree and the hooklib ports in `shared_config/.agents/hooks` and `shared_config/claude_new/hooks`. `tests/usage_lines_test.sh`, `tests/deny_review_in_workflow_test.sh`, `tests/work_on_validation_test.sh` and `tests/open_ticket_contract_test.sh` also read `SKILLS_ROOT` (default `shared_config/.claude/skills`). Test scripts use `set -euo pipefail`. Several test files share assertion helpers via `tests/test_helpers.sh` (sourced — no shebang, no `set` directive). Run any of them locally with `bash tests/<script>.sh`. The runtime is Go; test coverage for every subsystem lives under `internal/`.
 
 ## Conventions
 

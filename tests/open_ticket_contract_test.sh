@@ -10,7 +10,7 @@
 # one space-normalized line first, which removes the whole class of problem.
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-SKILL_DIR="$SCRIPT_DIR/shared_config/.claude/skills/open-ticket"
+SKILL_DIR="${SKILLS_ROOT:-$SCRIPT_DIR/shared_config/.claude/skills}/open-ticket"
 
 SKILL_MD="$SKILL_DIR/SKILL.md"
 TEMPLATES_MD="$SKILL_DIR/TEMPLATES.md"
@@ -20,11 +20,11 @@ DEDUP_MD="$SKILL_DIR/DEDUP-QUERIES.md"
 # Lives under work-on and is shared. open-ticket's Step 4 routes the Stats block's
 # impact count through it, so this suite asserts the half of that file open-ticket
 # depends on. work-on owns everything else in there.
-DB_QUERIES_MD="$SCRIPT_DIR/shared_config/.claude/skills/work-on/DB-QUERIES.md"
+DB_QUERIES_MD="${SKILLS_ROOT:-$SCRIPT_DIR/shared_config/.claude/skills}/work-on/DB-QUERIES.md"
 
 . "$(cd "$(dirname "$0")" && pwd)/test_helpers.sh"
 
-flatten() { tr '\n' ' ' < "$1" | tr -s ' '; }
+flatten() { tr '\n' ' ' <"$1" | tr -s ' '; }
 
 require_file() {
   if [[ ! -s "$1" ]]; then

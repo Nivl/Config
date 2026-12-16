@@ -19,8 +19,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 # SKILL holds the path to VALIDATION.md, and SKILL_MD holds the path to SKILL.md. The name SKILL
 # predates this file having two paths, and it is kept as is rather than renamed out of scope.
-SKILL="$SCRIPT_DIR/shared_config/.claude/skills/work-on/VALIDATION.md"
-SKILL_MD="$SCRIPT_DIR/shared_config/.claude/skills/work-on/SKILL.md"
+SKILL="${SKILLS_ROOT:-$SCRIPT_DIR/shared_config/.claude/skills}/work-on/VALIDATION.md"
+SKILL_MD="${SKILLS_ROOT:-$SCRIPT_DIR/shared_config/.claude/skills}/work-on/SKILL.md"
 
 . "$(cd "$(dirname "$0")" && pwd)/test_helpers.sh"
 
@@ -43,7 +43,7 @@ if [[ "$FENCES" != 1 ]]; then
   exit 1
 fi
 
-sed -n '/^```javascript$/,/^```$/p' "$SKILL" | sed '1d;$d' > "$WORK/script.js"
+sed -n '/^```javascript$/,/^```$/p' "$SKILL" | sed '1d;$d' >"$WORK/script.js"
 
 if [[ ! -s "$WORK/script.js" ]]; then
   echo "could not extract a javascript block from $SKILL" >&2
@@ -60,18 +60,18 @@ fi
 # error, which is the one thing this check exists to hand you.
 #
 # Redirect rather than `sed -i`, whose in-place flag needs an argument on BSD and rejects one on GNU.
-sed -e 's/^export const meta = {/const meta = {/' -e 's/^return {$/export default {/' "$WORK/script.js" > "$WORK/parse.mjs"
+sed -e 's/^export const meta = {/const meta = {/' -e 's/^return {$/export default {/' "$WORK/script.js" >"$WORK/parse.mjs"
 node --check "$WORK/parse.mjs"
 
 # Isolate the pure logic: the priority table and the two functions. All three are defined before
 # anything that touches the injected globals, which is what makes them extractable at all.
-awk '/^const REFUTE_PRIORITY = \[/,/^\]$/' "$WORK/script.js" > "$WORK/tally.mjs"
-awk '/^function roundRobin\(/,/^}$/' "$WORK/script.js" >> "$WORK/tally.mjs"
-awk '/^function selectForRefutation\(/,/^}$/' "$WORK/script.js" >> "$WORK/tally.mjs"
-awk '/^function composeStanding\(/,/^}$/' "$WORK/script.js" >> "$WORK/tally.mjs"
-awk '/^function tallyVotes\(/,/^}$/' "$WORK/script.js" >> "$WORK/tally.mjs"
-awk '/^function orderGateFindings\(/,/^}$/' "$WORK/script.js" >> "$WORK/tally.mjs"
-awk '/^function composeGateStanding\(/,/^}$/' "$WORK/script.js" >> "$WORK/tally.mjs"
+awk '/^const REFUTE_PRIORITY = \[/,/^\]$/' "$WORK/script.js" >"$WORK/tally.mjs"
+awk '/^function roundRobin\(/,/^}$/' "$WORK/script.js" >>"$WORK/tally.mjs"
+awk '/^function selectForRefutation\(/,/^}$/' "$WORK/script.js" >>"$WORK/tally.mjs"
+awk '/^function composeStanding\(/,/^}$/' "$WORK/script.js" >>"$WORK/tally.mjs"
+awk '/^function tallyVotes\(/,/^}$/' "$WORK/script.js" >>"$WORK/tally.mjs"
+awk '/^function orderGateFindings\(/,/^}$/' "$WORK/script.js" >>"$WORK/tally.mjs"
+awk '/^function composeGateStanding\(/,/^}$/' "$WORK/script.js" >>"$WORK/tally.mjs"
 assert_contains "extracted_priority" "const REFUTE_PRIORITY" "$(cat "$WORK/tally.mjs")"
 assert_contains "extracted_round_robin" "function roundRobin" "$(cat "$WORK/tally.mjs")"
 assert_contains "extracted_select" "function selectForRefutation" "$(cat "$WORK/tally.mjs")"
@@ -99,7 +99,7 @@ assert_eq "max_refuted_is_six" "6" "$MAX_REFUTED"
 MAX_GATE_REFUTED="$(awk '/^const MAX_GATE_REFUTED = /{print $4}' "$WORK/script.js")"
 assert_eq "max_gate_refuted_is_two" "2" "$MAX_GATE_REFUTED"
 
-cat >> "$WORK/tally.mjs" <<'PROBE'
+cat >>"$WORK/tally.mjs" <<'PROBE'
 
 const f = { claim: 'c', verdict_critical: true }
 const kill = { refuted: true }
@@ -317,7 +317,7 @@ const orphanGate = g('fix-cost', 'dismissive but unaccounted')
 console.log('gate_orphan_why=' + composeGateStanding([orphanGate], [], [], [], [])[0].whyUnrefuted)
 PROBE
 
-node "$WORK/tally.mjs" > "$WORK/out.txt"
+node "$WORK/tally.mjs" >"$WORK/out.txt"
 result() { grep "^$1=" "$WORK/out.txt" | cut -d= -f2-; }
 
 # survived,contested,panelShort,refutationRan
@@ -472,7 +472,7 @@ assert_eq "gate_unaccounted_is_its_own_state" "unaccounted" "$(result gate_orpha
 
 # The schema is the first half. `verdict_critical` is absent from TRIAGE_FINDING_ITEM's required list on
 # purpose, so no triage agent is ever asked for it.
-awk '/^const TRIAGE_FINDING_ITEM = \{/,/^\}$/' "$SKILL" | grep '^  required: \[' > "$WORK/triage_required.txt" || true
+awk '/^const TRIAGE_FINDING_ITEM = \{/,/^\}$/' "$SKILL" | grep '^  required: \[' >"$WORK/triage_required.txt" || true
 
 # Prove the extraction landed before counting an absence in it. An awk range that matched nothing yields
 # zero hits for verdict_critical too, which is exactly the vacuous shape this section replaces.
@@ -484,7 +484,7 @@ assert_eq "triage_required_omits_verdict_critical" "0" "$TRIAGE_REQUIRED_LEAK"
 # The dispatch is the second half. Even if an agent volunteered the field, allFindings drops every
 # triage result before `critical` is computed, so nothing reaches selectForRefutation. Grepped with the
 # declaration line as its anchor, so the filter cannot be credited to some other call on `reported`.
-grep -A1 '^const allFindings = reported$' "$WORK/script.js" > "$WORK/all_findings.txt" || true
+grep -A1 '^const allFindings = reported$' "$WORK/script.js" >"$WORK/all_findings.txt" || true
 ALL_FINDINGS_DECL="$(grep -c '^const allFindings = reported$' "$WORK/all_findings.txt" || true)"
 assert_eq "all_findings_decl_found" "1" "$ALL_FINDINGS_DECL"
 ALL_FINDINGS_FILTER="$(grep -c "probeKind !== 'triage'" "$WORK/all_findings.txt" || true)"

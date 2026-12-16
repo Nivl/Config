@@ -1,0 +1,100 @@
+{
+  "deny-git-init-in-repo": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ./hooks/deny-git-init-in-repo.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "deny-review-in-workflow": {
+    "PreToolUse": [
+      {
+        "matcher": "run_workflow",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ./hooks/deny-review-in-workflow.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "require-review-ask": {
+    "PreToolUse": [
+      {
+        "matcher": "run_workflow",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ./hooks/require-review-ask.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "ask-prose-claims": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ./hooks/ask-prose-claims.py",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  },
+  "check-staged-code": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ./hooks/check-staged-code.py",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  },
+  "require-case-list": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ./hooks/require-case-list.py",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  },
+  "require-run-log-complete": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ./hooks/require-run-log-complete.py",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}

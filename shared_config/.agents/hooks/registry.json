@@ -1,0 +1,63 @@
+[
+  {
+    "hook": "deny-git-init-in-repo",
+    "file": ".agents/hooks/deny-git-init-in-repo.py",
+    "claude": {"event": "PreToolUse", "matcher": "Bash"},
+    "codex": {"event": "PreToolUse", "matcher": "^Bash$", "timeout": 10},
+    "gemini": {"event": "PreToolUse", "matcher": "run_command", "timeout": 10}
+  },
+  {
+    "hook": "write-under-roots",
+    "file": "claude_new/hooks/write-under-roots.py",
+    "claude": {"event": "PreToolUse", "matcher": "Write|Edit|NotebookEdit"}
+  },
+  {
+    "hook": "read-guard",
+    "file": "claude_new/hooks/read-guard.py",
+    "claude": {"event": "PreToolUse", "matcher": "Read"}
+  },
+  {
+    "hook": "deny-review-in-workflow",
+    "file": ".agents/hooks/deny-review-in-workflow.py",
+    "claude": {"event": "PreToolUse", "matcher": "Workflow"},
+    "gemini": {"event": "PreToolUse", "matcher": "run_workflow", "timeout": 10}
+  },
+  {
+    "hook": "ask-prose-claims",
+    "file": ".agents/hooks/ask-prose-claims.py",
+    "claude": {"event": "PreToolUse", "matcher": "Bash"},
+    "codex": {"event": "PreToolUse", "matcher": "^Bash$", "timeout": 10},
+    "gemini": {"event": "PreToolUse", "matcher": "run_command", "timeout": 15}
+  },
+  {
+    "hook": "require-case-list",
+    "file": ".agents/hooks/require-case-list.py",
+    "claude": {"event": "PreToolUse", "matcher": "Bash"},
+    "codex": {"event": "PreToolUse", "matcher": "^Bash$", "timeout": 10},
+    "gemini": {"event": "PreToolUse", "matcher": "run_command", "timeout": 15}
+  },
+  {
+    "hook": "check-staged-code",
+    "file": ".agents/hooks/check-staged-code.py",
+    "claude": {"event": "PreToolUse", "matcher": "Bash"},
+    "codex": {"event": "PreToolUse", "matcher": "^Bash$", "timeout": 10},
+    "gemini": {"event": "PreToolUse", "matcher": "run_command", "timeout": 15}
+  },
+  {
+    "hook": "require-run-log-complete",
+    "file": ".agents/hooks/require-run-log-complete.py",
+    "claude": {"event": "PreToolUse", "matcher": "Bash"},
+    "codex": {"event": "PreToolUse", "matcher": "^Bash$", "timeout": 10},
+    "gemini": {"event": "PreToolUse", "matcher": "run_command", "timeout": 15}
+  },
+  {
+    "hook": "usage-lines",
+    "file": "claude_new/hooks/usage-lines.py",
+    "claude": {"event": "PostToolUse", "matcher": "Workflow|Bash"}
+  },
+  {
+    "hook": "session",
+    "file": ".codex/hooks/session.py",
+    "codex": {"event": "SessionStart", "timeout": 10}
+  }
+]

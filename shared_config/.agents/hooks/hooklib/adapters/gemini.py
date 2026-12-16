@@ -95,8 +95,14 @@ def _workflow_args(args: dict) -> dict:
     return out
 
 
+def _inside(path: str, root: str) -> bool:
+    """Report whether `path` is `root` or below it, comparing real paths so a symlink cannot escape."""
+    real, real_root = os.path.realpath(path), os.path.realpath(root)
+    return real == real_root or real.startswith(real_root.rstrip(os.sep) + os.sep)
+
+
 def parse(raw: dict):
-    """Parse an Antigravity hook payload, or None when it has no toolCall object."""
+    """Parse an Antigravity hook payload, or None without a toolCall or when the command moves outside the workspace."""
     if not isinstance(raw, dict):
         return None
     tool_call = raw.get("toolCall")
@@ -110,7 +116,12 @@ def parse(raw: dict):
     command = command if isinstance(command, str) else ""
     cwd = raw.get("cwd") or ""
     if tool == "shell" and command:
-        cwd = effective_cwd(command, cwd)
+        resolved = effective_cwd(command, cwd)
+        # The command text picks where hook git runs, and it is not approved yet.
+        # A directory outside the workspace root, by real path, gets no decision.
+        if not _inside(resolved, cwd or os.getcwd()):
+            return None
+        cwd = resolved
     return Request(
         agent="gemini",
         event=raw.get("hookEventName") or "PreToolUse",

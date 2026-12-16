@@ -74,7 +74,13 @@ assert_contains "reason_names_summary" "iteration 2: the \`### Iteration 2 summa
 # ---- An agent with no transcript skips the stamp check against it and says so ----
 # The pre-hooklib copy takes no --agent flag.
 if grep -q hooklib "$HOOK"; then
-  CODEX_REASON="$(jq -nc --arg c "$RM" --arg s "$SESSION" '{session_id: $s, tool_input: {command: $c}}' | python3 "$HOOK" --agent codex | jq -r '.hookSpecificOutput.permissionDecisionReason')"
+  # Codex keeps its marker in a private temp directory of its own.
+  CODEX_TMP="$FIX/codex-tmp"
+  CODEX_MARKERS="$CODEX_TMP/codex-review-$(id -u)"
+  mkdir -p "$CODEX_MARKERS"
+  chmod 700 "$CODEX_MARKERS"
+  printf '%s' "$LOG" >"$CODEX_MARKERS/.active-$SESSION"
+  CODEX_REASON="$(jq -nc --arg c "$RM" --arg s "$SESSION" '{session_id: $s, tool_input: {command: $c}}' | TMPDIR="$CODEX_TMP" python3 "$HOOK" --agent codex | jq -r '.hookSpecificOutput.permissionDecisionReason')"
   assert_contains "codex_reason_names_skipped_check" "Not checked on codex: stamps against the session transcript." "$CODEX_REASON"
   assert_eq "claude_reason_has_no_skip_note" "no" "$([[ "$(reason "$RM")" == *"Not checked on"* ]] && echo yes || echo no)"
 fi

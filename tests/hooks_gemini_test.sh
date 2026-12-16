@@ -74,9 +74,9 @@ assert_eq "git_init_no_trailing_newline" "7d" "$(tail -c1 "$FIX/raw" | od -An -t
 assert_eq "git_init_plain_dir_silent" "" "$(run gemini $G "$(gemini_payload 'git init -q .' "$FIX/plain")")"
 assert_eq "git_status_silent" "" "$(run gemini $G "$(gemini_payload 'git status' "$REPO")")"
 # Each command starts in a fresh shell, so a leading cd is where the git command runs.
-assert_eq "git_init_after_cd_to_plain_silent" "" "$(run gemini $G "$(gemini_payload "cd $FIX/plain && git init -q ." "$REPO")")"
-assert_eq "git_init_after_cd_into_repo_denied" "deny" "$(gemini_decision "$(run gemini $G "$(gemini_payload "cd $REPO && git init" "$FIX/plain")")")"
-assert_eq "git_config_dash_c_into_repo_denied" "deny" "$(gemini_decision "$(run gemini $G "$(gemini_payload "git -C $REPO config user.email a@a.com" "$FIX/plain")")")"
+assert_eq "git_init_after_cd_to_plain_silent" "" "$(run gemini $G "$(gemini_payload "cd $FIX/plain && git init -q ." "$FIX")")"
+assert_eq "git_init_after_cd_into_repo_denied" "deny" "$(gemini_decision "$(run gemini $G "$(gemini_payload "cd $REPO && git init" "$FIX")")")"
+assert_eq "git_config_dash_c_into_repo_denied" "deny" "$(gemini_decision "$(run gemini $G "$(gemini_payload "git -C $REPO config user.email a@a.com" "$FIX")")")"
 
 # ---- deny-review-in-workflow ----
 G=deny-review-in-workflow.py
@@ -106,8 +106,15 @@ assert_gemini_shape prose "$OUT"
 assert_eq "prose_same_reason_as_claude" "$(claude_reason "$(run claude $G "$(claude_payload 'git commit -m "docs"')")")" "$(gemini_reason "$OUT")"
 assert_contains "prose_reason_names_hit" "docs/notes.md:2: \`only\`" "$(gemini_reason "$OUT")"
 # The shell starts in the workspace root, so the repo is named in the command.
-assert_eq "prose_deny_after_cd" "deny" "$(gemini_decision "$(run gemini $G "$(gemini_payload "cd $REPO && git commit -m docs" "$FIX/plain")")")"
-assert_eq "prose_deny_dash_c" "deny" "$(gemini_decision "$(run gemini $G "$(gemini_payload "git -C $REPO commit -m docs" "$FIX/plain")")")"
+assert_eq "prose_deny_after_cd" "deny" "$(gemini_decision "$(run gemini $G "$(gemini_payload "cd $REPO && git commit -m docs" "$FIX")")")"
+assert_eq "prose_deny_dash_c" "deny" "$(gemini_decision "$(run gemini $G "$(gemini_payload "git -C $REPO commit -m docs" "$FIX")")")"
+# The workspace root is the payload cwd. A cd or -C that leaves it, by real path, gets no decision.
+assert_eq "prose_outside_workspace_silent" "" "$(run gemini $G "$(gemini_payload "cd $REPO && git commit -m docs" "$FIX/plain")")"
+assert_eq "prose_dash_c_outside_workspace_silent" "" "$(run gemini $G "$(gemini_payload "git -C $REPO commit -m docs" "$FIX/plain")")"
+assert_eq "prose_cd_subdir_inside_workspace_denied" "deny" "$(gemini_decision "$(run gemini $G "$(gemini_payload "cd src && git commit -m docs" "$REPO")")")"
+ln -s "$REPO" "$FIX/plain/escape"
+assert_eq "prose_symlink_escape_silent" "" "$(run gemini $G "$(gemini_payload "cd escape && git commit -m docs" "$FIX/plain")")"
+rm -f "$FIX/plain/escape"
 reset
 assert_eq "prose_allow_clean" "" "$(run gemini $G "$(gemini_payload 'git commit -m "add a thing"')")"
 assert_eq "prose_allow_status" "" "$(run gemini $G "$(gemini_payload 'git status')")"
@@ -125,7 +132,7 @@ assert_eq "code_deny" "deny" "$(gemini_decision "$OUT")"
 assert_gemini_shape code "$OUT"
 assert_eq "code_same_reason_as_claude" "$(claude_reason "$(run claude $G "$(claude_payload 'git commit -m x')")")" "$(gemini_reason "$OUT")"
 assert_contains "code_reason_names_ref" "docs/map.md:3" "$(gemini_reason "$OUT")"
-assert_eq "code_deny_dash_c" "deny" "$(gemini_decision "$(run gemini $G "$(gemini_payload "git -C $REPO commit -m x" "$FIX/plain")")")"
+assert_eq "code_deny_dash_c" "deny" "$(gemini_decision "$(run gemini $G "$(gemini_payload "git -C $REPO commit -m x" "$FIX")")")"
 reset
 assert_eq "code_allow_nothing_staged" "" "$(run gemini $G "$(gemini_payload 'git commit -m x')")"
 assert_eq "code_allow_status" "" "$(run gemini $G "$(gemini_payload 'git status')")"
@@ -142,7 +149,7 @@ assert_eq "case_list_deny" "deny" "$(gemini_decision "$OUT")"
 assert_gemini_shape case_list "$OUT"
 assert_eq "case_list_same_reason_as_claude" "$(claude_reason "$(run claude $G "$(claude_payload 'git commit -m x')")") Not checked on gemini: typed t_fix stamp." "$(gemini_reason "$OUT")"
 assert_eq "case_list_override_silent" "" "$(run gemini $G "$(gemini_payload 'CASE_LIST_OK=1 git commit -m x')")"
-assert_eq "case_list_deny_dash_c" "deny" "$(gemini_decision "$(run gemini $G "$(gemini_payload "git -C $REPO commit -m x" "$FIX/plain")")")"
+assert_eq "case_list_deny_dash_c" "deny" "$(gemini_decision "$(run gemini $G "$(gemini_payload "git -C $REPO commit -m x" "$FIX")")")"
 printf 'cases iter=2 findings=B reaches="the case; the null path"\n' >>"$LOG"
 assert_eq "case_list_allow_with_cases" "" "$(run gemini $G "$(gemini_payload 'git commit -m x')")"
 reset
@@ -155,6 +162,38 @@ printf 'export const b = 2\n' >>src/a.ts
 git add src/a.ts
 assert_eq "case_list_agy_marker_deny" "deny" "$(gemini_decision "$(run gemini $G "$(gemini_payload 'git commit -m x')")")"
 reset
+
+# A marker in the shared directory is read only when it is a regular file we own.
+rm -f "$AGY_MARKER"
+ln -s "$LOG" "$AGY_MARKER"
+printf 'export const b = 2\n' >>src/a.ts
+git add src/a.ts
+assert_eq "case_list_agy_marker_symlink_ignored" "" "$(run gemini $G "$(gemini_payload 'git commit -m x')")"
+rm -f "$AGY_MARKER"
+reset
+
+# markers._trusted refuses a group- or world-writable directory, a symlinked directory and a symlinked marker.
+# The owner check needs a second user to create the fixture, so it is not exercised here.
+mkdir -p "$FIX/m/ok" "$FIX/m/open" "$FIX/m/real"
+chmod 755 "$FIX/m/ok"
+chmod 777 "$FIX/m/open"
+printf 'x' >"$FIX/m/ok/.active-s"
+printf 'x' >"$FIX/m/open/.active-s"
+printf 'x' >"$FIX/m/real/.active-s"
+chmod 755 "$FIX/m/real"
+ln -s "$FIX/m/real" "$FIX/m/link"
+ln -s "$FIX/m/real/.active-s" "$FIX/m/ok/.active-link"
+cat >"$FIX/trusted.py" <<PY
+import sys
+
+sys.path.insert(0, "$HOOK_ROOT")
+from hooklib.markers import _trusted
+
+m = "$FIX/m"
+print(_trusted(m + "/ok", m + "/ok/.active-s"), _trusted(m + "/open", m + "/open/.active-s"),
+      _trusted(m + "/link", m + "/link/.active-s"), _trusted(m + "/ok", m + "/ok/.active-link"))
+PY
+assert_eq "markers_trusted_dir_and_file_checks" "True False False False" "$(python3 "$FIX/trusted.py")"
 
 # A t_fix stamp the model typed is caught on Claude. Gemini has no transcript to check it against.
 TR="$FIX/session.jsonl"

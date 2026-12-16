@@ -136,6 +136,7 @@ assert_eq "case_list_same_reason_as_claude" "${CLAUDE_REASON//$CLAUDE_MARKER/$CO
 assert_eq "case_list_override_silent" "" "$(run codex $G "$(codex_payload 'CASE_LIST_OK=1 git commit -m x')")"
 rm -f "$CLAUDE_MARKER"
 assert_eq "case_list_codex_private_marker_alone_denies" "deny" "$(decision_of "$(run codex $G "$(codex_payload 'git commit -m x')")")"
+assert_eq "case_list_codex_bad_session_id_silent" "" "$(run codex $G "$(codex_payload 'git commit -m x' "$REPO" '{"session_id": "a.b"}')")"
 printf '%s' "$LOG" >"$CLAUDE_MARKER"
 printf 'cases iter=2 findings=B reaches="the case; the null path"\n' >>"$LOG"
 assert_eq "case_list_allow_with_cases" "" "$(run codex $G "$(codex_payload 'git commit -m x')")"

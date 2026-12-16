@@ -67,7 +67,13 @@ reason_for() {
 }
 # The pre-hooklib copy takes no --agent flag.
 if grep -q hooklib "$HOOK"; then
-  assert_contains "codex_reason_names_skipped_check" "Not checked on codex: typed t_fix stamp." "$(reason_for --agent codex)"
+  # Codex keeps its marker in a private temp directory of its own.
+  CODEX_TMP="$FIX/codex-tmp"
+  CODEX_MARKERS="$CODEX_TMP/codex-review-$(id -u)"
+  mkdir -p "$CODEX_MARKERS"
+  chmod 700 "$CODEX_MARKERS"
+  printf '%s' "$LOG" >"$CODEX_MARKERS/.active-$SESSION"
+  assert_contains "codex_reason_names_skipped_check" "Not checked on codex: typed t_fix stamp." "$(TMPDIR="$CODEX_TMP" reason_for --agent codex)"
   CLAUDE_REASON="$(reason_for --agent claude)"
   assert_eq "claude_reason_has_no_skip_note" "no" "$([[ "$CLAUDE_REASON" == *"Not checked on"* ]] && echo yes || echo no)"
 fi

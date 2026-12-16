@@ -51,8 +51,8 @@ directly. When none is configured, use `acli` and `gh` as items 5 and 6 say.
 
 Write the `args` object as strict JSON to `/tmp/codex/work-on-<KEY>-validate-request.json`, then
 run `node ~/.codex/workflows/run.mjs work-on-validate /tmp/codex/work-on-<KEY>-validate-request.json`
-from the primary session. The runner takes its stages, briefs and schemas from `validate.js` in
-this skill's directory and does not condense them (row G44's rule, which holds for every runner).
+from the primary session. The runner takes its stages, briefs and schemas from
+`~/.melvin/config/shared_config/claude_new/workflows/work-on-validate.js` and does not condense them (row G44's rule, which holds for every runner).
 Phase 5 builds that runner. When it is not installed, or Node is missing, you cannot run the batch,
 so take PREFLIGHT-AND-VALIDATE.md's fallback: one spawned Codex subagent per lens, then the refute
 and synthesize passes the same way.

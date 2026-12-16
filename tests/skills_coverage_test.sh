@@ -11,6 +11,7 @@
 #   REPORT_DIR     where the sentence report goes (default future/audit)
 #   REGISTRY       hook registry (default shared_config/.agents/hooks/registry.json)
 #   TOOLS_DIR      vocabulary pages (default shared_config/.agents/agent-tools)
+#   REPO_ROOT      resolves "File: " entries (default the repo root)
 #
 # Only .md files are read. Frontmatter is skipped in SKILL.md files only.
 # Table rows and link targets are invisible to all three rules, so a reviewer
@@ -33,11 +34,16 @@
 # section that matches no baseline block fails the test. The quoted copy is
 # what accounts for the moved block, so two blocks that share a first line are
 # told apart by their whole text.
-# A block also counts as present once for each file anywhere in the new skill
-# directory whose whole content is the block's body, meaning the lines between
-# its two fence lines. A trailing newline at the end of the file is optional.
-# This is how a fenced script moves out of a page into a file of its own, such
-# as work-on/validate.js.
+# A block whose body moved into a file of its own is declared in the same
+# section by a "File: " entry. The entry is one line, starting at column 1,
+# that reads "File: " and then one repo-relative path with no spaces, as in
+#   File: shared_config/claude_new/workflows/work-on-validate.js
+# A line inside a fenced block is not an entry. Each entry excuses at most one
+# baseline block whose body, meaning the lines between its two fence lines,
+# equals the file's whole content. A trailing newline at the end of the file
+# is optional. An entry naming a missing file fails, and so does one whose
+# file matches no baseline block body. Two entries may name the same file to
+# excuse two copies of one block.
 #
 # Rule 3, sentences. This rule writes a report and never fails.
 # The report is REPORT_DIR/skills-coverage-<skill>.txt. It lists the baseline
@@ -66,6 +72,7 @@ NEW_ROOT="${NEW_ROOT:-$SCRIPT_DIR/shared_config/.agents/skills}"
 REPORT_DIR="${REPORT_DIR:-$SCRIPT_DIR/future/audit}"
 REGISTRY="${REGISTRY:-$SCRIPT_DIR/shared_config/.agents/hooks/registry.json}"
 TOOLS_DIR="${TOOLS_DIR:-$SCRIPT_DIR/shared_config/.agents/agent-tools}"
+REPO_ROOT="${REPO_ROOT:-$SCRIPT_DIR}"
 export LC_ALL=C
 US=$'\037'
 
@@ -186,21 +193,28 @@ extract() {
   awk -v mode="$mode" -v US="$US" -v SEP=$'\001' "$AWK_LIB$AWK_BODY" $files
 }
 
-# file_bodies <dir> prints one record per non-empty non-markdown file under a directory, its lines
-# joined by SEP, the same encoding a block record uses. Markdown pages are left out so a prose page
-# cannot pass for a moved code block. awk drops one final newline, which is what makes a trailing
-# newline optional for the match.
-file_bodies() {
-  local files
-  files="$(find "$1" -type f ! -name '*.md' | sort)"
-  [[ -n "$files" ]] || return 0
-  # shellcheck disable=SC2086
-  awk -v SEP=$'\001' '
-    FNR == 1 && NR > 1 && started { print body }
-    FNR == 1 { body = $0; started = 1; next }
-    { body = body SEP $0 }
-    END { if (started) print body }
-  ' $files
+# named_files <page> prints the path of each "File: " entry under the moved heading of a
+# references/claude-code.md page, one per line, in page order. A line inside a fenced block is
+# quoted text, not an entry.
+named_files() {
+  [[ -f "$1" ]] || return 0
+  awk "$AWK_LIB"'
+    infence { if (fence_end($0)) infence = 0; next }
+    fence_start($0) { infence = 1; next }
+    /^ ? ? ?#+ +/ {
+      h = $0; sub(/^ +/, "", h); lvl = h; sub(/[^#].*$/, "", lvl)
+      t = h; sub(/^#+[ \t]+/, "", t); sub(/[ \t]+#+[ \t]*$/, "", t)
+      insec = (length(lvl) == 2 && trim(t) == "Moved to the Claude workflow")
+      next
+    }
+    insec && /^File: [^ \t]+[ \t]*$/ { p = $0; sub(/^File: /, "", p); print trim(p) }
+  ' "$1"
+}
+
+# file_body <file> prints the file's lines joined by SEP, the same encoding a block record uses for
+# a block's body. awk drops one final newline, which is what makes a trailing newline optional.
+file_body() {
+  awk -v SEP=$'\001' 'NR == 1 { b = $0; next } { b = b SEP $0 } END { print b }' "$1"
 }
 
 # check_skill <skill> prints the verdict and returns 0 (pass), 1 (fail) or 2 (usage).
@@ -231,7 +245,19 @@ check_skill() {
   extract blocks "$new" >"$work/new-records"
   awk -F"$US" '{ print $2 }' "$work/new-records" >"$work/new-blocks"
   awk -F"$US" '$1 == 1 { print $2 }' "$work/new-records" >"$work/new-moved"
-  file_bodies "$new" >"$work/new-files"
+  named_files "$new/references/claude-code.md" >"$work/new-file-paths"
+  : >"$work/new-files"
+  : >"$work/new-file-entries"
+  while IFS= read -r rel; do
+    if [[ ! -f "$REPO_ROOT/$rel" ]]; then
+      fail=1
+      echo "FAIL $skill: 'File: $rel' under '## Moved to the Claude workflow' names no file under $REPO_ROOT"
+      continue
+    fi
+    body="$(file_body "$REPO_ROOT/$rel")"
+    printf '%s\n' "$body" >>"$work/new-files"
+    printf '%s%s%s\n' "$rel" "$US" "$body" >>"$work/new-file-entries"
+  done <"$work/new-file-paths"
   awk -v SEP=$'\001' '
     FILENAME == ARGV[1] { nb[$0]++; next }
     FILENAME == ARGV[2] { nn[$0]++; next }
@@ -257,7 +283,7 @@ check_skill() {
     }' "$work/base-blocks" "$work/new-blocks" "$work/new-files" | sort >"$work/missing"
   if [[ -s "$work/missing" ]]; then
     fail=1
-    echo "FAIL $skill: code blocks missing from the new skill. Keep each verbatim, or quote it in full under '## Moved to the Claude workflow' in references/claude-code.md:"
+    echo "FAIL $skill: code blocks missing from the new skill. Keep each verbatim, or declare it under '## Moved to the Claude workflow' in references/claude-code.md, quoted in full or by a File: entry:"
     cat "$work/missing"
   fi
   awk -v SEP=$'\001' '
@@ -268,6 +294,23 @@ check_skill() {
     fail=1
     echo "FAIL $skill: blocks under '## Moved to the Claude workflow' that match no baseline block:"
     cat "$work/stale"
+  fi
+  awk -F"$US" -v SEP=$'\001' '
+    NR == FNR {
+      n = split($0, p, SEP)
+      if (n >= 2) {
+        body = (n >= 3) ? p[2] : ""
+        for (i = 3; i < n; i++) body = body SEP p[i]
+        nb[body] = 1
+      }
+      next
+    }
+    !($2 in nb) { print "  - " $1 }
+  ' "$work/base-blocks" "$work/new-file-entries" | sort >"$work/stale-files"
+  if [[ -s "$work/stale-files" ]]; then
+    fail=1
+    echo "FAIL $skill: files named under '## Moved to the Claude workflow' whose content matches no baseline block body:"
+    cat "$work/stale-files"
   fi
 
   mkdir -p "$REPORT_DIR"
@@ -334,7 +377,7 @@ check_vocab() {
 # run_case runs the script against the fixtures, saving output in $OUT and the exit code in $RC.
 run_case() {
   RC=0
-  OUT="$(BASELINE_ROOT="$FIX/base" NEW_ROOT="$FIX/new" REPORT_DIR="$FIX/report" bash "$SELF" "$@" 2>&1)" || RC=$?
+  OUT="$(BASELINE_ROOT="$FIX/base" NEW_ROOT="$FIX/new" REPORT_DIR="$FIX/report" REPO_ROOT="$FIX/repo" bash "$SELF" "$@" 2>&1)" || RC=$?
 }
 
 # write_baseline writes the baseline skill used by the cases.
@@ -514,51 +557,64 @@ self_test() {
   run_case twice
   assert_eq "one kept and one moved rc" 0 "$RC"
 
-  # A block whose body moved into a file of its own passes, with or without a trailing newline.
-  mkdir -p "$FIX/base/script" "$FIX/new/script"
+  # A File: entry naming a byte-equal file excuses the block, with or without a trailing newline.
+  mkdir -p "$FIX/base/script" "$FIX/new/script/references" "$FIX/repo/wf"
   printf '# Script\n\n```javascript\nconst a = 1\n\nrun(a)\n```\n' >"$FIX/base/script/SKILL.md"
-  printf '# Script\n\nRun [the script](run.js).\n' >"$FIX/new/script/SKILL.md"
-  printf 'const a = 1\n\nrun(a)\n' >"$FIX/new/script/run.js"
+  printf '# Script\n' >"$FIX/new/script/SKILL.md"
+  printf '# Claude\n\n## Moved to the Claude workflow\n\nThe script.\n\nFile: wf/run.js\n' >"$FIX/new/script/references/claude-code.md"
+  printf 'const a = 1\n\nrun(a)\n' >"$FIX/repo/wf/run.js"
   run_case script
-  assert_eq "script file rc" 0 "$RC"
-  printf 'const a = 1\n\nrun(a)' >"$FIX/new/script/run.js"
+  assert_eq "named file rc" 0 "$RC"
+  printf 'const a = 1\n\nrun(a)' >"$FIX/repo/wf/run.js"
   run_case script
-  assert_eq "script file without trailing newline rc" 0 "$RC"
-  # A file that differs from the body by one line does not count.
-  printf 'const a = 2\n\nrun(a)\n' >"$FIX/new/script/run.js"
+  assert_eq "named file without trailing newline rc" 0 "$RC"
+  # A named file that differs from the body fails, as missing and as stale.
+  printf 'const a = 2\n\nrun(a)\n' >"$FIX/repo/wf/run.js"
   run_case script
-  assert_eq "edited script file rc" 1 "$RC"
-  assert_contains "edited script file names the block" "const a = 1" "$OUT"
+  assert_eq "named file differs rc" 1 "$RC"
+  assert_contains "named file differs names the block" "const a = 1" "$OUT"
+  assert_contains "named file differs is stale" "  - wf/run.js" "$OUT"
   # The file carries the body only, so a copy that keeps the fence lines does not count.
-  printf '```javascript\nconst a = 1\n\nrun(a)\n```\n' >"$FIX/new/script/run.js"
+  printf '```javascript\nconst a = 1\n\nrun(a)\n```\n' >"$FIX/repo/wf/run.js"
   run_case script
-  assert_eq "script file with fences rc" 1 "$RC"
+  assert_eq "named file with fences rc" 1 "$RC"
+  # A named file that does not exist fails.
+  rm "$FIX/repo/wf/run.js"
+  run_case script
+  assert_eq "missing named file rc" 1 "$RC"
+  assert_contains "missing named file says so" "'File: wf/run.js' under '## Moved to the Claude workflow' names no file" "$OUT"
+  # A body file in the skill directory with no entry does not excuse the block.
+  printf 'const a = 1\n\nrun(a)\n' >"$FIX/new/script/run.js"
+  printf '# Claude\n' >"$FIX/new/script/references/claude-code.md"
+  run_case script
+  assert_eq "unnamed in-dir file rc" 1 "$RC"
+  rm "$FIX/new/script/run.js"
+  printf 'const a = 1\n\nrun(a)\n' >"$FIX/repo/wf/run.js"
+  # An entry outside the moved section, or inside a fenced block in it, is not an entry.
+  printf '# Claude\n\n## Other\n\nFile: wf/run.js\n' >"$FIX/new/script/references/claude-code.md"
+  run_case script
+  assert_eq "entry outside section rc" 1 "$RC"
+  printf '# Claude\n\n## Moved to the Claude workflow\n\n```\nFile: wf/run.js\n```\n' >"$FIX/new/script/references/claude-code.md"
+  run_case script
+  assert_eq "entry inside fence rc" 1 "$RC"
+  # An entry on any page other than references/claude-code.md is not an entry.
+  printf '# Claude\n' >"$FIX/new/script/references/claude-code.md"
+  printf '## Moved to the Claude workflow\n\nFile: wf/run.js\n' >"$FIX/new/script/references/codex.md"
+  run_case script
+  assert_eq "entry on another page rc" 1 "$RC"
 
-  # A markdown file that carries a block body does not excuse the block.
-  mkdir -p "$FIX/base/mdbody" "$FIX/new/mdbody"
-  printf '# Md\n\n```sh\nmake all\n```\n' >"$FIX/base/mdbody/SKILL.md"
-  printf '# Md\n' >"$FIX/new/mdbody/SKILL.md"
-  printf 'make all\n' >"$FIX/new/mdbody/NOTES.md"
-  run_case mdbody
-  assert_eq "markdown body file rc" 1 "$RC"
-  assert_contains "markdown body file names the block" "make all" "$OUT"
-  # The same body in a non-markdown file excuses it.
-  rm "$FIX/new/mdbody/NOTES.md"
-  printf 'make all\n' >"$FIX/new/mdbody/run.sh"
-  run_case mdbody
-  assert_eq "non-markdown body file rc" 0 "$RC"
-
-  # One file excuses one baseline block. Two identical blocks need two files.
-  mkdir -p "$FIX/base/onefile" "$FIX/new/onefile"
+  # One entry excuses one baseline block. Two identical blocks need two entries.
+  mkdir -p "$FIX/base/onefile" "$FIX/new/onefile/references"
   printf '# One\n\n```sh\nmake all\n```\n\nText.\n\n```sh\nmake all\n```\n' >"$FIX/base/onefile/SKILL.md"
   printf '# One\n' >"$FIX/new/onefile/SKILL.md"
-  printf 'make all\n' >"$FIX/new/onefile/a.sh"
+  printf 'make all\n' >"$FIX/repo/wf/make.sh"
+  printf '## Moved to the Claude workflow\n\nFile: wf/make.sh\n' >"$FIX/new/onefile/references/claude-code.md"
   run_case onefile
-  assert_eq "one file for two blocks rc" 1 "$RC"
-  assert_contains "one file for two blocks counts" "baseline has 2, new has 1" "$OUT"
-  printf 'make all\n' >"$FIX/new/onefile/b.sh"
+  assert_eq "one entry for two blocks rc" 1 "$RC"
+  assert_contains "one entry for two blocks counts" "baseline has 2, new has 1" "$OUT"
+  printf '## Moved to the Claude workflow\n\nFile: wf/make.sh\nFile: wf/make.sh\n' >"$FIX/new/onefile/references/claude-code.md"
   run_case onefile
-  assert_eq "two files for two blocks rc" 0 "$RC"
+  assert_eq "two entries for two blocks rc" 0 "$RC"
 
   # A reworded sentence passes and lands in the report. A kept sentence does not.
   reset_new

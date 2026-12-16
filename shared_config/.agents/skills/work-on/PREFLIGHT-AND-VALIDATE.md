@@ -100,7 +100,7 @@ Three reasons this is not optional:
   while Amplitude answers "to how many". Neither needs the other's output, and neither needs the
   code lenses.
 
-**Use the briefs in the `TELEMETRY` array in [validate.js](validate.js).** They are the single copy.
+**Use the briefs in the `TELEMETRY` array in [work-on-validate.js](../../../claude_new/workflows/work-on-validate.js).** They are the single copy.
 Both paths dispatch the same text, the workflow as two more entries in its parallel Investigate
 batch, the inline path as two concurrent delegated sub-agents.
 
@@ -530,12 +530,12 @@ workflow would be ceremony.
 **Telemetry still goes to subagents on this path.** Skipping the workflow does not mean querying
 Datadog or Amplitude yourself. If the Step 1 flags turned either on, delegate those probes at
 the same time, in one turn, so they run concurrently with your own reading, using the briefs
-from the `TELEMETRY` array in [validate.js](validate.js). Their digests come back while you are still
+from the `TELEMETRY` array in [work-on-validate.js](../../../claude_new/workflows/work-on-validate.js). Their digests come back while you are still
 in the code, which is the point.
 
 **Triage goes to subagents on this path too.** If Step 1 recorded a `bug` or `security` kind,
 dispatch the triage agents in one message, alongside the telemetry probes, using the brief from each
-entry in the `TRIAGE` array in [validate.js](validate.js) whose `enabled` matches that kind. A brief
+entry in the `TRIAGE` array in [work-on-validate.js](../../../claude_new/workflows/work-on-validate.js) whose `enabled` matches that kind. A brief
 is not the whole prompt. Pair each one with `triageRules()`, the context block including its
 `<<<UNTRUSTED_INPUT_BEGIN>>>` and `<<<UNTRUSTED_INPUT_END>>>` markers, and `TRIAGE_SCHEMA`. Dropping
 the schema is the worst of the three, because `gate_critical` lives there and without it nothing
@@ -555,7 +555,7 @@ overlap, the ticket makes many claims, the blast radius spans services, several 
 suggest scope has already moved out of this one, or the inline pass has already turned up two findings
 that contradict each other.
 
-[VALIDATION.md](VALIDATION.md) and its script, [validate.js](validate.js), have the seven lens
+[VALIDATION.md](VALIDATION.md) and its script, [work-on-validate.js](../../../claude_new/workflows/work-on-validate.js), have the seven lens
 prompts, the two telemetry probe briefs, the three triage briefs, and the schemas. It runs once, not in a loop. Seven lenses,
 whichever telemetry probes Step 1 enabled, and the triage agents on a bug or security ticket all go
 out in one parallel batch, then skeptics attack any finding that could flip the verdict, then one

@@ -122,7 +122,7 @@ it.
 |---|---|
 | "Argument", "Modifier flags" and what each flag cuts and costs | [FLAGS.md](FLAGS.md) |
 | "Assume nothing", "Earn every question", "Datadog and Amplitude go to subagents", Step 0 (with "Worktree preflight"), Step 1, Step 2 | [PREFLIGHT-AND-VALIDATE.md](PREFLIGHT-AND-VALIDATE.md) |
-| Step 2's wide-surface workflow: `args`, model tiers, the script, reading the result | [VALIDATION.md](VALIDATION.md), with the script in [validate.js](validate.js) |
+| Step 2's wide-surface workflow: `args`, model tiers, the script, reading the result | [VALIDATION.md](VALIDATION.md), with the script in [work-on-validate.js](../../../claude_new/workflows/work-on-validate.js) |
 | Step 3, Step 4 (with "Filing the follow-up"), Step 5 | [VERDICT-AND-JIRA.md](VERDICT-AND-JIRA.md) |
 | Steps 6 to 9 | [BUILD-AND-SHIP.md](BUILD-AND-SHIP.md) |
 | "Final report" | [FINAL-REPORT.md](FINAL-REPORT.md) |

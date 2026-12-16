@@ -113,13 +113,13 @@ The batch is the `Workflow` tool. The baseline embedded the script in VALIDATION
 > the script and returns a path, so later rounds re-run it with `{ scriptPath, args }` rather than
 > re-sending the body.
 
-The script now lives in `validate.js` in this skill's directory, byte for byte the baseline fence.
-So the first invocation already has a path. Invoke
-`Workflow({ scriptPath: <absolute path to validate.js>, args: <the object> })`, with the home
-directory spelled out in the path, and pass `args` as a real JSON object, not a string. The
-`deny-review-in-workflow` hook reads the file at `scriptPath`, and `tests/deny_review_in_workflow_test.sh`
-feeds it this file and expects no deny. The model and effort pins in VALIDATION.md are this
-script's and apply on Claude as written.
+The script is now the saved workflow `work-on-validate`, the file named under "Moved to the Claude
+workflow" below, byte for byte the baseline fence. Run it by name, the same way the review skills
+run `review-roles`: `Workflow({ name: 'work-on-validate', args: <the object> })`, with `args` as a
+real JSON object, not a string. Later rounds re-run it by the same name. The
+`deny-review-in-workflow` hook reads the saved file the name resolves to, and
+`tests/deny_review_in_workflow_test.sh` feeds it this file, by path and by name, and expects no
+deny. The model and effort pins in VALIDATION.md are this script's and apply on Claude as written.
 
 The baseline paragraph on checking the tool, in place of PREFLIGHT-AND-VALIDATE.md's neutral one:
 
@@ -182,3 +182,10 @@ The baseline sentences in "When `review-and-fix` aborts with `REVIEW_UNAVAILABLE
 Check your own tool list. `Workflow` absent means Step 2 takes the `Agent` fallback above, and Step
 8's `review-and-fix` will abort and take the two moves BUILD-AND-SHIP.md names. `Agent` absent as
 well is a workflow agent, which the hook keeps this skill out of.
+
+## Moved to the Claude workflow
+
+The baseline VALIDATION.md's `javascript` fence, the body of the `work-on-validate` workflow. Its
+body is this file, byte for byte.
+
+File: shared_config/claude_new/workflows/work-on-validate.js

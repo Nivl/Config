@@ -6,7 +6,7 @@ thread. SKILL.md Step 2 has the test for which.
 
 - [Why it is shaped this way](#why-it-is-shaped-this-way)
 - [What the main thread passes as `args`](#what-the-main-thread-passes-as-args). Build this from Step 1.
-- [The script](#the-script). It lives in [validate.js](validate.js) and runs as the `work-on-validate` batch. Its `TELEMETRY` array, after the schemas, holds the two probe briefs that the inline path reuses.
+- [The script](#the-script). It lives in [work-on-validate.js](../../../claude_new/workflows/work-on-validate.js) and runs as the `work-on-validate` batch. Its `TELEMETRY` array, after the schemas, holds the two probe briefs that the inline path reuses.
 - [Reading the result](#reading-the-result). The fields to check before trusting a verdict.
 - [Afterwards](#afterwards). What to do with the questions it returns.
 
@@ -147,11 +147,11 @@ is to stop a lens asking something already answered.
 
 ## Every agent call pins its own model and effort
 
-The model names in this section are the Claude tiers [validate.js](validate.js) pins. Codex and
+The model names in this section are the Claude tiers [work-on-validate.js](../../../claude_new/workflows/work-on-validate.js) pins. Codex and
 Gemini run each stage on the model their references page maps that tier to, and the reasons below
 for which stage gets more effort hold on every agent.
 
-Both are pinned at each of the seven `agent()` calls in [validate.js](validate.js) rather than left
+Both are pinned at each of the seven `agent()` calls in [work-on-validate.js](../../../claude_new/workflows/work-on-validate.js) rather than left
 to inherit. An unset `model` or `effort` takes the session's, so validation cost would track
 whatever the user last typed into `/effort`. That is what `docs/research/pr-review-cost-efficiency/EFFORT.md` found in the review
 skills, and the fix there was a per-agent pin.
@@ -177,11 +177,15 @@ sample per level on three fixtures, so it bounds how much effort buys, not wheth
 
 ## The script
 
-The script is [validate.js](validate.js), in this directory. It is the body of the
-`work-on-validate` batch, kept byte for byte as the baseline skill embedded it. Run it with the
-object above as `args`, the way your references page says, and pass the same path again on any
-later run rather than a copy of the body. Do not paste the script into a prompt or edit it for one
-run. The deny hook and the tests read this file, so a change here is a change for every agent.
+The script is [work-on-validate.js](../../../claude_new/workflows/work-on-validate.js), at
+`~/.melvin/config/shared_config/claude_new/workflows/work-on-validate.js`. It is Claude's saved
+`work-on-validate` workflow, kept byte for byte as the baseline skill embedded it. Run the
+`work-on-validate` batch with the object above as `args`, the way your references page says, and
+run it the same way again on any later run rather than sending a copy of the body. Do not paste the
+script into a prompt or edit it for one run. The deny hook and the tests read this file, and the Codex
+and Gemini references pages take their stages from it, so a change here is a change for every
+agent.
+`~/.melvin/config/shared_config/.agents/workflows/CONTRACT.md` states its inputs and outputs.
 
 Its prompt text, the lens `ask` strings, the telemetry and triage briefs and the schemas are
 agent-neutral. An agent whose runner cannot execute this file runs the same stages from the same

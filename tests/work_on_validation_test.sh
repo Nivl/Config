@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Exercises the tallyVotes() reducer inside the work-on-validate workflow script. In the baseline
 # tree that script is the javascript fence in shared_config/.claude/skills/work-on/VALIDATION.md.
-# In a ported tree it is work-on/validate.js, the fence body moved into a file of its own, and this
-# suite reads that file when it exists under SKILLS_ROOT.
+# The new tree is selected when SKILLS_ROOT names a directory other than the baseline skills. There
+# the script is the saved Claude workflow WORKFLOWS_ROOT/work-on-validate.js, the fence body moved
+# into a file of its own. WORKFLOWS_ROOT defaults to shared_config/claude_new/workflows, so setting
+# SKILLS_ROOT alone finds it.
 #
 # That reducer decides whether a verdict-critical finding survives its skeptic panel, and a wrong
 # answer silently changes a Jira ticket's verdict. The panel members are agents, so any of them can
@@ -20,12 +22,16 @@
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 # SKILL holds the path to VALIDATION.md. The name SKILL predates this file having two paths, and it
-# is kept as is rather than renamed out of scope. SCRIPT_FILE is the ported tree's script file.
-# SKILL_MD is set below, once WORK exists, to SKILL.md plus the step pages a ported tree splits it
-# into.
-WORK_ON_DIR="${SKILLS_ROOT:-$SCRIPT_DIR/shared_config/.claude/skills}/work-on"
+# is kept as is rather than renamed out of scope. SCRIPT_FILE is the new tree's script file, and it
+# is empty on the baseline tree. SKILL_MD is set below, once WORK exists, to SKILL.md plus the step
+# pages a ported tree splits it into.
+BASELINE_SKILLS="$SCRIPT_DIR/shared_config/.claude/skills"
+WORK_ON_DIR="${SKILLS_ROOT:-$BASELINE_SKILLS}/work-on"
 SKILL="$WORK_ON_DIR/VALIDATION.md"
-SCRIPT_FILE="$WORK_ON_DIR/validate.js"
+SCRIPT_FILE=""
+if [[ -n "${SKILLS_ROOT:-}" && "$(cd "$SKILLS_ROOT" && pwd)" != "$BASELINE_SKILLS" ]]; then
+  SCRIPT_FILE="${WORKFLOWS_ROOT:-$SCRIPT_DIR/shared_config/claude_new/workflows}/work-on-validate.js"
+fi
 
 . "$(cd "$(dirname "$0")" && pwd)/test_helpers.sh"
 
@@ -46,14 +52,18 @@ for page in FLAGS.md PREFLIGHT-AND-VALIDATE.md VERDICT-AND-JIRA.md BUILD-AND-SHI
   fi
 done
 
-# Take the script from its own file when the tree has one. Otherwise pull the fenced javascript
-# block out of the markdown.
+# Take the script from its own file on the new tree, where a missing file fails. Otherwise pull the
+# fenced javascript block out of the markdown.
 #
 # Exactly one block is required first. `sed -n '/fence/,/fence/p' | sed '1d;$d'` restarts its range at
 # every opening fence and then trims only the very first and very last line, so with two blocks it
 # concatenates them with a stray pair of ``` lines in between. `node --check` then fails on a fence, and
 # the line number it reports is the one useful thing that check produces.
-if [[ -f "$SCRIPT_FILE" ]]; then
+if [[ -n "$SCRIPT_FILE" ]]; then
+  if [[ ! -f "$SCRIPT_FILE" ]]; then
+    echo "missing workflow script $SCRIPT_FILE" >&2
+    exit 1
+  fi
   cp "$SCRIPT_FILE" "$WORK/script.js"
   SCRIPT_SOURCE="$SCRIPT_FILE"
 else

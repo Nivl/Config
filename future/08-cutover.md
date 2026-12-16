@@ -25,6 +25,7 @@ Each agent switches on its own. Claude goes last. Before each switch, write that
   - A command matched by `prefix_rule(decision="allow")` still runs inside the `migration-pilot` sandbox. Test it with `cat ~/.ssh/x` under a `cat` allow. Expected: the read is denied.
   - How a compound or shell-wrapped command (`git add x && git commit`) is matched against `prefix_rule`.
   - Whether `migration-pilot` filesystem denies accept globs. If they do, add a `~/.netrc*` profile deny, which re-enables the Codex allows that `Bash(* ~/.netrc*)` currently downgrades.
+  - Whether the shell CWD persists in Codex. Run `cd /tmp` and then `pwd` as two separate calls. Then update the "Shell working directory" section of `shared_config/.agents/agent-tools/codex.md` with the answer. It currently says to treat the directory as not persisting.
   If any answer is worse than the AUDIT.md assumption, stop and change the translator before the cutover.
 - [ ] **Step 2:** Dry-run and read it together. Expected: the three misplaced keys move. `[mcp_servers.*]`, `[projects.*]`, `[marketplaces.*]`, `[plugins.*]` and `[hooks.state.*]` are unchanged. The herdr hook stays.
 - [ ] **Step 3:** Run it for real. Re-trust the hooks in Codex. Then check:

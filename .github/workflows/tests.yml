@@ -392,3 +392,14 @@ jobs:
 
       - name: Run integration tests
         run: go test -tags integration ./internal/configgen/...
+
+  skills-coverage:
+    name: skills coverage test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Run skills-coverage self-test
+        run: bash tests/skills_coverage_test.sh --self-test

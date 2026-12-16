@@ -61,8 +61,8 @@ renders those invisibly, so fill in around them.
 
 Every GitHub call below is written as a `gh` command for reference. **Prefer the GitHub MCP
 server when it is connected; use the `gh` command only as a fallback when no GitHub MCP is
-available (or its tools don't cover the call).** Discover the MCP tools with
-find the tools for "github pull request" and call the operation matching the `gh` call:
+available (or its tools don't cover the call).**
+Find the tools for "github pull request" and call the operation matching the `gh` call:
 
 | `gh` call used here | GitHub MCP equivalent (confirm the exact name by finding the tools) |
 |---|---|

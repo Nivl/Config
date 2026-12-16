@@ -50,7 +50,7 @@ except Exception:
     sys.exit(0)
 
 HOOK_DIR = os.path.dirname(os.path.realpath(__file__))
-USAGE_JQ = os.path.join(HOOK_DIR, "..", "..", ".claude", "skills", "review-and-fix", "usage.jq")
+USAGE_JQ = os.path.join(HOOK_DIR, "..", "..", ".agents", "skills", "review-and-fix", "usage.jq")
 MARKER_DIR = os.path.expanduser("~/.melvin/config/logs/review-and-fix")
 ID_RE = re.compile(r"\bid=([0-9a-f]+)\b")
 TURNS_RE = re.compile(r"\bturns=(\d+)\b")

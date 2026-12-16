@@ -12,6 +12,14 @@ HOOK="${HOOK_ROOT:-$SCRIPT_DIR/shared_config/.claude/hooks}/usage-lines.py"
 
 . "$(cd "$(dirname "$0")" && pwd)/test_helpers.sh"
 
+# The new hook must price with the shared skills tree, since the frozen .claude tree goes at cutover.
+case "$HOOK" in
+*/claude_new/hooks/*)
+  assert_eq "new_hook_reads_shared_usage_jq" "1" "$(grep -c '"\.agents", "skills", "review-and-fix", "usage\.jq"' "$HOOK" || true)"
+  assert_eq "new_hook_skips_frozen_usage_jq" "0" "$(grep -c '"\.claude", "skills"' "$HOOK" || true)"
+  ;;
+esac
+
 FIX="/tmp/claude/usage-lines-fixture-$$"
 SESSION="sess-$$"
 rm -rf "$FIX"

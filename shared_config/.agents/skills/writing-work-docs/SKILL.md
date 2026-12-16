@@ -3,7 +3,7 @@ name: writing-work-docs
 description: Use whenever writing or rewriting prose that a human will read. Covers Jira tickets, Confluence pages, PR descriptions, commit messages, Slack and email updates, design docs, RFCs, runbooks, postmortems, READMEs, and release notes. Triggers on "write", "draft", "write up", "fill out", "summarize this", "turn this into a ticket", "rewrite", and "this reads badly". Does not apply to code or code comments.
 ---
 
-Before acting, read ~/.melvin/config/shared_config/.agents/agent-tools/<your agent>.md for how to carry out the verbs below.
+Before acting, read the page for your agent in ~/.melvin/config/shared_config/.agents/agent-tools/ (claude-code.md, codex.md or gemini-cli.md) for how to carry out the verbs below.
 
 # Writing Work Docs
 

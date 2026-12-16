@@ -23,7 +23,7 @@ The source for every skill is the frozen baseline in `shared_config/.claude/skil
   | open a worktree | `EnterWorktree` | `wt <branch>`, then use absolute paths | `wt <branch>`, then `Cwd` on each call |
 
   Each page also states whether the shell CWD persists (Claude: yes. Gemini: no. Codex: check it in this step by running `cd /tmp` and then `pwd` as two separate calls in a Codex session, and record the answer) and which hooks are registered for that agent.
-- Each skill's `SKILL.md` carries this line right after its frontmatter: `Before acting, read ~/.melvin/config/shared_config/.agents/agent-tools/<your agent>.md for how to carry out the verbs below.` The path is absolute because skill folders are symlinked, which breaks relative paths.
+- Each skill's `SKILL.md` carries this line right after its frontmatter: `Before acting, read the page for your agent in ~/.melvin/config/shared_config/.agents/agent-tools/ (claude-code.md, codex.md or gemini-cli.md) for how to carry out the verbs below.` The path is absolute because skill folders are symlinked, which breaks relative paths.
 - `tests/skills_coverage_test.sh <skill>` compares the baseline skill directory to `shared_config/.agents/skills/<skill>/`:
   1. Every `#`-heading text in the baseline appears as a heading in the new directory. Fail lists the missing ones.
   2. Every fenced code block in the baseline appears verbatim in the new directory, unless it's listed in the new skill's `references/claude-code.md` under `## Moved to the Claude workflow`.

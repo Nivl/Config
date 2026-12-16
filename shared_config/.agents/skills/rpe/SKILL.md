@@ -6,7 +6,7 @@ description: >
   Do NOT use for requests that are already well-specified and ready to implement.
 ---
 
-Before acting, read ~/.melvin/config/shared_config/.agents/agent-tools/<your agent>.md for how to carry out the verbs below.
+Before acting, read the page for your agent in ~/.melvin/config/shared_config/.agents/agent-tools/ (claude-code.md, codex.md or gemini-cli.md) for how to carry out the verbs below.
 
 # Reverse Prompt Engineering (RPE)
 

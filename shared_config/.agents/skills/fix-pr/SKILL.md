@@ -8,7 +8,7 @@ description: >
   If the user mentions a PR, review comments, or CI checks in the context of fixing things, use this skill.
 ---
 
-Before acting, read ~/.melvin/config/shared_config/.agents/agent-tools/<your agent>.md for how to carry out the verbs below.
+Before acting, read the page for your agent in ~/.melvin/config/shared_config/.agents/agent-tools/ (claude-code.md, codex.md or gemini-cli.md) for how to carry out the verbs below.
 
 # Fix PR
 

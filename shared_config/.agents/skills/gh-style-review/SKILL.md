@@ -14,7 +14,7 @@ description: >
   for "gh-style review", "@claude review locally", or the Action's prompt without GitHub.
 ---
 
-Before acting, read ~/.melvin/config/shared_config/.agents/agent-tools/<your agent>.md for how to carry out the verbs below.
+Before acting, read the page for your agent in ~/.melvin/config/shared_config/.agents/agent-tools/ (claude-code.md, codex.md or gemini-cli.md) for how to carry out the verbs below.
 
 # GitHub-Style Local PR Review
 

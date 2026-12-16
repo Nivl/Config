@@ -1,0 +1,25 @@
+== summary
+HadSkips: false
+== out
+Linked <TMP>/home/.claude/settings.json -> <TMP>/config/shared_config/.claude/settings.json
+Linked <TMP>/home/.claude/CLAUDE.md -> <TMP>/config/shared_config/.claude/CLAUDE.md
+Linked <TMP>/home/.claude/AGENTS.md -> <TMP>/config/shared_config/.claude/AGENTS.md
+Linked <TMP>/home/.claude/skills -> <TMP>/config/shared_config/.claude/skills
+Linked <TMP>/home/.claude/workflows -> <TMP>/config/shared_config/.claude/workflows
+Linked <TMP>/home/.claude/agents -> <TMP>/config/shared_config/.claude/agents
+Linked <TMP>/home/.claude/commands -> <TMP>/config/shared_config/.claude/commands
+== reporter
+== home
+d .
+d .claude
+l .claude/AGENTS.md -> <TMP>/config/shared_config/.claude/AGENTS.md
+l .claude/CLAUDE.md -> <TMP>/config/shared_config/.claude/CLAUDE.md
+l .claude/agents -> <TMP>/config/shared_config/.claude/agents
+l .claude/commands -> <TMP>/config/shared_config/.claude/commands
+l .claude/settings.json -> <TMP>/config/shared_config/.claude/settings.json
+l .claude/skills -> <TMP>/config/shared_config/.claude/skills
+l .claude/workflows -> <TMP>/config/shared_config/.claude/workflows
+== state
+absent
+== hook
+l . -> ../../.githooks/pre-commit

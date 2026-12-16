@@ -92,6 +92,7 @@ linters:
         - github.com/Nivl/config/internal/claude/sync\.fakeReporter$
         - github.com/Nivl/config/internal/claude/sync\.fakeFileChange$
         - github.com/Nivl/config/internal/claude/sync\.fakeSymlink$
+        - github.com/Nivl/config/internal/claude/sync\.goldenCase$
         - github.com/Nivl/config/internal/configgen\.ZshrcOpts$
         - github.com/Nivl/config/internal/configgen/configgentest\.FakeCmdRunner$
         - github.com/Nivl/config/internal/appsetup/appsetuptest\.FakeCmdRunner$

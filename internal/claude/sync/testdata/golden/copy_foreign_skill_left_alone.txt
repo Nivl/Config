@@ -1,0 +1,36 @@
+== summary
+HadSkips: false
+== out
+settings.json: .permissions.allow merged: +1 -0 (now 3 items)
+Linked <TMP>/home/.claude/skills/beta -> <TMP>/config/shared_config/.claude/skills/beta
+Linked <TMP>/home/.claude/workflows/w1.js -> <TMP>/config/shared_config/.claude/workflows/w1.js
+== reporter
+== home
+d .
+d .claude
+f .claude/AGENTS.md "base agents\n"
+f .claude/CLAUDE.md "remote claude\n"
+f .claude/CLAUDE.md.<STAMP>.bkp "base claude\n"
+d .claude/agents
+f .claude/agents/new.md "new agent\n"
+f .claude/agents/reviewer.md "remote reviewer\n"
+f .claude/agents/reviewer.md.<STAMP>.bkp "base reviewer\n"
+d .claude/commands
+f .claude/commands/c1.md "c1\n"
+f .claude/settings.json "{\n  \"model\": \"opus\",\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(a)\",\n      \"Bash(b)\",\n      \"Bash(c)\"\n    ]\n  }\n}\n"
+f .claude/settings.json.<STAMP>.bkp "{\"model\":\"opus\",\"permissions\":{\"allow\":[\"Bash(a)\",\"Bash(b)\"]}}\n"
+d .claude/skills
+l .claude/skills/alpha -> <TMP>/config/shared_config/.claude/skills/alpha
+l .claude/skills/beta -> <TMP>/config/shared_config/.claude/skills/beta
+l .claude/skills/ext -> <TMP>/elsewhere/ext
+d .claude/skills/mine
+f .claude/skills/mine/SKILL.md "mine\n"
+d .claude/workflows
+l .claude/workflows/w1.js -> <TMP>/config/shared_config/.claude/workflows/w1.js
+== state
+d .
+f README.md "This directory is gitignored and managed by melvin-config.\n\n- last-sync-commit : repo SHA at last successful Claude config sync. Used as\n  the base for 3-way merges of settings.json and the agents/commands\n  directories. skills/ is symlinked per entry, not merged, so it never\n  consults this SHA.\n- decisions.json   : remembered \"always keep local\" / \"always take remote\"\n  choices per conflict path. Delete this file to clear all remembered choices.\n\nWiping this directory forces a re-prompt on every divergent key/file the\nnext time melvin-config setup runs.\n"
+f decisions.json "{\"version\":1,\"settings\":{},\"files\":{}}\n"
+f last-sync-commit "<SHA2>\n"
+== hook
+l . -> ../../.githooks/pre-commit

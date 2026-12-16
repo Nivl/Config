@@ -1,0 +1,86 @@
+{
+  "ask-prose-claims": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 $HOME/.melvin/config/shared_config/.agents/hooks/ask-prose-claims.py --agent gemini",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  },
+  "check-staged-code": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 $HOME/.melvin/config/shared_config/.agents/hooks/check-staged-code.py --agent gemini",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  },
+  "deny-git-init-in-repo": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 $HOME/.melvin/config/shared_config/.agents/hooks/deny-git-init-in-repo.py --agent gemini",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "deny-review-in-workflow": {
+    "PreToolUse": [
+      {
+        "matcher": "run_workflow",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 $HOME/.melvin/config/shared_config/.agents/hooks/deny-review-in-workflow.py --agent gemini",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "require-case-list": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 $HOME/.melvin/config/shared_config/.agents/hooks/require-case-list.py --agent gemini",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  },
+  "require-run-log-complete": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 $HOME/.melvin/config/shared_config/.agents/hooks/require-run-log-complete.py --agent gemini",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}

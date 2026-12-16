@@ -329,6 +329,22 @@ jobs:
           GOOS: darwin
         run: golangci-lint run --timeout=5m
 
+  agents-generated:
+    name: agents generated files are current
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Check generated agent files
+        run: go run ./cmd/melvin-config --config-dir "$GITHUB_WORKSPACE" agents generate --check
+
   go-darwin:
     name: Go darwin-tagged tests
     runs-on: macos-latest

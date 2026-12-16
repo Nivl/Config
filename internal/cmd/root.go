@@ -105,6 +105,7 @@ func NewRoot(version, cwd string, streams iox.Streams) *cobra.Command {
 
 	cmd.AddCommand(newInstallCmd(cfg))
 	cmd.AddCommand(newClaudeCmd(cfg))
+	cmd.AddCommand(newAgentsCmd(cfg))
 	cmd.AddCommand(newSetupCmd(cfg))
 	cmd.AddCommand(newUpdateCmd(cfg))
 	cmd.AddCommand(newCheckUpdateCmd(cfg))

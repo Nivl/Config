@@ -1,0 +1,67 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "^Bash$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 $HOME/.melvin/config/shared_config/.agents/hooks/deny-git-init-in-repo.py --agent codex",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "^Bash$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 $HOME/.melvin/config/shared_config/.agents/hooks/ask-prose-claims.py --agent codex",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "^Bash$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 $HOME/.melvin/config/shared_config/.agents/hooks/require-case-list.py --agent codex",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "^Bash$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 $HOME/.melvin/config/shared_config/.agents/hooks/check-staged-code.py --agent codex",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "^Bash$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 $HOME/.melvin/config/shared_config/.agents/hooks/require-run-log-complete.py --agent codex",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 $HOME/.melvin/config/shared_config/.codex/hooks/session.py --agent codex",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

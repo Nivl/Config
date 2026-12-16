@@ -131,6 +131,17 @@ jobs:
       - name: Run agents-no-secrets test
         run: bash tests/agents_no_secrets_test.sh
 
+  hook-adapters:
+    name: hook adapters test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Run hook-adapters test
+        run: bash tests/hook_adapters_test.sh
+
   # ubuntu, unlike the hook tests above. This one is bash plus tr and grep with
   # no zsh, no brew and no darwin build tag, so it behaves identically and
   # Linux minutes bill at a tenth the rate.

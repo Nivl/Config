@@ -175,6 +175,7 @@ CI workflow at `.github/workflows/tests.yml` runs on `pull_request` and pushes t
 | `claude-frozen` | `bash tests/claude_frozen_test.sh` (fails if `shared_config/.claude` differs from the commit in `future/BASELINE`; needs full git history) |
 | `agents-limits` | `bash tests/agents_limits_test.sh` (skill and rules file size limits and skill frontmatter under `shared_config/.agents`. Vacuous until that tree exists. `AGENTS_ROOT` points it at a fixture tree) |
 | `agents-no-secrets` | `bash tests/agents_no_secrets_test.sh` (scans `git ls-files` for `shared_config/.agents`, `.codex`, `.gemini`, `claude_new` and `future` for credential patterns, private keys, `[mcp_servers` tables and auth file names. `AGENTS_ROOT` scans a fixture dir instead) |
+| `hook-adapters` | `bash tests/hook_adapters_test.sh` (drives `shared_config/.agents/hooks/hooklib` through a fixture logic module and checks each adapter's output bytes, the fail-open paths and `Request.has`) |
 | `open-ticket-contract` | `bash tests/open_ticket_contract_test.sh` |
 | `work-on-validation` | `bash tests/work_on_validation_test.sh` |
 | `go-unit` | `go test ./internal/... ./cmd/...` + `golangci-lint run` (in service-images-go-dev container on ubuntu-latest) |

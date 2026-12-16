@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -20,8 +19,8 @@ import (
 
 // Agent names accepted by MELVIN_AGENTS, --agents and --agent.
 const (
-	// agentClaude is Claude Code. Until the cutover it means the legacy
-	// sync, unless --new-layout asks for the new target.
+	// agentClaude is Claude Code, synced through the new target unless
+	// --legacy-layout asks for the legacy sync.
 	agentClaude = "claude"
 	// agentCodex is the Codex CLI.
 	agentCodex = "codex"
@@ -35,10 +34,6 @@ var knownAgents = []string{agentClaude, agentCodex, agentGemini}
 // defaultAgents is the MELVIN_AGENTS fallback when neither the flag
 // nor the env var is set.
 var defaultAgents = []string{agentClaude, agentGemini, agentCodex}
-
-// errNewLayoutNeedsClaude is returned when --new-layout is given
-// without an explicit --agent claude.
-var errNewLayoutNeedsClaude = errors.New("--new-layout needs --agent claude")
 
 // parseAgents splits a comma list of agent names, trimming spaces and
 // dropping empty and repeated names. An unknown name or an empty
@@ -72,9 +67,9 @@ type agentsSyncParams struct {
 	agents []string
 	// personal selects symlink mode.
 	personal bool
-	// newLayout syncs claude through the new target instead of the
-	// legacy one.
-	newLayout bool
+	// legacyLayout syncs claude through the legacy sync from
+	// shared_config/.claude instead of the new target.
+	legacyLayout bool
 }
 
 // newAgentsSyncCmd builds `agents sync`.
@@ -88,13 +83,13 @@ the melvin plugin link under ~/.gemini. The agents come from --agent, or
 else --agents, or else MELVIN_AGENTS, or else "claude,gemini,codex". An agent other than
 claude whose home dir is missing is skipped with a note.
 
-claude means the legacy sync from shared_config/.claude. The new layout is
-used only with --agent claude --new-layout.`,
+claude syncs shared_config/claude_new and shared_config/.agents/skills.
+--legacy-layout syncs claude from shared_config/.claude instead.`,
 		Args: cobra.NoArgs,
 	}
 	agentFlag := cmd.Flags().StringArray("agent", nil, "an agent to sync: claude|codex|gemini (repeatable, overrides --agents)")
 	agentsFlag := cmd.Flags().String("agents", "", "comma list of agents to sync (overrides MELVIN_AGENTS env, default claude,gemini,codex)")
-	newLayout := cmd.Flags().Bool("new-layout", false, "sync claude through the new layout (needs --agent claude)")
+	legacyLayout := cmd.Flags().Bool("legacy-layout", false, "sync claude from the legacy shared_config/.claude layout")
 	personal := cmd.Flags().Bool("personal", false, "Force symlink mode (overrides PERSONAL_COMPUTER env)")
 	mergeResolution := cmd.Flags().String("merge-resolution", "", "Pre-resolve merge conflicts: keep-local|take-remote|skip (overrides CLAUDE_MERGE_RESOLUTION env)")
 	dryRun := cmd.Flags().Bool("dry-run", false, "preview changes without applying them (also MELVIN_DRY_RUN env)")
@@ -109,10 +104,7 @@ used only with --agent claude --new-layout.`,
 		} else if p.agents, _, err = resolveAgents(cobraCmd, *agentsFlag); err != nil {
 			return err
 		}
-		p.newLayout = *newLayout
-		if p.newLayout && (!cobraCmd.Flag("agent").Changed || !slices.Contains(p.agents, agentClaude)) {
-			return errNewLayoutNeedsClaude
-		}
+		p.legacyLayout = *legacyLayout
 		if p.personal, err = resolveBool(cobraCmd, "personal", "PERSONAL_COMPUTER", *personal, nil); err != nil {
 			return fmt.Errorf("resolve personal flag: %w", err)
 		}
@@ -157,7 +149,7 @@ func agentsSyncCmd(ctx context.Context, cfg *appConfig, p agentsSyncParams) erro
 			configDir:       configDir,
 			mergeResolution: p.mergeResolution,
 			mode:            mode,
-			newLayout:       p.newLayout,
+			legacyLayout:    p.legacyLayout,
 		}
 		if err := syncAgent(ctx, cfg, run); err != nil {
 			return err
@@ -179,8 +171,8 @@ type agentRun struct {
 	mergeResolution string
 	// mode is copy or symlink.
 	mode sync.Mode
-	// newLayout selects the new Claude target for name "claude".
-	newLayout bool
+	// legacyLayout selects the legacy Claude sync for name "claude".
+	legacyLayout bool
 }
 
 // agentHomeDirs are the dirs whose presence says an agent is
@@ -197,7 +189,7 @@ func dirExists(path string) bool {
 	return err == nil && info.IsDir()
 }
 
-// syncAgent runs one agent's sync. claude without newLayout is the
+// syncAgent runs one agent's sync. claude with legacyLayout is the
 // legacy sync through cfg.newClaudeSync. Every other run goes through
 // cfg.newAgentSync, then writes the files that are not sync items:
 // Codex's config.toml and hooks.json, and Antigravity's settings.json.
@@ -207,7 +199,7 @@ func dirExists(path string) bool {
 // to stderr.
 func syncAgent(ctx context.Context, cfg *appConfig, r agentRun) error {
 	stderr := cfg.streams.Err
-	if r.name == agentClaude && !r.newLayout {
+	if r.name == agentClaude && r.legacyLayout {
 		paths := state.NewPaths(r.configDir, r.home)
 		_, err := cfg.newClaudeSync(ctx, paths, sync.Options{
 			Mode:     r.mode,

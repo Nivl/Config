@@ -21,9 +21,6 @@ import (
 // agentsPermsRelPath is the permission source, relative to the config dir.
 const agentsPermsRelPath = "shared_config/.agents/permissions.json"
 
-// claudeCutoverNote is printed after a change that reaches Claude.
-const claudeCutoverNote = "Note: Claude reads this after the Phase 8 cutover. Until then the live ~/.claude/settings.json is unchanged."
-
 // errAgentsPermsNotPersonal is returned off a personal computer.
 var errAgentsPermsNotPersonal = errors.New("agents perms commands only run on a personal computer (PERSONAL_COMPUTER=true)")
 
@@ -183,13 +180,7 @@ func runAgentsPerms(ctx context.Context, cfg *appConfig, p agentsPermsParams) er
 	if cfg.dryRun {
 		return previewAgentsPerms(cfg, configDir, file, p, diff)
 	}
-	if err := writeAndCommit(ctx, cfg, configDir, file, p, diff); err != nil {
-		return err
-	}
-	if p.Scope == permset.ScopeShared || p.Scope == permset.ScopeClaude {
-		_, _ = fmt.Fprintln(stderr, claudeCutoverNote)
-	}
-	return nil
+	return writeAndCommit(ctx, cfg, configDir, file, p, diff)
 }
 
 // writeAndCommit saves file, regenerates the agent files and commits them.

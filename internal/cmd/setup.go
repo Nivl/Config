@@ -15,7 +15,6 @@ import (
 	"github.com/Nivl/config/internal/appsetup"
 	"github.com/Nivl/config/internal/brew"
 	"github.com/Nivl/config/internal/claude/sync"
-	"github.com/Nivl/config/internal/claude/sync/prompt"
 	"github.com/Nivl/config/internal/configgen"
 	"github.com/Nivl/config/internal/dotfiles"
 	"github.com/Nivl/config/internal/dryrun"
@@ -46,10 +45,12 @@ func newSetupCmd(cfg *appConfig) *cobra.Command {
 	dryRun := cmd.Flags().Bool("dry-run", false,
 		"preview changes without applying them (also MELVIN_DRY_RUN env)")
 	agents := cmd.Flags().String("agents", "", "comma list of agents to sync: claude,codex,gemini (overrides MELVIN_AGENTS env, default claude,gemini,codex)")
+	legacyLayout := cmd.Flags().Bool("legacy-layout", false, "sync claude from the legacy shared_config/.claude layout")
 
 	cmd.RunE = func(cobraCmd *cobra.Command, _ []string) error {
 		p := setupParams{
-			personalArg: resolveBoolAsString(cobraCmd, "personal", "PERSONAL_COMPUTER", *personal),
+			personalArg:  resolveBoolAsString(cobraCmd, "personal", "PERSONAL_COMPUTER", *personal),
+			legacyLayout: *legacyLayout,
 		}
 		var err error
 		if p.mergeResolution, err = resolveString(cobraCmd, "merge-resolution", "CLAUDE_MERGE_RESOLUTION", *mergeResolution, nil); err != nil {
@@ -127,9 +128,12 @@ type setupParams struct {
 	// "MELVIN_AGENTS" or "the default". Empty means "the agent list".
 	agentsSource string
 	// agents is the resolved MELVIN_AGENTS list. nil means
-	// defaultAgents. claude means the legacy Claude sync. Each other
-	// agent is synced after it when its home dir exists.
+	// defaultAgents. Each agent other than claude is synced after it
+	// when its home dir exists.
 	agents []string
+	// legacyLayout syncs claude from shared_config/.claude instead of
+	// the new target.
+	legacyLayout bool
 }
 
 // brewPrefixFallback shells out to `brew --prefix` when
@@ -163,8 +167,9 @@ func warnIfGeneratedStale(cfg *appConfig, configDir string, w io.Writer) {
 //
 //	resolves user inputs (internal/userinput);
 //	installs packages (internal/packages + brew);
-//	runs the full legacy claude config sync (internal/claude/sync)
-//	  when claude is in p.agents;
+//	runs the claude config sync (internal/agents/sync, or
+//	  internal/claude/sync with p.legacyLayout) when claude is in
+//	  p.agents;
 //	warns when a generated agent file is stale (never fails);
 //	syncs each other agent in p.agents whose home dir exists
 //	  (internal/agents/sync);
@@ -247,29 +252,22 @@ func setupCmd(ctx context.Context, cfg *appConfig, p setupParams) error {
 		mode = sync.ModeSymlink
 	}
 	if slices.Contains(agents, agentClaude) {
-		claudePaths, err := resolveClaudePaths(cfg)
-		if err != nil {
-			return fmt.Errorf("resolve claude paths: %w", err)
-		}
-		// Progress lines, prompts, and warnings go to stderr.
-		claudePrompter := prompt.NewPrompter(claudePaths, stdin, stderr, p.mergeResolution,
-			cfg.dryRun, cfg.reporter)
-		_, err = cfg.newClaudeSync(ctx, claudePaths, sync.Options{
-			Mode:     mode,
-			Out:      stderr,
-			Prompter: claudePrompter,
-			DryRun:   cfg.dryRun,
-			Reporter: cfg.reporter,
-		})
-		if err != nil {
-			return fmt.Errorf("claude sync: %w", err)
+		if err := syncAgent(ctx, cfg, agentRun{
+			name:            agentClaude,
+			home:            home,
+			configDir:       configDir,
+			mergeResolution: p.mergeResolution,
+			mode:            mode,
+			legacyLayout:    p.legacyLayout,
+		}); err != nil {
+			return err
 		}
 	} else {
 		source := p.agentsSource
 		if source == "" {
 			source = "the agent list"
 		}
-		_, _ = fmt.Fprintf(stderr, "claude: not in %s (%s), skipping the legacy Claude sync. Add claude to %s to run it.\n",
+		_, _ = fmt.Fprintf(stderr, "claude: not in %s (%s), skipping the Claude sync. Add claude to %s to run it.\n",
 			source, strings.Join(agents, ","), source)
 	}
 
@@ -286,7 +284,7 @@ func setupCmd(ctx context.Context, cfg *appConfig, p setupParams) error {
 				configDir:       configDir,
 				mergeResolution: p.mergeResolution,
 				mode:            mode,
-				newLayout:       false,
+				legacyLayout:    false,
 			}
 			if err := syncAgent(ctx, cfg, run); err != nil {
 				return fmt.Errorf("agents sync: %w", err)

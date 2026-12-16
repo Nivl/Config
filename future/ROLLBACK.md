@@ -92,3 +92,55 @@ To undo, with `<stamp>` values from the sync's output:
 5. Re-trust the hooks in Codex (`/hooks`), since trust is keyed by position.
 
 `~/.agents/skills` is shared with Gemini. To point it back at the Codex port, see the Gemini follow-up section.
+
+## Claude (Task 8.3)
+
+`melvin-config claude sync` now syncs the new layout (`ClaudeTarget`). It merges `settings.json`, `CLAUDE.md`,
+`AGENTS.md`, `agents/` and `commands/` from `shared_config/claude_new` into `~/.claude`, links each entry of
+`~/.claude/skills` to `shared_config/.agents/skills/<name>` and each entry of `~/.claude/workflows` to
+`shared_config/claude_new/workflows/<name>`. Its state lives in `~/.melvin/config/shared_config/.sync-state/claude/`.
+It reads the legacy `shared_config/.claude/.sync-state/last-sync-commit` for its first merge base and never
+writes that file. The new `settings.json` calls each hook by its path under `shared_config/.agents/hooks` or
+`shared_config/claude_new/hooks`.
+
+The sync itself makes no backups. This machine's last Claude sync was 23dfd6f, before 563d94ac removed the
+Bash sandbox and the dispatch-bash hooks, so the first run also brings those repo changes in. Before the real
+run, the live files were copied by hand to `~/.melvin/config/shared_config/.sync-state/claude/pre-cutover/`:
+`settings.json`, `AGENTS.md`, `CLAUDE.md`, `agents/`, `commands/`, `workflows/` (the links), and
+`skills-listing.txt`, a listing of where each `~/.claude/skills` link pointed.
+
+To undo, in a regular terminal:
+
+1. To get back the exact pre-cutover files (sandbox on, the two removed agents), copy them back:
+
+   ```
+   cp -Rp ~/.melvin/config/shared_config/.sync-state/claude/pre-cutover/{settings.json,AGENTS.md,CLAUDE.md,agents,commands} ~/.claude/
+   ```
+
+2. To get the legacy layout instead, drop the legacy merge base first. The new target never writes it, so
+   without this step the legacy sync sees only the home side changed and keeps the new content:
+
+   ```
+   /bin/rm ~/.melvin/config/shared_config/.claude/.sync-state/last-sync-commit
+   melvin-config claude sync --legacy-layout --merge-resolution take-remote
+   ```
+
+   With no base, each home file that differs is an add-add conflict, and take-remote writes the frozen
+   `shared_config/.claude` copy. Each `~/.claude/skills` entry the legacy repo carries is re-pointed at
+   `shared_config/.claude/skills/<name>`. Skill links into `.agents/skills` that the legacy repo does not
+   carry stay.
+
+3. Remove the workflow link the legacy layout does not carry:
+
+   ```
+   /bin/rm ~/.claude/workflows/work-on-validate.js
+   ```
+
+4. Forget the new target's sync state, so a later new-layout sync is a first sync again:
+
+   ```
+   /bin/rm ~/.melvin/config/shared_config/.sync-state/claude/last-sync-commit
+   ```
+
+5. Until the next cutover attempt, pass `--legacy-layout` to `setup` and to `agents sync`, or `setup` syncs the
+   new layout again.

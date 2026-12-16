@@ -20,8 +20,7 @@ import (
 	"github.com/Nivl/config/internal/iox"
 )
 
-// todaySections is the setup phase list with only the legacy Claude
-// sync, as setup ran before MELVIN_AGENTS existed.
+// todaySections is the setup phase list with only the Claude sync.
 var todaySections = []string{"packages", "claude sync", "dotfiles", "configgen", "appsetup"}
 
 // syncRecorder records what the two sync factories were asked to do.
@@ -112,21 +111,17 @@ func mkdirs(t *testing.T, root string, rels ...string) {
 
 // TestSetup_DefaultAgentsRunsClaudeGeminiCodex pins the default list,
 // claude, gemini, then codex. With MELVIN_AGENTS unset and no --agents,
-// setup runs the legacy Claude sync with the same paths and mode as
-// before, then the Gemini target, then the Codex target, in that order.
+// setup runs the new Claude target, then the Gemini target, then the
+// Codex target, in that order, and never the legacy sync.
 func TestSetup_DefaultAgentsRunsClaudeGeminiCodex(t *testing.T) {
 	clearSetupEnv(t)
 	f := makeOrchestrationFixture(t)
 	var rec syncRecorder
-	var order []string
 	rec.install(f.cfg)
-	legacy, targetSync := f.cfg.newClaudeSync, f.cfg.newAgentSync
-	f.cfg.newClaudeSync = func(ctx context.Context, p state.Paths, opts sync.Options) (sync.Summary, error) {
-		order = append(order, "claude")
-		return legacy(ctx, p, opts)
-	}
+	var modes []sync.Mode
+	targetSync := f.cfg.newAgentSync
 	f.cfg.newAgentSync = func(ctx context.Context, tgt agentsync.Target, opts agentsync.Options) (agentsync.Summary, error) {
-		order = append(order, tgt.Name)
+		modes = append(modes, opts.Mode)
 		return targetSync(ctx, tgt, opts)
 	}
 	mkdirs(t, f.home, ".codex", ".gemini")
@@ -135,12 +130,30 @@ func TestSetup_DefaultAgentsRunsClaudeGeminiCodex(t *testing.T) {
 
 	require.NoError(t, runSetupRunE(t, f))
 
+	assert.Empty(t, rec.legacyPaths)
+	assert.Equal(t, []string{"claude", "gemini", "codex"}, rec.names())
+	assert.Equal(t, agentsync.ClaudeTarget(f.configDir, f.home), rec.targets[0])
+	assert.Equal(t, []sync.Mode{sync.ModeCopy, sync.ModeCopy, sync.ModeCopy}, modes)
+	assert.Equal(t, []string{"packages", "claude sync", "agents sync", "dotfiles", "configgen", "appsetup"}, f.reporter.sections)
+}
+
+// TestSetup_LegacyLayoutFlag checks that setup --legacy-layout runs
+// the legacy Claude sync with the paths and mode it always had, and
+// still syncs the other agents through their targets.
+func TestSetup_LegacyLayoutFlag(t *testing.T) {
+	clearSetupEnv(t)
+	f := makeOrchestrationFixture(t)
+	var rec syncRecorder
+	rec.install(f.cfg)
+	mkdirs(t, f.home, ".gemini")
+	copyRepoFiles(t, f.configDir, "shared_config/.gemini/settings.managed.json")
+
+	require.NoError(t, runSetupRunE(t, f, "--legacy-layout"))
+
 	require.Len(t, rec.legacyPaths, 1)
 	assert.Equal(t, state.NewPaths(f.configDir, f.home), rec.legacyPaths[0])
 	assert.Equal(t, []sync.Mode{sync.ModeCopy}, rec.legacyModes)
-	assert.Equal(t, []string{"gemini", "codex"}, rec.names())
-	assert.Equal(t, []string{"claude", "gemini", "codex"}, order)
-	assert.Equal(t, []string{"packages", "claude sync", "agents sync", "dotfiles", "configgen", "appsetup"}, f.reporter.sections)
+	assert.Equal(t, []string{"gemini"}, rec.names())
 }
 
 // TestSetup_DefaultAgentsMissingGeminiSkips runs the default list on a
@@ -158,8 +171,8 @@ func TestSetup_DefaultAgentsMissingGeminiSkips(t *testing.T) {
 
 	require.NoError(t, runSetupRunE(t, f))
 
-	assert.Len(t, rec.legacyPaths, 1)
-	assert.Equal(t, []string{"codex"}, rec.names())
+	assert.Empty(t, rec.legacyPaths)
+	assert.Equal(t, []string{"claude", "codex"}, rec.names())
 	assert.Contains(t, stderr.String(), "gemini: "+filepath.Join(f.home, ".gemini")+" does not exist, skipping\n")
 }
 
@@ -178,16 +191,15 @@ func TestSetup_DefaultAgentsMissingCodexSkips(t *testing.T) {
 
 	require.NoError(t, runSetupRunE(t, f))
 
-	assert.Len(t, rec.legacyPaths, 1)
-	assert.Equal(t, []string{"gemini"}, rec.names())
+	assert.Empty(t, rec.legacyPaths)
+	assert.Equal(t, []string{"claude", "gemini"}, rec.names())
 	assert.Contains(t, stderr.String(), "codex: "+filepath.Join(f.home, ".codex")+" does not exist, skipping\n")
 	_, err := os.Stat(filepath.Join(f.home, ".codex"))
 	assert.ErrorIs(t, err, os.ErrNotExist)
 }
 
 // TestSetup_AgentsEnvClaudeOnly sets MELVIN_AGENTS=claude. Setup runs
-// only the legacy Claude sync, as the default did before Gemini joined
-// it, and prints no note about another agent.
+// only the Claude target and prints no note about another agent.
 func TestSetup_AgentsEnvClaudeOnly(t *testing.T) {
 	clearSetupEnv(t)
 	t.Setenv("MELVIN_AGENTS", "claude")
@@ -200,10 +212,8 @@ func TestSetup_AgentsEnvClaudeOnly(t *testing.T) {
 
 	require.NoError(t, runSetupRunE(t, f))
 
-	require.Len(t, rec.legacyPaths, 1)
-	assert.Equal(t, state.NewPaths(f.configDir, f.home), rec.legacyPaths[0])
-	assert.Equal(t, []sync.Mode{sync.ModeCopy}, rec.legacyModes)
-	assert.Empty(t, rec.targets)
+	assert.Empty(t, rec.legacyPaths)
+	assert.Equal(t, []string{"claude"}, rec.names())
 	assert.Equal(t, todaySections, f.reporter.sections)
 	for _, word := range []string{"codex", "gemini", "warning"} {
 		assert.NotContains(t, stderr.String(), word)
@@ -211,7 +221,7 @@ func TestSetup_AgentsEnvClaudeOnly(t *testing.T) {
 }
 
 // TestSetup_AgentsEnvAddsCodex sets MELVIN_AGENTS=claude,codex. Setup
-// runs the legacy Claude sync, then the Codex target, then writes
+// runs the Claude target, then the Codex target, then writes
 // ~/.codex/config.toml and ~/.codex/hooks.json from the generated
 // files, with $HOME expanded and the re-trust line printed once.
 func TestSetup_AgentsEnvAddsCodex(t *testing.T) {
@@ -227,9 +237,9 @@ func TestSetup_AgentsEnvAddsCodex(t *testing.T) {
 
 	require.NoError(t, runSetupRunE(t, f))
 
-	assert.Len(t, rec.legacyPaths, 1)
-	assert.Equal(t, []string{"codex"}, rec.names())
-	assert.Equal(t, filepath.Join(f.home, ".codex"), rec.targets[0].HomeDir)
+	assert.Empty(t, rec.legacyPaths)
+	assert.Equal(t, []string{"claude", "codex"}, rec.names())
+	assert.Equal(t, filepath.Join(f.home, ".codex"), rec.targets[1].HomeDir)
 	assert.Equal(t, []string{"packages", "claude sync", "agents sync", "dotfiles", "configgen", "appsetup"}, f.reporter.sections)
 
 	config, err := os.ReadFile(filepath.Join(f.home, ".codex", "config.toml"))
@@ -245,7 +255,7 @@ func TestSetup_AgentsEnvAddsCodex(t *testing.T) {
 }
 
 // TestSetup_FlagWinsOverEnv sets MELVIN_AGENTS=claude,gemini and
-// passes --agents codex. Only codex runs: no legacy Claude sync, no
+// passes --agents codex. Only codex runs: no Claude sync, no
 // Gemini, and a note says Claude was skipped.
 func TestSetup_FlagWinsOverEnv(t *testing.T) {
 	clearSetupEnv(t)
@@ -262,7 +272,7 @@ func TestSetup_FlagWinsOverEnv(t *testing.T) {
 
 	assert.Empty(t, rec.legacyPaths)
 	assert.Equal(t, []string{"codex"}, rec.names())
-	assert.Contains(t, stderr.String(), "claude: not in --agents (codex), skipping the legacy Claude sync. Add claude to --agents to run it.\n")
+	assert.Contains(t, stderr.String(), "claude: not in --agents (codex), skipping the Claude sync. Add claude to --agents to run it.\n")
 }
 
 // TestSetup_MissingHomeSkipped lists every agent on a home with no
@@ -279,8 +289,8 @@ func TestSetup_MissingHomeSkipped(t *testing.T) {
 
 	require.NoError(t, setupCmd(context.Background(), f.cfg, p))
 
-	assert.Len(t, rec.legacyPaths, 1)
-	assert.Empty(t, rec.targets)
+	assert.Empty(t, rec.legacyPaths)
+	assert.Equal(t, []string{"claude"}, rec.names())
 	assert.Contains(t, stderr.String(), "codex: "+filepath.Join(f.home, ".codex")+" does not exist, skipping\n")
 	assert.Contains(t, stderr.String(), "gemini: "+filepath.Join(f.home, ".gemini")+" does not exist, skipping\n")
 	assert.Equal(t, []string{"packages", "claude sync", "agents sync", "dotfiles", "configgen", "appsetup"}, f.reporter.sections)
@@ -353,49 +363,51 @@ func runAgentsSync(cfg *appConfig, args ...string) error {
 	return cmd.ExecuteContext(context.Background())
 }
 
-// TestAgentsSync_ClaudeNewLayoutRequiresFlag checks that claude means
-// the legacy sync unless --agent claude and --new-layout are both
-// given, and that --new-layout without an explicit --agent claude is
-// refused before anything runs.
-func TestAgentsSync_ClaudeNewLayoutRequiresFlag(t *testing.T) {
-	t.Run("claude alone is legacy", func(t *testing.T) {
-		cfg, rec, _, home := newAgentsSyncFixture(t)
-		require.NoError(t, runAgentsSync(cfg, "--agent", "claude"))
-		require.Len(t, rec.legacyPaths, 1)
-		assert.Equal(t, state.NewPaths(cfg.configDir, home), rec.legacyPaths[0])
-		assert.Empty(t, rec.targets)
-	})
-	t.Run("default is legacy", func(t *testing.T) {
-		cfg, rec, _, _ := newAgentsSyncFixture(t)
-		require.NoError(t, runAgentsSync(cfg))
-		assert.Len(t, rec.legacyPaths, 1)
-		assert.Empty(t, rec.targets)
-	})
-	t.Run("new layout with --agent claude", func(t *testing.T) {
-		cfg, rec, _, home := newAgentsSyncFixture(t)
-		require.NoError(t, runAgentsSync(cfg, "--agent", "claude", "--new-layout"))
-		assert.Empty(t, rec.legacyPaths)
-		require.Len(t, rec.targets, 1)
-		assert.Equal(t, agentsync.ClaudeTarget(cfg.configDir, home), rec.targets[0])
-	})
+// TestAgentsSync_ClaudeDefaultsToNewLayout checks that claude means
+// the new target however the list names it, that --legacy-layout
+// selects the legacy sync, and that --new-layout is no longer a flag.
+func TestAgentsSync_ClaudeDefaultsToNewLayout(t *testing.T) {
 	for name, setup := range map[string]struct {
 		env  string
 		args []string
 	}{
-		"new layout alone":            {env: "", args: []string{"--new-layout"}},
-		"new layout from env":         {env: "claude", args: []string{"--new-layout"}},
-		"new layout from --agents":    {env: "", args: []string{"--agents", "claude", "--new-layout"}},
-		"new layout with other agent": {env: "", args: []string{"--agent", "codex", "--new-layout"}},
+		"--agent claude": {env: "", args: []string{"--agent", "claude"}},
+		"default list":   {env: "", args: nil},
+		"from env":       {env: "claude", args: nil},
+		"from --agents":  {env: "", args: []string{"--agents", "claude"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			cfg, rec, _, _ := newAgentsSyncFixture(t)
+			cfg, rec, _, home := newAgentsSyncFixture(t)
 			t.Setenv("MELVIN_AGENTS", setup.env)
-			err := runAgentsSync(cfg, setup.args...)
-			require.ErrorIs(t, err, errNewLayoutNeedsClaude)
+			require.NoError(t, runAgentsSync(cfg, setup.args...))
 			assert.Empty(t, rec.legacyPaths)
-			assert.Empty(t, rec.targets)
+			require.NotEmpty(t, rec.targets)
+			assert.Equal(t, agentsync.ClaudeTarget(cfg.configDir, home), rec.targets[0])
 		})
 	}
+	t.Run("legacy layout", func(t *testing.T) {
+		cfg, rec, _, home := newAgentsSyncFixture(t)
+		require.NoError(t, runAgentsSync(cfg, "--agent", "claude", "--legacy-layout"))
+		require.Len(t, rec.legacyPaths, 1)
+		assert.Equal(t, state.NewPaths(cfg.configDir, home), rec.legacyPaths[0])
+		assert.Empty(t, rec.targets)
+	})
+	t.Run("legacy layout leaves other agents alone", func(t *testing.T) {
+		cfg, rec, _, home := newAgentsSyncFixture(t)
+		mkdirs(t, home, ".gemini")
+		copyRepoFiles(t, cfg.configDir, "shared_config/.gemini/settings.managed.json")
+		require.NoError(t, runAgentsSync(cfg, "--agent", "claude,gemini", "--legacy-layout"))
+		assert.Len(t, rec.legacyPaths, 1)
+		assert.Equal(t, []string{"gemini"}, rec.names())
+	})
+	t.Run("new layout flag is gone", func(t *testing.T) {
+		cfg, rec, _, _ := newAgentsSyncFixture(t)
+		err := runAgentsSync(cfg, "--agent", "claude", "--new-layout")
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "unknown flag")
+		assert.Empty(t, rec.legacyPaths)
+		assert.Empty(t, rec.targets)
+	})
 }
 
 // TestAgentsSync_RepeatedAgentFlag syncs codex and gemini from two
@@ -490,7 +502,7 @@ func TestSetup_SkipNoteNamesEnv(t *testing.T) {
 	require.NoError(t, runSetupRunE(t, f))
 
 	assert.Empty(t, rec.legacyPaths)
-	assert.Contains(t, stderr.String(), "claude: not in MELVIN_AGENTS (gemini), skipping the legacy Claude sync. Add claude to MELVIN_AGENTS to run it.\n")
+	assert.Contains(t, stderr.String(), "claude: not in MELVIN_AGENTS (gemini), skipping the Claude sync. Add claude to MELVIN_AGENTS to run it.\n")
 }
 
 // repoSnapshot renders every entry under root with its mode, mtime,
@@ -586,13 +598,12 @@ func TestAgentsSync_GatedSkipsExtraWrites(t *testing.T) {
 	assert.NotContains(t, stderr.String(), agentsync.CodexHooksRetrust)
 }
 
-// TestAgentsSync_NewLayoutWithCommaAgentList checks that --new-layout
-// reads the parsed --agent list, so --agent claude,codex is accepted
-// and runs the new Claude target.
-func TestAgentsSync_NewLayoutWithCommaAgentList(t *testing.T) {
+// TestAgentsSync_ClaudeWithCommaAgentList checks that --agent
+// claude,codex runs the new Claude target.
+func TestAgentsSync_ClaudeWithCommaAgentList(t *testing.T) {
 	cfg, rec, _, home := newAgentsSyncFixture(t)
 
-	require.NoError(t, runAgentsSync(cfg, "--agent", "claude,codex", "--new-layout"))
+	require.NoError(t, runAgentsSync(cfg, "--agent", "claude,codex"))
 
 	assert.Empty(t, rec.legacyPaths)
 	require.Len(t, rec.targets, 1, "codex is skipped, its home dir is missing")

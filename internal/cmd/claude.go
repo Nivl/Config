@@ -4,14 +4,12 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 
 	"github.com/spf13/cobra"
 
 	"github.com/Nivl/config/internal/claude/sync"
-	"github.com/Nivl/config/internal/claude/sync/prompt"
-	"github.com/Nivl/config/internal/claude/sync/state"
+	"github.com/Nivl/config/internal/dryrun"
 )
 
 // validMergeResolutions is the closed set of values
@@ -32,19 +30,22 @@ func newClaudeCmd(cfg *appConfig) *cobra.Command {
 	return cmd
 }
 
-// newClaudeSyncCmd builds `melvin-config claude sync`, which runs the
-// full claude sync pipeline (precommit hook in both modes; then
-// symlink-install or copy-mode merges + last-sync-commit advance). All
-// three flags resolve (flag → env → default) in the RunE wrapper and
-// flow down to claudeSyncCmd via claudeSyncParams.
+// newClaudeSyncCmd builds `melvin-config claude sync`, which syncs
+// Claude Code the way `agents sync --agent claude` does. Every flag
+// resolves (flag → env → default) in the RunE wrapper and flows down
+// to claudeSyncCmd via claudeSyncParams.
 func newClaudeSyncCmd(cfg *appConfig) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "sync",
 		Short: "Sync Claude Code config from the repo to ~/.claude",
-		Args:  cobra.NoArgs,
+		Long: `Syncs shared_config/claude_new and shared_config/.agents/skills into
+~/.claude. --legacy-layout syncs from shared_config/.claude instead.`,
+		Args: cobra.NoArgs,
 	}
 	personal := cmd.Flags().Bool("personal", false, "Force symlink mode (overrides PERSONAL_COMPUTER env)")
 	mergeResolution := cmd.Flags().String("merge-resolution", "", "Pre-resolve merge conflicts: keep-local|take-remote|skip (overrides CLAUDE_MERGE_RESOLUTION env)")
+	legacyLayout := cmd.Flags().Bool("legacy-layout", false, "sync from the legacy shared_config/.claude layout")
+	dryRun := cmd.Flags().Bool("dry-run", false, "preview changes without applying them (also MELVIN_DRY_RUN env)")
 	cmd.RunE = func(cobraCmd *cobra.Command, _ []string) error {
 		resolvedPersonal, err := resolveBool(cobraCmd, "personal", "PERSONAL_COMPUTER", *personal, nil)
 		if err != nil {
@@ -57,9 +58,18 @@ func newClaudeSyncCmd(cfg *appConfig) *cobra.Command {
 		if err := validateMergeResolution(resolvedMergeResolution); err != nil {
 			return fmt.Errorf("validate merge resolution: %w", err)
 		}
+		resolvedDryRun, err := resolveBool(cobraCmd, "dry-run", "MELVIN_DRY_RUN", *dryRun, nil)
+		if err != nil {
+			return fmt.Errorf("resolve dry-run flag: %w", err)
+		}
+		cfg.dryRun = resolvedDryRun
+		if resolvedDryRun {
+			cfg.reporter = dryrun.NewReporter(cfg.streams.Err)
+		}
 		return claudeSyncCmd(cobraCmd.Context(), cfg, claudeSyncParams{
 			personal:        resolvedPersonal,
 			mergeResolution: resolvedMergeResolution,
+			legacyLayout:    *legacyLayout,
 		})
 	}
 	return cmd
@@ -86,21 +96,26 @@ type claudeSyncParams struct {
 	mergeResolution string
 	// personal forces symlink mode when true; otherwise copy mode.
 	personal bool
+	// legacyLayout selects the legacy sync from shared_config/.claude.
+	legacyLayout bool
 }
 
-// claudeSyncCmd executes the claude sync. Copy mode runs settings +
-// top-files + dir merges; Symlink mode installs symlinks for the
-// curated items. Returns a non-nil error only for catastrophic
-// failures (a user-requested Skip is not an error).
+// claudeSyncCmd executes the claude sync through syncAgent. Returns a
+// non-nil error only for catastrophic failures (a user-requested Skip
+// is not an error).
 //
 // stdin (read by the conflict + existing-file prompters) and stderr
 // (progress lines, prompts, warnings) come from cfg.streams. Stdout
 // is deliberately untouched so `melvin-config claude sync > x.json`
 // doesn't scoop diagnostic output.
 func claudeSyncCmd(ctx context.Context, cfg *appConfig, p claudeSyncParams) error {
-	paths, err := resolveClaudePaths(cfg)
+	home, err := os.UserHomeDir()
 	if err != nil {
-		return fmt.Errorf("resolve claude paths: %w", err)
+		return fmt.Errorf("resolve home: %w", err)
+	}
+	configDir, err := resolveConfigDir(cfg)
+	if err != nil {
+		return err
 	}
 
 	mode := sync.ModeCopy
@@ -108,34 +123,16 @@ func claudeSyncCmd(ctx context.Context, cfg *appConfig, p claudeSyncParams) erro
 		mode = sync.ModeSymlink
 	}
 
-	prompter := prompt.NewPrompter(paths, cfg.streams.In, cfg.streams.Err, p.mergeResolution,
-		cfg.dryRun, cfg.reporter)
-	_, err = cfg.newClaudeSync(ctx, paths, sync.Options{
-		Mode:     mode,
-		Out:      cfg.streams.Err,
-		Prompter: prompter,
-		DryRun:   cfg.dryRun,
-		Reporter: cfg.reporter,
-		// NewGit is left nil; sync.Sync defaults to state.NewGit.
-	})
-	if err != nil {
-		return fmt.Errorf("claude sync: %w", err)
+	if err := syncAgent(ctx, cfg, agentRun{
+		name:            agentClaude,
+		home:            home,
+		configDir:       configDir,
+		mergeResolution: p.mergeResolution,
+		mode:            mode,
+		legacyLayout:    p.legacyLayout,
+	}); err != nil {
+		return err
 	}
+	cfg.reporter.FinalSummary()
 	return nil
-}
-
-// resolveClaudePaths returns a state.Paths derived from cfg.configDir
-// or, if empty, $HOME/.melvin/config + $HOME. Returns an error when
-// os.UserHomeDir() fails (HOME unset, /etc/passwd unreadable, etc.) so
-// callers don't silently end up with a relative "./.claude" path.
-func resolveClaudePaths(cfg *appConfig) (state.Paths, error) {
-	homeDir, err := os.UserHomeDir()
-	if err != nil {
-		return state.Paths{}, fmt.Errorf("resolve home: %w", err)
-	}
-	configDir := cfg.configDir
-	if configDir == "" {
-		configDir = filepath.Join(homeDir, ".melvin", "config")
-	}
-	return state.NewPaths(configDir, homeDir), nil
 }

@@ -102,7 +102,7 @@ func TestAgentsPerms_SharedAddRegeneratesAllThree(t *testing.T) {
 	assert.Contains(t, files, "shared_config/.gemini/PERMISSION-GAPS.md")
 	assert.Equal(t, "feat(agents,perms): shared allow add 2 bash rules", gitLogSubject(t, dir))
 	assertClean(t, dir)
-	assert.Contains(t, stderr.String(), claudeCutoverNote)
+	assert.NotContains(t, stderr.String(), "cutover")
 	require.NoError(t, agentsGenerate(t.Context(), cfg, agentsGenerateParams{Check: true}))
 }
 
@@ -215,7 +215,7 @@ func TestAgentsPerms_DryRunWritesNothing(t *testing.T) {
 	assert.Contains(t, out, "would add")
 	assert.Contains(t, out, filepath.Join(dir, "shared_config", "claude_new", "settings.json"))
 	assert.Contains(t, out, "feat(agents,perms): shared allow add 2 bash rules")
-	assert.NotContains(t, out, claudeCutoverNote)
+	assert.NotContains(t, out, "cutover")
 }
 
 func TestAgentsPerms_StaleGeneratedFilesRefused(t *testing.T) {
@@ -316,7 +316,7 @@ func TestAgentsPerms_FailedCommitRollsBack(t *testing.T) {
 	assert.Equal(t, before, snapshotTree(t, dir), "every file must be back to its pre-run bytes")
 	assert.Equal(t, head, headSHA(t, dir))
 	assertClean(t, dir)
-	assert.NotContains(t, stderr.String(), claudeCutoverNote)
+	assert.NotContains(t, stderr.String(), "cutover")
 }
 
 func TestAgentsPerms_FailedCommitRemovesNewFile(t *testing.T) {
@@ -373,25 +373,18 @@ func TestAgentsPerms_StagedGeneratedFileRefused(t *testing.T) {
 	assert.Contains(t, err.Error(), rel)
 }
 
-func TestAgentsPerms_NoteLinePerScope(t *testing.T) {
-	for _, tc := range []struct {
-		scope permset.Scope
-		note  bool
-	}{
-		{permset.ScopeClaude, true},
-		{permset.ScopeCodex, false},
-		{permset.ScopeGemini, false},
-	} {
-		t.Run(string(tc.scope), func(t *testing.T) {
+// TestAgentsPerms_NoCutoverNote checks that no scope prints a note
+// about the live ~/.claude/settings.json waiting for a cutover, since
+// Claude now syncs the regenerated settings.json.
+func TestAgentsPerms_NoCutoverNote(t *testing.T) {
+	for _, scope := range []permset.Scope{permset.ScopeShared, permset.ScopeClaude, permset.ScopeCodex, permset.ScopeGemini} {
+		t.Run(string(scope), func(t *testing.T) {
 			_, cfg, stderr := setupAgentsPermsRepo(t)
 			require.NoError(t, runAgentsPerms(t.Context(), cfg, agentsPermsParams{
-				List: perms.ListDeny, Scope: tc.scope, Ops: []perms.Op{{Kind: perms.KindRead, Value: "secret.txt"}}, Remove: false, Force: false,
+				List: perms.ListDeny, Scope: scope, Ops: []perms.Op{{Kind: perms.KindRead, Value: "secret.txt"}}, Remove: false, Force: false,
 			}))
-			if tc.note {
-				assert.Contains(t, stderr.String(), claudeCutoverNote)
-			} else {
-				assert.NotContains(t, stderr.String(), claudeCutoverNote)
-			}
+			assert.NotContains(t, stderr.String(), "cutover")
+			assert.NotContains(t, stderr.String(), "~/.claude/settings.json")
 		})
 	}
 }

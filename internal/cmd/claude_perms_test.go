@@ -124,7 +124,7 @@ func TestRunPermsCmd_AddBashGitSingleVariantAndCommits(t *testing.T) {
 	assert.Contains(t, gitLogBody(t, configDir), "+ Bash(git frobnicate *)")
 	assert.ElementsMatch(t, []string{agentsPermsRelPath, claudeNewSettingsRelPath}, headFiles(t, configDir))
 	assert.Contains(t, stderr.String(), "added   allow -> Bash(git frobnicate *)")
-	assert.Contains(t, stderr.String(), claudeCutoverNote)
+	assert.NotContains(t, stderr.String(), "cutover")
 	assertFrozenUntouched(t, configDir)
 	assertClean(t, configDir)
 }

@@ -46,6 +46,7 @@ func newAgentsCmd(cfg *appConfig) *cobra.Command {
 	}
 	cmd.AddCommand(newAgentsGenerateCmd(cfg))
 	cmd.AddCommand(newAgentsSyncCmd(cfg))
+	cmd.AddCommand(newAgentsPermsCmd(cfg))
 	return cmd
 }
 
@@ -193,6 +194,16 @@ type geminiManaged struct {
 // buildAgentOutputs renders every generated file from the sources under
 // sharedDir. Keys are paths relative to the config dir, with forward slashes.
 func buildAgentOutputs(sharedDir string) (map[string][]byte, error) {
+	perms, err := permset.Load(filepath.Join(sharedDir, ".agents", "permissions.json"))
+	if err != nil {
+		return nil, fmt.Errorf("load permissions: %w", err)
+	}
+	return buildAgentOutputsFrom(sharedDir, perms)
+}
+
+// buildAgentOutputsFrom is buildAgentOutputs with perms in place of the
+// permissions.json on disk, so a change can be previewed before it is saved.
+func buildAgentOutputsFrom(sharedDir string, perms *permset.File) (map[string][]byte, error) {
 	out := map[string][]byte{}
 	core, err := readSource(sharedDir, ".agents/AGENTS.md")
 	if err != nil {
@@ -218,10 +229,6 @@ func buildAgentOutputs(sharedDir string) (map[string][]byte, error) {
 		return nil, err
 	}
 
-	perms, err := permset.Load(filepath.Join(sharedDir, ".agents", "permissions.json"))
-	if err != nil {
-		return nil, fmt.Errorf("load permissions: %w", err)
-	}
 	regData, err := readSource(sharedDir, ".agents/hooks/registry.json")
 	if err != nil {
 		return nil, err

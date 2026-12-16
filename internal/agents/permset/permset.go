@@ -59,6 +59,18 @@ func Load(path string) (*File, error) {
 // Save writes the file to path with sorted, deduplicated lists, 2-space
 // indentation, sorted map keys and a trailing newline.
 func (f *File) Save(path string) error {
+	data, err := f.Marshal()
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil { //nolint:gosec // conventional config-file perms
+		return fmt.Errorf("write %s: %w", path, err)
+	}
+	return nil
+}
+
+// Marshal returns the bytes Save writes.
+func (f *File) Marshal() ([]byte, error) {
 	out := File{
 		Shared:                normalize(f.Shared),
 		PerAgent:              make(map[Agent]Lists, len(f.PerAgent)),
@@ -69,13 +81,9 @@ func (f *File) Save(path string) error {
 	}
 	data, err := json.MarshalIndent(out, "", "  ")
 	if err != nil {
-		return fmt.Errorf("marshal permissions: %w", err)
+		return nil, fmt.Errorf("marshal permissions: %w", err)
 	}
-	data = append(bytes.TrimRight(data, "\n"), '\n')
-	if err := os.WriteFile(path, data, 0o644); err != nil { //nolint:gosec // conventional config-file perms
-		return fmt.Errorf("write %s: %w", path, err)
-	}
-	return nil
+	return append(bytes.TrimRight(data, "\n"), '\n'), nil
 }
 
 // Effective returns the union of Shared and PerAgent[a], per list, sorted and

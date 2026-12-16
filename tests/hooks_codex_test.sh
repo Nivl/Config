@@ -163,7 +163,7 @@ RM_CLAUDE="rm -f $CLAUDE_MARKER"
 complete_log() {
   cat >"$LOG" <<'EOF'
 # review-and-fix run log
-orchestrator model=claude-opus-5-5
+orchestrator agent=codex model=claude-opus-5-5
 ## Iteration 1
 t0 iter=1 2026-09-24T00:00:00Z
 usage kind=review-roles inst=1 role=2 attempt=1 tag=iter1 target=x id=aaaa model=opus-5-5 turns=5 est_usd=0.4
@@ -191,7 +191,9 @@ OUT="$(run codex $G "$(codex_payload "$RM_CODEX")")"
 assert_eq "run_log_deny" "deny" "$(decision_of "$OUT")"
 assert_codex_shape run_log "$OUT"
 assert_contains "run_log_reason_names_summary" "iteration 1: the \`### Iteration 1 summary\` block" "$(reason_of "$OUT")"
+sd 'agent=codex' 'agent=claude' "$LOG"
 CLAUDE_REASON="$(reason_of "$(run claude $G "$(claude_payload "$RM_CLAUDE")")")"
+sd 'agent=claude' 'agent=codex' "$LOG"
 assert_eq "run_log_same_reason_as_claude" "$CLAUDE_REASON Not checked on codex: stamps against the session transcript." "$(reason_of "$OUT")"
 
 # A log whose only fault is a stamp the model typed before any tool printed it.
@@ -199,8 +201,13 @@ complete_log
 sd 'stamps: iter=1 t0=a t_fix=b t1=c t2=d' 'stamps: iter=1 t0=2026-09-26T05:41:12Z t_fix=2026-09-26T05:44:31Z' "$LOG"
 printf '%s\n' '{"type":"assistant","timestamp":"2026-09-26T06:31:51Z","message":{"content":[{"type":"text","text":"2026-09-26T05:41:12Z and 2026-09-26T05:44:31Z"}]}}' >"$TR"
 TP="$(jq -nc --arg t "$TR" '{transcript_path: $t}')"
+sd 'agent=codex' 'agent=claude' "$LOG"
 assert_eq "run_log_provenance_denied_on_claude" "deny" "$(decision_of "$(run claude $G "$(claude_payload "$RM_CLAUDE" "$REPO" "$TP")")")"
+sd 'agent=claude' 'agent=codex' "$LOG"
 assert_eq "run_log_provenance_allowed_on_codex" "" "$(run codex $G "$(codex_payload "$RM_CODEX" "$REPO" "$TP")")"
+complete_log
+sd 'agent=codex' 'agent=claude' "$LOG"
+assert_contains "run_log_agent_mismatch" "says agent=claude, but this run is on codex" "$(reason_of "$(run codex $G "$(codex_payload "$RM_CODEX")")")"
 
 # ---- session.py ----
 sess() { printf '%s' "$1" | TMPDIR="$CODEX_TMP" python3 "$SESSION_HOOK" --agent codex; }

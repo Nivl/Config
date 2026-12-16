@@ -25,7 +25,7 @@ Run setup, once:
 - [ ] Jira reader ready, or the user chose (a), (b) or (c)
 - [ ] <ACTIVE_ROLES> (roles 1-11, less 10 with --skip-ticket), <INSTANCE_2_ROLES> and <ACTIVE_GH_STYLE> (true only with --gh-style) set for iteration 1
 - [ ] run_log_path opened, header written, active-run marker written
-- [ ] `orchestrator model=` line written, and the user asked when it is not a 5.5 model or the session was resumed from an earlier day
+- [ ] `orchestrator agent= model=` line written, and the user asked when it is not a 5.5 model or the session was resumed from an earlier day
 
 Iteration N:
 - [ ] Tree re-checked immediately before the launch
@@ -56,7 +56,7 @@ The accepted orchestrator models on Claude are `claude-opus-5-5` and `claude-son
 baseline item:
 
 3b. **Check the orchestrator's own model before anything is launched.** Your system prompt names
-   the model you run on. Write it to the run log as `orchestrator model=<id>` once the log is open in
+   the model you run on. Write it to the run log as `orchestrator agent=claude model=<id>` once the log is open in
    item 7. When it is not `claude-opus-5-5` or `claude-sonnet-5-5`, stop and ask with
    `AskUserQuestion` whether to continue on it or restart the session on a 5.5 model, and log the
    answer as a `user-decision`. Ask too when this session already holds a long history, meaning

@@ -34,7 +34,7 @@ reason() {
 complete_log() {
   cat >"$LOG" <<'EOF'
 # review-and-fix run log
-orchestrator model=claude-opus-5-5
+orchestrator agent=claude model=claude-opus-5-5
 ## Iteration 1
 t0 iter=1 2026-09-24T00:00:00Z
 usage kind=review-roles inst=1 role=2 attempt=1 tag=iter1 target=x id=aaaa model=opus-5-5 turns=5 est_usd=0.4
@@ -136,8 +136,16 @@ not-fixed iter=1 finding=B reason="user chose to leave it"
 assert_eq "silent_kept_with_not_fixed" "silent" "$(decision "$RM")"
 
 complete_log
-sd '^orchestrator model=.*$' '' "$LOG"
-assert_contains "reason_names_orchestrator_line" "orchestrator model=<id>" "$(reason "$RM")"
+sd '^orchestrator .*$' '' "$LOG"
+assert_contains "reason_names_orchestrator_line" "orchestrator agent=<claude|codex|gemini> model=<id>" "$(reason "$RM")"
+
+complete_log
+sd '^orchestrator agent=claude ' 'orchestrator ' "$LOG"
+assert_contains "reason_names_missing_agent" "orchestrator agent=<claude|codex|gemini> model=<id>" "$(reason "$RM")"
+
+complete_log
+sd 'orchestrator agent=claude' 'orchestrator agent=gemini' "$LOG"
+assert_contains "reason_names_agent_mismatch" "says agent=gemini, but this run is on claude" "$(reason "$RM")"
 
 # ---- Stamps: on the minute everywhere, or after the session's last turn ----
 TR="$FIX/session.jsonl"

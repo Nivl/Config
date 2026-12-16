@@ -4,6 +4,9 @@
 #
 #   ~/.melvin/config/logs/review-and-fix/.active-<session_id>
 #
+# The Step 0 `orchestrator agent=` line must name the agent this hook runs
+# under, so a log can be traced to the agent that ran the review.
+#
 # Deleting that marker is the Final Report's last act, so it is the one moment
 # the whole log can be checked. Per iteration: a `stamps:` line, a `severity`
 # line, a scoring record when the iteration kept or dropped anything, a
@@ -156,7 +159,7 @@ def _stamp_problems(text, transcript):
     return out
 
 
-def _missing(text, transcript=None):
+def _missing(text, transcript=None, agent=None):
     if "REVIEW_UNAVAILABLE_NO_FANOUT" in text:
         return []
     cur = _current_iter(text)
@@ -179,8 +182,11 @@ def _missing(text, transcript=None):
         if re.search(pattern, text, re.M):
             return f"{label} sits after the Final Report, so move it above `## Review and Fix Report`"
         return label
-    if not re.search(r"^orchestrator model=\S+", text, re.M):
-        out.append("the `orchestrator model=<id>` line from Step 0")
+    orch = re.search(r"^orchestrator agent=(\S+) model=\S+", text, re.M)
+    if not orch:
+        out.append("the `orchestrator agent=<claude|codex|gemini> model=<id>` line from Step 0")
+    elif agent and orch.group(1) != agent:
+        out.append(f"the `orchestrator` line says agent={orch.group(1)}, but this run is on {agent}")
     out += _stamp_problems(text, transcript)
     if cur is None:
         out.append("no iteration marker at all (t0 iter=N, ## Iteration N or stamps: iter=N)")
@@ -244,7 +250,7 @@ def decide(req: Request) -> Decision:
         run_log = fh.read().strip()
     with open(run_log, errors="replace") as fh:
         text = fh.read()
-    missing = _missing(text, req.transcript_path if req.has("transcript") else None)
+    missing = _missing(text, req.transcript_path if req.has("transcript") else None, req.agent)
     if not missing:
         return Decision("none")
     reason = (

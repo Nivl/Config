@@ -20,7 +20,7 @@ ends the run as the user-directed stop, and the Final Report names the question.
 ## Step 0 item 3b: the orchestrator model
 
 Gemini accepts the model the user has set for the session, per row U1 of `future/AUDIT.md`, so the
-model check does not ask on Gemini. Still write the `orchestrator model=<id>` line. The ask for a
+model check does not ask on Gemini. Still write the `orchestrator agent=gemini model=<id>` line. The ask for a
 session resumed from an earlier day holds on Gemini too.
 
 ## Step 0 item 4: fan-out capabilities

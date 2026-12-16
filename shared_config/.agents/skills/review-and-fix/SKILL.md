@@ -105,7 +105,7 @@ Run setup, once:
 - [ ] Jira reader ready, or the user chose (a), (b) or (c)
 - [ ] <ACTIVE_ROLES> (roles 1-11, less 10 with --skip-ticket), <INSTANCE_2_ROLES> and <ACTIVE_GH_STYLE> (true only with --gh-style) set for iteration 1
 - [ ] run_log_path opened, header written, active-run marker written
-- [ ] `orchestrator model=` line written, and the user asked when it is not a model the references page accepts or the session was resumed from an earlier day
+- [ ] `orchestrator agent= model=` line written, and the user asked when it is not a model the references page accepts or the session was resumed from an earlier day
 
 Iteration N:
 - [ ] Tree re-checked immediately before the launch

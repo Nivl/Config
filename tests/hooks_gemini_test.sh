@@ -220,7 +220,7 @@ RM_CLAUDE="rm -f $CLAUDE_MARKER"
 complete_log() {
   cat >"$LOG" <<'EOF'
 # review-and-fix run log
-orchestrator model=claude-opus-5-5
+orchestrator agent=gemini model=claude-opus-5-5
 ## Iteration 1
 t0 iter=1 2026-09-24T00:00:00Z
 usage kind=review-roles inst=1 role=2 attempt=1 tag=iter1 target=x id=aaaa model=opus-5-5 turns=5 est_usd=0.4
@@ -249,7 +249,9 @@ OUT="$(run gemini $G "$(gemini_payload "$RM_CLAUDE")")"
 assert_eq "run_log_deny" "deny" "$(gemini_decision "$OUT")"
 assert_gemini_shape run_log "$OUT"
 assert_contains "run_log_reason_names_summary" "iteration 1: the \`### Iteration 1 summary\` block" "$(gemini_reason "$OUT")"
+sd 'agent=gemini' 'agent=claude' "$LOG"
 assert_eq "run_log_same_reason_as_claude" "$(claude_reason "$(run claude $G "$(claude_payload "$RM_CLAUDE")")") Not checked on gemini: stamps against the session transcript." "$(gemini_reason "$OUT")"
+sd 'agent=claude' 'agent=gemini' "$LOG"
 # A cd out of the workspace does not get past the marker-delete gate, which runs no git.
 OUTSIDE_RM="cd $FIX/plain && rm -f $CLAUDE_MARKER"
 assert_eq "run_log_deny_after_cd_outside_workspace" "deny" "$(gemini_decision "$(run gemini $G "$(gemini_payload "$OUTSIDE_RM" "$REPO")")")"
@@ -267,8 +269,13 @@ sd 'stamps: iter=1 t0=a t_fix=b t1=c t2=d' 'stamps: iter=1 t0=2026-09-26T05:41:1
 printf '%s\n' '{"type":"assistant","timestamp":"2026-09-26T06:31:51Z","message":{"content":[{"type":"text","text":"2026-09-26T05:41:12Z and 2026-09-26T05:44:31Z"}]}}' >"$TR"
 CP="$(jq -nc --arg t "$TR" '{transcript_path: $t}')"
 GP="$(jq -nc --arg t "$TR" '{transcriptPath: $t}')"
+sd 'agent=gemini' 'agent=claude' "$LOG"
 assert_eq "run_log_provenance_denied_on_claude" "deny" "$(claude_decision "$(run claude $G "$(claude_payload "$RM_CLAUDE" "$REPO" "$CP")")")"
+sd 'agent=claude' 'agent=gemini' "$LOG"
 assert_eq "run_log_provenance_allowed_on_gemini" "" "$(run gemini $G "$(gemini_payload "$RM_CLAUDE" "$REPO" "$GP")")"
+complete_log
+sd 'agent=gemini' 'agent=codex' "$LOG"
+assert_contains "run_log_agent_mismatch" "says agent=codex, but this run is on gemini" "$(gemini_reason "$(run gemini $G "$(gemini_payload "$RM_CLAUDE")")")"
 
 # ---- No git runs outside the workspace ----
 # A repo with a textconv driver that touches a sentinel when git diff runs in it.

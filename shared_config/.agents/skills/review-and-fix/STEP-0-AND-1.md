@@ -21,8 +21,9 @@ agent.
    ```
    If 0, inform the user there are no new commits to review and stop.
 3b. **Check the orchestrator's own model before anything is launched.** Your system prompt names
-   the model you run on. Write it to the run log as `orchestrator model=<id>` once the log is open in
-   item 7. When it is not one of the orchestrator models your references page accepts, stop and
+   the model you run on. Write it to the run log as `orchestrator agent=<agent> model=<id>` once the log is open in
+   item 7. `<agent>` is `claude`, `codex` or `gemini`, and the end-of-run gate checks it against the
+   agent its hook runs under. When the model is not one of the orchestrator models your references page accepts, stop and
    ask the user whether to continue on it or restart the session on an accepted model, and log the
    answer as a `user-decision`. Ask too when this session already holds a long history, meaning
    this skill was invoked in a session resumed from an earlier day, since every orchestrator call

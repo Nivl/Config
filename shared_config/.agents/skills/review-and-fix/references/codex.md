@@ -19,7 +19,8 @@ the loop ends the run as the user-directed stop, and the Final Report names the 
 ## Step 0 item 3b: the orchestrator model
 
 The accepted orchestrator model on Codex is `gpt-6.2-sol`, per row U1 of `future/AUDIT.md`. The
-ask for a session resumed from an earlier day holds on Codex too.
+ask for a session resumed from an earlier day holds on Codex too. Write the Step 0 line as
+`orchestrator agent=codex model=<id>`.
 
 ## Step 0 item 4: fan-out capabilities
 

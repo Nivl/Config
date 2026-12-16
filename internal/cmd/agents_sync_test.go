@@ -167,6 +167,25 @@ func TestSetup_DefaultAgentsMissingCodexSkips(t *testing.T) {
 	assert.ErrorIs(t, err, os.ErrNotExist)
 }
 
+// TestSetup_LayoutFlagsRemoved checks that --new-layout and
+// --legacy-layout are not flags of setup, and that setup then runs no
+// phase.
+func TestSetup_LayoutFlagsRemoved(t *testing.T) {
+	for _, flag := range []string{"--new-layout", "--legacy-layout"} {
+		t.Run(flag, func(t *testing.T) {
+			clearSetupEnv(t)
+			f := makeOrchestrationFixture(t)
+			var rec syncRecorder
+			rec.install(f.cfg)
+			err := runSetupRunE(t, f, flag)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "unknown flag")
+			assert.Empty(t, rec.targets)
+			assert.Empty(t, f.reporter.sections)
+		})
+	}
+}
+
 // TestSetup_AgentsEnvClaudeOnly sets MELVIN_AGENTS=claude. Setup runs
 // only the Claude target and prints no note about another agent.
 func TestSetup_AgentsEnvClaudeOnly(t *testing.T) {

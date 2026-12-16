@@ -251,32 +251,35 @@ func TestCodexSync_LeavesAuthJSONAlone(t *testing.T) {
 	}
 }
 
-// newClaudeFixture builds a config repo that holds the same content in
-// the legacy layout (shared_config/.claude) and the new one
-// (shared_config/claude_new plus shared_config/.agents/skills), in two
-// commits. sha1 is the base a prior sync would have recorded.
+// newClaudeFixture builds a config repo in two commits. The first,
+// sha1, holds the same content in the legacy layout (shared_config/.claude)
+// and the new one (shared_config/claude_new plus
+// shared_config/.agents/skills). The second removes shared_config/.claude
+// and changes the new layout, so a legacy base can only come from sha1.
 func newClaudeFixture(t *testing.T) (config, home, sha1 string) {
 	t.Helper()
 	tmp := t.TempDir()
 	config = filepath.Join(tmp, "config")
 	home = filepath.Join(tmp, "home")
-	writeLayouts := func(files map[string]string, gone ...string) {
+	writeFiles(t, config, map[string]string{".githooks/pre-commit": "#!/bin/sh\nexit 0\n"})
+	for rel, content := range claudeBase() {
+		writeFiles(t, config, map[string]string{
+			"shared_config/.claude/" + rel: content,
+			newLayoutPath(rel):             content,
+		})
+	}
+	commitAll(t, config)
+	sha1 = headSHA(t, config)
+	require.NoError(t, os.RemoveAll(filepath.Join(config, "shared_config", ".claude")))
+	writeNew := func(files map[string]string, gone ...string) {
 		for rel, content := range files {
-			writeFiles(t, config, map[string]string{
-				"shared_config/.claude/" + rel: content,
-				newLayoutPath(rel):             content,
-			})
+			writeFiles(t, config, map[string]string{newLayoutPath(rel): content})
 		}
 		for _, rel := range gone {
-			require.NoError(t, os.Remove(filepath.Join(config, "shared_config", ".claude", filepath.FromSlash(rel))))
 			require.NoError(t, os.Remove(filepath.Join(config, filepath.FromSlash(newLayoutPath(rel)))))
 		}
 	}
-	writeFiles(t, config, map[string]string{".githooks/pre-commit": "#!/bin/sh\nexit 0\n"})
-	writeLayouts(claudeBase())
-	commitAll(t, config)
-	sha1 = headSHA(t, config)
-	writeLayouts(map[string]string{
+	writeNew(map[string]string{
 		"settings.json":        `{"model":"opus","permissions":{"allow":["Bash(a)","Bash(c)"]}}` + "\n",
 		"CLAUDE.md":            "remote claude\n",
 		"skills/beta/SKILL.md": "beta\n",
@@ -335,7 +338,8 @@ func seedHome(t *testing.T, config, home, sha1 string) {
 
 // TestClaudeTarget_LegacyBaseUsed covers the new target's first sync on
 // a machine the legacy target already synced. Its own state is empty,
-// so the legacy SHA is the base at the legacy paths. Every remote
+// so the legacy SHA is the base at the legacy paths, which HEAD no
+// longer carries. Every remote
 // change is then a clean take-remote with no prompt, and the local
 // AGENTS.md edit is kept.
 func TestClaudeTarget_LegacyBaseUsed(t *testing.T) {
@@ -374,6 +378,57 @@ func TestClaudeTarget_LegacyBaseUsed(t *testing.T) {
 	legacy, err := state.ReadLegacySHA(p)
 	require.NoError(t, err)
 	assert.Equal(t, sha1, legacy, "the legacy state is read, never written")
+}
+
+// TestClaudeTarget_CopyDryRunWritesNothing runs a copy-mode dry run of
+// the Claude target over a three-way settings change. The home tree, the
+// state dir and .git/hooks must keep their bytes, and the reporter must
+// see the settings merge and the last-sync-commit advance.
+func TestClaudeTarget_CopyDryRunWritesNothing(t *testing.T) {
+	config, home, sha1 := newClaudeFixture(t)
+	seedHome(t, config, home, sha1)
+	tg := ClaudeTarget(config, home)
+	p := state.PathsFor(tg)
+	writeFiles(t, p.StateDir, map[string]string{"last-sync-commit": sha1 + "\n"})
+	settings := filepath.Join(home, ".claude", "settings.json")
+	writeFiles(t, home, map[string]string{
+		".claude/settings.json": `{"model":"opus","permissions":{"allow":["Bash(a)","Bash(b)","Bash(d)"]}}` + "\n",
+	})
+	hooks := filepath.Join(config, ".git", "hooks")
+	beforeHome, beforeState, beforeHooks := snapshotTree(t, home), snapshotTree(t, p.StateDir), snapshotTree(t, hooks)
+
+	rep := &fakeReporter{Reporter: dryrun.NewNullReporter(), fileChangeCalls: nil, symlinkCalls: nil}
+	var out bytes.Buffer
+	summary, err := Sync(context.Background(), tg, Options{
+		Out:      &out,
+		Prompter: prompttest.NewFakePrompter(), // no expectations, so any prompt fails the test
+		NewGit:   nil,
+		Reporter: rep,
+		Mode:     ModeCopy,
+		DryRun:   true,
+	})
+	require.NoError(t, err)
+	assert.False(t, summary.HadSkips)
+	assert.Contains(t, out.String(), "settings.json: .permissions.allow merged: +1 -0 (now 4 items)\n")
+
+	assert.Equal(t, beforeHome, snapshotTree(t, home))
+	assert.Equal(t, beforeState, snapshotTree(t, p.StateDir))
+	assert.Equal(t, beforeHooks, snapshotTree(t, hooks))
+	own, err := state.ReadLastSyncSHA(p)
+	require.NoError(t, err)
+	assert.Equal(t, sha1, own)
+
+	var sawSettings, sawAdvance bool
+	for _, c := range rep.fileChangeCalls {
+		switch c.target {
+		case settings:
+			sawSettings = strings.Contains(string(c.after), `"Bash(c)"`) && strings.Contains(string(c.after), `"Bash(d)"`)
+		case p.LastSyncFile:
+			sawAdvance = strings.TrimSpace(string(c.after)) == headSHA(t, config)
+		}
+	}
+	assert.True(t, sawSettings, "the reporter sees the merged settings.json")
+	assert.True(t, sawAdvance, "the reporter sees the last-sync-commit advance")
 }
 
 // TestClaudeTarget_NoLegacyStatePrompts is the other first-sync rule.

@@ -13,8 +13,6 @@ import (
 	agentsync "github.com/Nivl/config/internal/agents/sync"
 	"github.com/Nivl/config/internal/appsetup"
 	"github.com/Nivl/config/internal/brew"
-	"github.com/Nivl/config/internal/claude/sync"
-	"github.com/Nivl/config/internal/claude/sync/state"
 	"github.com/Nivl/config/internal/configgen"
 	"github.com/Nivl/config/internal/dryrun"
 	"github.com/Nivl/config/internal/iox"
@@ -34,13 +32,9 @@ type appConfig struct { //nolint:govet // fieldalignment: logical grouping (stre
 	// command's streams bundle so brew subprocesses inherit the same
 	// writers as the rest of the subcommand.
 	newBrewRunner func(iox.Streams) brew.Runner
-	// newClaudeSync is the sync.Sync factory. Defaults to a
-	// wrapper around sync.Sync; tests substitute a stub. Same
-	// pattern as newBrewRunner above.
-	newClaudeSync func(ctx context.Context, paths state.Paths, opts sync.Options) (sync.Summary, error)
-	// newAgentSync runs the sync engine for one target other than the
-	// legacy Claude one. Defaults to agentsync.Sync; tests substitute a
-	// stub.
+	// newAgentSync runs the sync engine for one target. Defaults to
+	// agentsync.Sync; tests substitute a stub. Same pattern as
+	// newBrewRunner above.
 	newAgentSync func(ctx context.Context, t agentsync.Target, opts agentsync.Options) (agentsync.Summary, error)
 	// checkGenerated returns the generated agent files under configDir
 	// that differ from what the sources produce. Defaults to
@@ -105,7 +99,6 @@ func NewRoot(version, cwd string, streams iox.Streams) *cobra.Command {
 		version:            version,
 		streams:            streams,
 		newBrewRunner:      brew.NewRunner,
-		newClaudeSync:      sync.Sync,
 		newAgentSync:       agentsync.Sync,
 		checkGenerated:     generatedStale,
 		newAppRunner:       appsetup.NewCmdRunner,

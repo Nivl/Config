@@ -22,32 +22,6 @@ import (
 	"github.com/Nivl/config/internal/symlinkfs"
 )
 
-// TestClaudeLegacyTarget_MatchesCuratedItems pins the legacy target to
-// the curated set the sync has always used: settings.json, the two
-// top-level files, the linked dirs and the merged dirs, each under
-// shared_config/.claude.
-func TestClaudeLegacyTarget_MatchesCuratedItems(t *testing.T) {
-	tg := ClaudeLegacyTarget("/home/u/.melvin/config", "/home/u")
-	want := []Item{
-		{HomeRel: "settings.json", RepoRel: "shared_config/.claude/settings.json", LegacyRepoRel: "", Kind: KindSettings},
-		{HomeRel: "CLAUDE.md", RepoRel: "shared_config/.claude/CLAUDE.md", LegacyRepoRel: "", Kind: KindFile},
-		{HomeRel: "AGENTS.md", RepoRel: "shared_config/.claude/AGENTS.md", LegacyRepoRel: "", Kind: KindFile},
-		{HomeRel: "skills", RepoRel: "shared_config/.claude/skills", LegacyRepoRel: "", Kind: KindLinkedDir},
-		{HomeRel: "workflows", RepoRel: "shared_config/.claude/workflows", LegacyRepoRel: "", Kind: KindLinkedDir},
-		{HomeRel: "agents", RepoRel: "shared_config/.claude/agents", LegacyRepoRel: "", Kind: KindMergedDir},
-		{HomeRel: "commands", RepoRel: "shared_config/.claude/commands", LegacyRepoRel: "", Kind: KindMergedDir},
-	}
-	assert.Equal(t, want, tg.Items)
-	assert.Equal(t, "claude", tg.Name)
-	assert.Equal(t, "/home/u/.melvin/config", tg.ConfigDir)
-	assert.Equal(t, "/home/u/.claude", tg.HomeDir)
-	assert.Equal(t, "/home/u/.melvin/config/shared_config/.claude/.sync-state", tg.StateDir)
-
-	p := state.PathsFor(tg)
-	assert.Equal(t, state.NewPaths("/home/u/.melvin/config", "/home/u"), p)
-	assert.Equal(t, "/home/u/.melvin/config/shared_config/.claude", p.RepoDir)
-}
-
 // fixedTime is the mtime the protected-path tests stamp on a file, so a
 // rewrite in the same second still shows up as a change.
 var fixedTime = time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
@@ -75,12 +49,12 @@ func assertUntouched(t *testing.T, path, body string) {
 	assert.Empty(t, backups)
 }
 
-// protectedTarget is a legacy-shaped target rooted in a temp dir, with
-// an extra file item.
+// protectedTarget is the target of statetest.FlatPaths rooted in a
+// temp dir, with an extra file item.
 func protectedTarget(t *testing.T, extra ...Item) Target {
 	t.Helper()
 	tmp := t.TempDir()
-	tg := ClaudeLegacyTarget(filepath.Join(tmp, "config"), filepath.Join(tmp, "home"))
+	tg := statetest.FlatPaths(filepath.Join(tmp, "config"), filepath.Join(tmp, "home")).Target
 	tg.Items = append(tg.Items, extra...)
 	return tg
 }
@@ -90,10 +64,10 @@ func protectedTarget(t *testing.T, extra ...Item) Target {
 // left as it was.
 func TestSync_RefusesProtectedPath(t *testing.T) {
 	for _, mode := range []Mode{ModeCopy, ModeSymlink} {
-		tg := protectedTarget(t, Item{HomeRel: "auth.json", RepoRel: "shared_config/.claude/auth.json", LegacyRepoRel: "", Kind: KindFile})
+		tg := protectedTarget(t, Item{HomeRel: "auth.json", RepoRel: statetest.FlatRepoRel + "/auth.json", LegacyRepoRel: "", Kind: KindFile})
 		home := filepath.Join(tg.HomeDir, "auth.json")
 		writeProtected(t, home, "secret")
-		writeProtected(t, filepath.Join(tg.ConfigDir, "shared_config", ".claude", "auth.json"), "repo")
+		writeProtected(t, filepath.Join(tg.ConfigDir, filepath.FromSlash(statetest.FlatRepoRel), "auth.json"), "repo")
 
 		_, err := Sync(context.Background(), tg, Options{
 			Out:      &bytes.Buffer{},
@@ -130,7 +104,7 @@ func TestSync_RejectsZeroTarget(t *testing.T) {
 func TestSync_GatesOnEachItemRepoDir(t *testing.T) {
 	tmp := t.TempDir()
 	config := filepath.Join(tmp, "config")
-	tg := ClaudeLegacyTarget(config, filepath.Join(tmp, "home"))
+	tg := ClaudeTarget(config, filepath.Join(tmp, "home"))
 	tg.Items = []Item{
 		{HomeRel: "AGENTS.md", RepoRel: "a/AGENTS.md", LegacyRepoRel: "", Kind: KindFile},
 		{HomeRel: "CLAUDE.md", RepoRel: "b/CLAUDE.md", LegacyRepoRel: "", Kind: KindFile},
@@ -149,7 +123,7 @@ func TestSync_GatesOnEachItemRepoDir(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.False(t, summary.HadSkips)
-	assert.Equal(t, "claude_setup: "+filepath.Join(config, "b")+" does not exist, skipping\n", out.String())
+	assert.Equal(t, "claude: "+filepath.Join(config, "b")+" does not exist, skipping\n", out.String())
 	_, err = os.Lstat(tg.HomeDir)
 	assert.True(t, os.IsNotExist(err), "a gated run creates no home dir")
 }

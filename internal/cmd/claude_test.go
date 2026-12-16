@@ -14,15 +14,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	agentsync "github.com/Nivl/config/internal/agents/sync"
-	"github.com/Nivl/config/internal/claude/sync"
-	"github.com/Nivl/config/internal/claude/sync/state"
 	"github.com/Nivl/config/internal/dryrun"
 	"github.com/Nivl/config/internal/iox"
 )
 
 // makeClaudeTestCfg returns an appConfig over a temp HOME with a
-// scriptable newAgentSync, a newClaudeSync that fails the test if
-// called, and an stderr buffer wired into cfg.streams.Err so tests
+// scriptable newAgentSync and an stderr buffer wired into cfg.streams.Err so tests
 // can inspect the diagnostic output claudeSyncCmd produces. Stdout is
 // io.Discard (sync never writes to stdout by design) and stdin is an
 // empty reader.
@@ -32,11 +29,7 @@ func makeClaudeTestCfg(t *testing.T, syncFn func(context.Context, agentsync.Targ
 	return &appConfig{
 		streams:      iox.Streams{In: strings.NewReader(""), Out: io.Discard, Err: stderr},
 		newAgentSync: syncFn,
-		newClaudeSync: func(context.Context, state.Paths, sync.Options) (sync.Summary, error) {
-			t.Error("the legacy sync must not run without --legacy-layout")
-			return sync.Summary{}, nil
-		},
-		reporter: dryrun.NewNullReporter(),
+		reporter:     dryrun.NewNullReporter(),
 	}
 }
 
@@ -52,40 +45,27 @@ func runClaudeSync(cfg *appConfig, args ...string) error {
 	return cmd.ExecuteContext(context.Background())
 }
 
-// TestClaudeSync_DefaultUsesNewLayout checks that `claude sync` with
-// no layout flag runs the new Claude target and not the legacy sync.
-func TestClaudeSync_DefaultUsesNewLayout(t *testing.T) {
+// TestClaudeSync_RunsClaudeTarget checks that `claude sync` runs the
+// Claude target.
+func TestClaudeSync_RunsClaudeTarget(t *testing.T) {
 	cfg, rec, _, home := newAgentsSyncFixture(t)
 
 	require.NoError(t, runClaudeSync(cfg))
 
-	assert.Empty(t, rec.legacyPaths)
 	require.Len(t, rec.targets, 1)
 	assert.Equal(t, agentsync.ClaudeTarget(cfg.configDir, home), rec.targets[0])
 }
 
-// TestClaudeSync_LegacyLayoutFlag checks that --legacy-layout runs the
-// legacy sync with the same paths it always had, and not the new
-// target.
-func TestClaudeSync_LegacyLayoutFlag(t *testing.T) {
-	cfg, rec, _, home := newAgentsSyncFixture(t)
-
-	require.NoError(t, runClaudeSync(cfg, "--legacy-layout"))
-
-	require.Len(t, rec.legacyPaths, 1)
-	assert.Equal(t, state.NewPaths(cfg.configDir, home), rec.legacyPaths[0])
-	assert.Equal(t, []sync.Mode{sync.ModeCopy}, rec.legacyModes)
-	assert.Empty(t, rec.targets)
-}
-
-// TestClaudeSync_NewLayoutFlagRemoved checks that --new-layout is no
-// longer a flag of `claude sync`.
-func TestClaudeSync_NewLayoutFlagRemoved(t *testing.T) {
-	cfg, rec, _, _ := newAgentsSyncFixture(t)
-	err := runClaudeSync(cfg, "--new-layout")
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "unknown flag")
-	assert.Empty(t, rec.targets)
+// TestClaudeSync_LayoutFlagsRemoved checks that --new-layout and
+// --legacy-layout are not flags of `claude sync`.
+func TestClaudeSync_LayoutFlagsRemoved(t *testing.T) {
+	for _, flag := range []string{"--new-layout", "--legacy-layout"} {
+		cfg, rec, _, _ := newAgentsSyncFixture(t)
+		err := runClaudeSync(cfg, flag)
+		require.Error(t, err, flag)
+		assert.Contains(t, err.Error(), "unknown flag")
+		assert.Empty(t, rec.targets)
+	}
 }
 
 // TestClaudeSync_DryRunFlag checks that --dry-run reaches the engine
@@ -146,13 +126,13 @@ func TestClaudeSyncCmd_CatastrophicErrorPropagates(t *testing.T) {
 // (tested elsewhere); claudeSyncCmd itself only sees the resolved bool.
 func TestClaudeSyncCmd_PersonalParamSetsSymlinkMode(t *testing.T) {
 	var stderr bytes.Buffer
-	var capturedMode sync.Mode
+	var capturedMode agentsync.Mode
 	cfg := makeClaudeTestCfg(t, func(_ context.Context, _ agentsync.Target, opts agentsync.Options) (agentsync.Summary, error) {
 		capturedMode = opts.Mode
 		return agentsync.Summary{}, nil
 	}, &stderr)
 	require.NoError(t, claudeSyncCmd(context.Background(), cfg, claudeSyncParams{personal: true}))
-	assert.Equal(t, sync.ModeSymlink, capturedMode)
+	assert.Equal(t, agentsync.ModeSymlink, capturedMode)
 }
 
 // TestClaudeSyncCmd_ConfigDirResolvedFromHome — uses $HOME/.melvin/config

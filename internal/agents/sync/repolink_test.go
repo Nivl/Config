@@ -150,37 +150,9 @@ func TestSync_AllowsHomeLinkOutsideRepo(t *testing.T) {
 	}
 }
 
-// TestSync_LegacyNotRefusedForRepoLink checks that the legacy target
-// keeps its behavior when ~/.claude is a link into the repo. The run
-// is a dry run, so nothing is written either way.
-func TestSync_LegacyNotRefusedForRepoLink(t *testing.T) {
-	config, home, _ := newClaudeFixture(t)
-	require.NoError(t, os.MkdirAll(home, 0o755))
-	require.NoError(t, os.Symlink(filepath.Join(config, "shared_config", ".claude"), filepath.Join(home, ".claude")))
-	tg := ClaudeLegacyTarget(config, home)
-	// Only shared_config is compared. InstallPrecommitHook sets the
-	// hook source's x bit even in a dry run, which is legacy behavior.
-	shared := filepath.Join(config, "shared_config")
-	before := snapshotTree(t, shared)
-
-	var buf bytes.Buffer
-	reporter := dryrun.NewNullReporter()
-	_, err := Sync(context.Background(), tg, Options{
-		Out:      &buf,
-		Prompter: prompt.NewPrompter(state.PathsFor(tg), strings.NewReader(""), &buf, "skip", true, reporter),
-		NewGit:   nil,
-		Reporter: reporter,
-		Mode:     ModeCopy,
-		DryRun:   true,
-	})
-
-	require.NoError(t, err)
-	assert.Equal(t, before, snapshotTree(t, shared))
-}
-
-// TestSync_ProgressLinesNameTarget checks that a target that is not
-// legacy prints its own name where the legacy one prints claude_setup,
-// and that its state-dir README names it and its items.
+// TestSync_ProgressLinesNameTarget checks that a target prints its own
+// name as the progress prefix, and that its state-dir README names it
+// and its items.
 func TestSync_ProgressLinesNameTarget(t *testing.T) {
 	tg, home := newCodexFixture(t)
 	writeFiles(t, filepath.Join(home, ".codex"), map[string]string{"AGENTS.md": "local agents\n"})
@@ -188,7 +160,6 @@ func TestSync_ProgressLinesNameTarget(t *testing.T) {
 	_, out := runSync(t, tg, ModeCopy, "skip")
 
 	assert.Contains(t, out, "codex: leaving last-sync-commit unchanged due to skipped conflicts")
-	assert.NotContains(t, out, "claude_setup")
 	readme, err := os.ReadFile(filepath.Join(tg.StateDir, "README.md"))
 	require.NoError(t, err)
 	assert.Contains(t, string(readme), "last successful codex config sync")
@@ -201,7 +172,7 @@ func TestSync_ProgressLinesNameTarget(t *testing.T) {
 // a PERMISSION-GAPS.md, which documents the generator and is not
 // config.
 func TestTargets_DoNotInstallPermissionGaps(t *testing.T) {
-	for _, build := range []func(string, string) Target{ClaudeLegacyTarget, ClaudeTarget, CodexTarget, GeminiTarget} {
+	for _, build := range []func(string, string) Target{ClaudeTarget, CodexTarget, GeminiTarget} {
 		tg := build("/c", "/u")
 		for _, it := range tg.Items {
 			assert.NotContains(t, it.RepoRel, "PERMISSION-GAPS", tg.Name)

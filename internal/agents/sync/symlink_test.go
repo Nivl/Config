@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Nivl/config/internal/claude/sync/state"
+	"github.com/Nivl/config/internal/claude/sync/state/statetest"
 	"github.com/Nivl/config/internal/dryrun"
 	"github.com/Nivl/config/internal/symlinkfs"
 )
@@ -23,11 +24,11 @@ func newSymlinkEnv(t *testing.T) state.Paths {
 	tmp := t.TempDir()
 	configDir := filepath.Join(tmp, "config")
 	homeDir := filepath.Join(tmp, "home")
-	p := state.NewPaths(configDir, homeDir)
+	p := statetest.FlatPaths(configDir, homeDir)
 	require.NoError(t, os.MkdirAll(p.RepoDir, 0o755))
 	require.NoError(t, os.MkdirAll(p.HomeDir, 0o755))
-	// Populate repo with every curated item. Mirror curatedItems(): a dir added to
-	// linkedDirs or mergedDirs needs a source here or InstallSymlinks skips it.
+	// Populate repo with every item of the target. A dir added to the
+	// target needs a source here or InstallSymlinks skips it.
 	require.NoError(t, os.WriteFile(filepath.Join(p.RepoDir, "settings.json"),
 		[]byte(`{}`), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(p.RepoDir, "CLAUDE.md"),
@@ -42,19 +43,28 @@ func newSymlinkEnv(t *testing.T) state.Paths {
 }
 
 // TestInstallSymlinks_FreshAllItemsCreated — on a fresh home dir, every
-// curated item lands as a symlink with an absolute target. Iterates the
-// constant rather than a copied list, so adding a dir to linkedDirs or
-// mergedDirs is covered here without anyone remembering to extend it.
+// item other than a linked dir lands as a symlink with an absolute
+// target, and each linked dir is a real dir, since the target links it
+// per entry. Iterates the target's items rather than a copied list, so
+// an item added to the target is covered here without anyone
+// remembering to extend it.
 func TestInstallSymlinks_FreshAllItemsCreated(t *testing.T) {
 	p := newSymlinkEnv(t)
+	require.True(t, p.Target.LinkEntries)
 
 	require.NoError(t, InstallSymlinks(context.Background(), p, &bytes.Buffer{}, symlinkfs.InstallOpts{Reporter: dryrun.NewNullReporter()}))
 
-	for _, item := range curatedItems() {
-		target := filepath.Join(p.HomeDir, item)
+	for _, item := range p.Target.Items {
+		target := filepath.Join(p.HomeDir, item.HomeRel)
+		if item.Kind == KindLinkedDir {
+			info, err := os.Lstat(target)
+			require.NoError(t, err, "dir missing for %s", item.HomeRel)
+			assert.True(t, info.IsDir(), "%s is a real dir", item.HomeRel)
+			continue
+		}
 		link, err := os.Readlink(target)
-		require.NoError(t, err, "symlink missing for %s", item)
-		assert.Equal(t, filepath.Join(p.RepoDir, item), link,
+		require.NoError(t, err, "symlink missing for %s", item.HomeRel)
+		assert.Equal(t, filepath.Join(p.RepoDir, item.HomeRel), link,
 			"link target must be absolute")
 	}
 }
@@ -81,10 +91,13 @@ func TestInstallSymlinks_IdempotentReinstall(t *testing.T) {
 
 	require.NoError(t, InstallSymlinks(context.Background(), p, &bytes.Buffer{}, symlinkfs.InstallOpts{Reporter: dryrun.NewNullReporter()}))
 
-	for _, item := range curatedItems() {
-		link, err := os.Readlink(filepath.Join(p.HomeDir, item))
+	for _, item := range p.Target.Items {
+		if item.Kind == KindLinkedDir {
+			continue
+		}
+		link, err := os.Readlink(filepath.Join(p.HomeDir, item.HomeRel))
 		require.NoError(t, err)
-		assert.Equal(t, filepath.Join(p.RepoDir, item), link)
+		assert.Equal(t, filepath.Join(p.RepoDir, item.HomeRel), link)
 	}
 
 	entries, err := os.ReadDir(p.HomeDir)

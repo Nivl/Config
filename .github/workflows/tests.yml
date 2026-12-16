@@ -64,133 +64,91 @@ jobs:
         run: bash tests/settings_schema_test.sh
 
   write-under-roots-hook:
-    name: "write-under-roots hook test (matrix: ${{ matrix.hook_root }})"
+    name: "write-under-roots hook test"
     runs-on: macos-latest
-    strategy:
-      matrix:
-        hook_root: [old, new]
 
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
 
       - name: Run write-under-roots test
-        env:
-          HOOK_ROOT: ${{ matrix.hook_root == 'new' && format('{0}/shared_config/claude_new/hooks', github.workspace) || '' }}
         run: bash tests/write_under_roots_test.sh
 
   read-guard-hook:
-    name: "read-guard hook test (matrix: ${{ matrix.hook_root }})"
+    name: "read-guard hook test"
     runs-on: macos-latest
-    strategy:
-      matrix:
-        hook_root: [old, new]
 
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
 
       - name: Run read-guard test
-        env:
-          HOOK_ROOT: ${{ matrix.hook_root == 'new' && format('{0}/shared_config/claude_new/hooks', github.workspace) || '' }}
         run: bash tests/read_guard_test.sh
 
   deny-review-in-workflow-hook:
-    name: "deny-review-in-workflow hook test (matrix: ${{ matrix.hook_root }}, ${{ matrix.skills_root }})"
+    name: "deny-review-in-workflow hook test"
     runs-on: macos-latest
-    strategy:
-      matrix:
-        hook_root: [old, new]
-        skills_root: [old, new]
 
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
 
       - name: Run deny-review-in-workflow test
-        env:
-          HOOK_ROOT: ${{ matrix.hook_root == 'new' && format('{0}/shared_config/.agents/hooks', github.workspace) || '' }}
-          SKILLS_ROOT: ${{ matrix.skills_root == 'new' && format('{0}/shared_config/.agents/skills', github.workspace) || '' }}
         run: bash tests/deny_review_in_workflow_test.sh
 
   ask-prose-claims-hook:
-    name: "ask-prose-claims hook test (matrix: ${{ matrix.hook_root }})"
+    name: "ask-prose-claims hook test"
     runs-on: macos-latest
-    strategy:
-      matrix:
-        hook_root: [old, new]
 
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
 
       - name: Run ask-prose-claims test
-        env:
-          HOOK_ROOT: ${{ matrix.hook_root == 'new' && format('{0}/shared_config/.agents/hooks', github.workspace) || '' }}
         run: bash tests/ask_prose_claims_test.sh
 
   check-staged-code-hook:
-    name: "check-staged-code hook test (matrix: ${{ matrix.hook_root }})"
+    name: "check-staged-code hook test"
     runs-on: macos-latest
-    strategy:
-      matrix:
-        hook_root: [old, new]
 
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
 
       - name: Run check-staged-code test
-        env:
-          HOOK_ROOT: ${{ matrix.hook_root == 'new' && format('{0}/shared_config/.agents/hooks', github.workspace) || '' }}
         run: bash tests/check_staged_code_test.sh
 
   deny-git-init-in-repo-hook:
-    name: "deny-git-init-in-repo hook test (matrix: ${{ matrix.hook_root }})"
+    name: "deny-git-init-in-repo hook test"
     runs-on: macos-latest
-    strategy:
-      matrix:
-        hook_root: [old, new]
 
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
 
       - name: Run deny-git-init-in-repo test
-        env:
-          HOOK_ROOT: ${{ matrix.hook_root == 'new' && format('{0}/shared_config/.agents/hooks', github.workspace) || '' }}
         run: bash tests/deny_git_init_in_repo_test.sh
 
   require-case-list-hook:
-    name: "require-case-list hook test (matrix: ${{ matrix.hook_root }})"
+    name: "require-case-list hook test"
     runs-on: macos-latest
-    strategy:
-      matrix:
-        hook_root: [old, new]
 
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
 
       - name: Run require-case-list test
-        env:
-          HOOK_ROOT: ${{ matrix.hook_root == 'new' && format('{0}/shared_config/.agents/hooks', github.workspace) || '' }}
         run: bash tests/require_case_list_test.sh
 
   require-run-log-complete-hook:
-    name: "require-run-log-complete hook test (matrix: ${{ matrix.hook_root }})"
+    name: "require-run-log-complete hook test"
     runs-on: macos-latest
-    strategy:
-      matrix:
-        hook_root: [old, new]
 
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
 
       - name: Run require-run-log-complete test
-        env:
-          HOOK_ROOT: ${{ matrix.hook_root == 'new' && format('{0}/shared_config/.agents/hooks', github.workspace) || '' }}
         run: bash tests/require_run_log_complete_test.sh
 
   require-review-ask-hook:
@@ -205,46 +163,15 @@ jobs:
         run: bash tests/require_review_ask_test.sh
 
   usage-lines-hook:
-    name: "usage-lines hook test (matrix: ${{ matrix.hook_root }}, ${{ matrix.skills_root }})"
+    name: "usage-lines hook test"
     runs-on: macos-latest
-    strategy:
-      matrix:
-        hook_root: [old, new]
-        skills_root: [old, new]
 
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
 
       - name: Run usage-lines test
-        env:
-          HOOK_ROOT: ${{ matrix.hook_root == 'new' && format('{0}/shared_config/claude_new/hooks', github.workspace) || '' }}
-          SKILLS_ROOT: ${{ matrix.skills_root == 'new' && format('{0}/shared_config/.agents/skills', github.workspace) || '' }}
         run: bash tests/usage_lines_test.sh
-
-  claude-frozen:
-    name: shared_config/.claude frozen test
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Run claude-frozen test
-        run: bash tests/claude_frozen_test.sh
-
-  claude-workflows-parity:
-    name: Claude saved workflows parity test
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Run claude-workflows-parity test
-        run: bash tests/claude_workflows_parity_test.sh
 
   workflow-data-parity:
     name: Workflow data parity test
@@ -338,38 +265,28 @@ jobs:
   # no zsh, no brew and no darwin build tag, so it behaves identically and
   # Linux minutes bill at a tenth the rate.
   open-ticket-contract:
-    name: "open-ticket contract test (matrix: ${{ matrix.skills_root }})"
+    name: "open-ticket contract test"
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        skills_root: [old, new]
 
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
 
       - name: Run open-ticket contract test
-        env:
-          SKILLS_ROOT: ${{ matrix.skills_root == 'new' && format('{0}/shared_config/.agents/skills', github.workspace) || '' }}
         run: bash tests/open_ticket_contract_test.sh
 
   # ubuntu, unlike the hook tests above. Those need macOS for zsh, brew, or -tags darwin. This one is
   # bash plus sed, awk, tr, diff and node --check, and the test deliberately avoids in-place sed, so it
   # behaves identically and Linux minutes bill at a tenth the rate.
   work-on-validation:
-    name: "work-on validation script test (matrix: ${{ matrix.skills_root }})"
+    name: "work-on validation script test"
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        skills_root: [old, new]
 
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
 
       - name: Run work-on validation test
-        env:
-          SKILLS_ROOT: ${{ matrix.skills_root == 'new' && format('{0}/shared_config/.agents/skills', github.workspace) || '' }}
         run: bash tests/work_on_validation_test.sh
 
   go-unit:
@@ -473,8 +390,3 @@ jobs:
       - name: Run skills-coverage self-test
         run: bash tests/skills_coverage_test.sh --self-test
 
-      - name: Compare each ported skill to its baseline
-        run: |
-          for skill in rpe writing-work-docs open-pr fix-pr gh-style-review in-depth-review pr-review review-and-fix work-on take-over open-ticket; do
-            bash tests/skills_coverage_test.sh "$skill"
-          done

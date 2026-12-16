@@ -3,7 +3,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 # Optional positional arg so a fixture can be checked instead of the
 # real file (used for negative-testing the assertions themselves).
-SETTINGS="${1:-$SCRIPT_DIR/shared_config/.claude/settings.json}"
+SETTINGS="${1:-$SCRIPT_DIR/shared_config/claude_new/settings.json}"
 
 . "$(cd "$(dirname "$0")" && pwd)/test_helpers.sh"
 
@@ -28,12 +28,11 @@ assert_eq "additional_dirs_absolute" "true" \
 # Every registered hook command must exist (and be executable) in this
 # checkout. A renamed hook with a stale registration fails OPEN at
 # runtime: the spawn failure is non-blocking and the guard silently
-# vanishes. The frozen baseline stores the deploy-time absolute path, so
-# re-anchor each on the shared_config/ segment to map it back to this
-# checkout, independent of the deploy prefix (user, home dir, CI
-# runner). The generated claude_new/settings.json spells the prefix as a
+# vanishes. The generated claude_new/settings.json spells the prefix as a
 # literal $HOME/.melvin/config/, which maps to this checkout root because
-# $HOME on a CI runner is not the checkout. read line-by-line so a path
+# $HOME on a CI runner is not the checkout. A deploy-time absolute path is
+# re-anchored on the shared_config/ segment instead, independent of the
+# deploy prefix (user, home dir, CI runner). read line-by-line so a path
 # with spaces stays one entry.
 check_hook_paths() {
   local file="$1" hook_cmd rel local_path
@@ -58,11 +57,6 @@ check_hook_paths() {
 }
 
 check_hook_paths "$SETTINGS"
-# The generated Claude settings are checked only in the default run, so a
-# fixture argument still tests one file at a time.
-if [[ $# -eq 0 ]]; then
-  check_hook_paths "$SCRIPT_DIR/shared_config/claude_new/settings.json"
-fi
 
 # Negative self-test: a registered hook pointing at a missing file must
 # make the check above exit non-zero (the fail-open scenario it exists
@@ -70,7 +64,7 @@ fi
 if [[ $# -eq 0 ]]; then
   neg_fixture="$(mktemp /tmp/settings_schema_neg.XXXXXX)"
   jq '.hooks.PreToolUse[0].hooks[0].command =
-        "/Users/melvin/.melvin/config/shared_config/.claude/hooks/__missing__.py"' \
+        "/Users/melvin/.melvin/config/shared_config/.agents/hooks/__missing__.py"' \
     "$SETTINGS" >"$neg_fixture"
   if bash "$0" "$neg_fixture" >/dev/null 2>&1; then
     rm -f "$neg_fixture"

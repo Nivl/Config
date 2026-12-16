@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Exercises shared_config/.claude/hooks/require-case-list.py against a fixture
+# Exercises shared_config/.agents/hooks/require-case-list.py against a fixture
 # repo, a fixture run log, and a marker under a fixture session id.
 #   no marker for the session                                  -> silent
 #   marker, code changed, no cases line for the iteration      -> deny
@@ -15,7 +15,7 @@
 # something else are not denied for want of a score.
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-HOOK="${HOOK_ROOT:-$SCRIPT_DIR/shared_config/.claude/hooks}/require-case-list.py"
+HOOK="${HOOK_ROOT:-$SCRIPT_DIR/shared_config/.agents/hooks}/require-case-list.py"
 
 . "$(cd "$(dirname "$0")" && pwd)/test_helpers.sh"
 

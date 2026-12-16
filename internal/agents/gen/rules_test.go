@@ -23,16 +23,6 @@ func readFile(t *testing.T, parts ...string) []byte {
 	return b
 }
 
-// TestRules_ClaudeParity checks the Claude output equals the frozen baseline byte for byte.
-func TestRules_ClaudeParity(t *testing.T) {
-	core := readFile(t, sharedConfig, ".agents", "AGENTS.md")
-	frag := readFile(t, sharedConfig, "claude_new", "AGENTS.fragment.md")
-	want := readFile(t, sharedConfig, ".claude", "AGENTS.md")
-	got, err := Rules(core, frag)
-	require.NoError(t, err)
-	assert.Equal(t, string(want), string(got))
-}
-
 // TestRules_UnknownSectionErrors checks a fragment naming a missing section is an error.
 func TestRules_UnknownSectionErrors(t *testing.T) {
 	core := []byte("## A\n\nbody a\n")

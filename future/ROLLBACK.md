@@ -99,8 +99,9 @@ To undo, with `<stamp>` values from the sync's output:
 `AGENTS.md`, `agents/` and `commands/` from `shared_config/claude_new` into `~/.claude`, links each entry of
 `~/.claude/skills` to `shared_config/.agents/skills/<name>` and each entry of `~/.claude/workflows` to
 `shared_config/claude_new/workflows/<name>`. Its state lives in `~/.melvin/config/shared_config/.sync-state/claude/`.
-It reads the legacy `shared_config/.claude/.sync-state/last-sync-commit` for its first merge base and never
-writes that file. The new `settings.json` calls each hook by its path under `shared_config/.agents/hooks` or
+On a first sync it reads the legacy `shared_config/.claude/.sync-state/last-sync-commit` for its merge base and
+never writes that file. That state now sits in `shared_config/.sync-state/claude/legacy/`, so the lookup finds
+no base unless it is moved back. The new `settings.json` calls each hook by its path under `shared_config/.agents/hooks` or
 `shared_config/claude_new/hooks`.
 
 The sync itself makes no backups. This machine's last Claude sync was 23dfd6f, before 563d94ac removed the
@@ -117,18 +118,27 @@ To undo, in a regular terminal:
    cp -Rp ~/.melvin/config/shared_config/.sync-state/claude/pre-cutover/{settings.json,AGENTS.md,CLAUDE.md,agents,commands} ~/.claude/
    ```
 
-2. To get the legacy layout instead, drop the legacy merge base first. The new target never writes it, so
-   without this step the legacy sync sees only the home side changed and keeps the new content:
+2. To get the legacy layout instead, go back to the last commit that carries it. The `shared_config/.claude`
+   tree and the `--legacy-layout` flag were removed after c39c05c2, so the legacy sync runs from that commit:
 
    ```
+   cd ~/.melvin/config
+   git checkout c39c05c2
+   go build -o shared_config/.bin-remote/melvin-config ./cmd/melvin-config
+   ```
+
+   Then put the legacy state back and drop its merge base. Without a base, the legacy sync sees each home file
+   that differs as an add-add conflict, and take-remote writes the `shared_config/.claude` copy. With the old base
+   it would see only the home side changed and keep the new content:
+
+   ```
+   mv ~/.melvin/config/shared_config/.sync-state/claude/legacy ~/.melvin/config/shared_config/.claude/.sync-state
    /bin/rm ~/.melvin/config/shared_config/.claude/.sync-state/last-sync-commit
    melvin-config claude sync --legacy-layout --merge-resolution take-remote
    ```
 
-   With no base, each home file that differs is an add-add conflict, and take-remote writes the frozen
-   `shared_config/.claude` copy. Each `~/.claude/skills` entry the legacy repo carries is re-pointed at
-   `shared_config/.claude/skills/<name>`. Skill links into `.agents/skills` that the legacy repo does not
-   carry stay.
+   Each `~/.claude/skills` entry the legacy repo carries is re-pointed at `shared_config/.claude/skills/<name>`.
+   Skill links into `.agents/skills` that the legacy repo does not carry stay.
 
 3. Remove the workflow link the legacy layout does not carry:
 
@@ -142,5 +152,7 @@ To undo, in a regular terminal:
    /bin/rm ~/.melvin/config/shared_config/.sync-state/claude/last-sync-commit
    ```
 
-5. Until the next cutover attempt, pass `--legacy-layout` to `setup` and to `agents sync`, or `setup` syncs the
-   new layout again.
+5. Stay on c39c05c2 while the legacy layout is in use, because the skill links point into its
+   `shared_config/.claude`. A detached checkout makes the bootstrap's `git pull` fail, so run `melvin-config setup`
+   directly, and pass `--legacy-layout` to `setup` and to `agents sync`, or they sync the new layout again. To leave
+   the legacy layout, check out the branch again, rebuild the binary and run `melvin-config claude sync`.

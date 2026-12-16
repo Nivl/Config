@@ -15,7 +15,7 @@ import (
 // {"version":1,"settings":{},"files":{}}\n.
 func TestEnsureStateDir_FreshCreatesAllArtifacts(t *testing.T) {
 	tmp := t.TempDir()
-	p := NewPaths(tmp, tmp)
+	p := testPaths(tmp, tmp)
 	require.NoError(t, os.MkdirAll(p.RepoDir, 0o755))
 
 	require.NoError(t, EnsureStateDir(p))
@@ -34,7 +34,7 @@ func TestEnsureStateDir_FreshCreatesAllArtifacts(t *testing.T) {
 // existing decisions.json or README.md.
 func TestEnsureStateDir_IdempotentLeavesExistingFiles(t *testing.T) {
 	tmp := t.TempDir()
-	p := NewPaths(tmp, tmp)
+	p := testPaths(tmp, tmp)
 	require.NoError(t, os.MkdirAll(p.RepoDir, 0o755))
 	require.NoError(t, EnsureStateDir(p))
 

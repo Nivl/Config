@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	agentsync "github.com/Nivl/config/internal/agents/sync"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -17,7 +19,6 @@ import (
 	"github.com/Nivl/config/internal/appsetup"
 	"github.com/Nivl/config/internal/appsetup/appsetuptest"
 	"github.com/Nivl/config/internal/brew"
-	"github.com/Nivl/config/internal/claude/sync"
 	"github.com/Nivl/config/internal/configgen"
 	"github.com/Nivl/config/internal/configgen/configgentest"
 	"github.com/Nivl/config/internal/dotfiles"
@@ -164,7 +165,7 @@ func TestSetupCmd_DryRunFlagDeclared(t *testing.T) {
 	cfg := &appConfig{
 		streams:       iox.Streams{In: strings.NewReader(""), Out: &bytes.Buffer{}, Err: &bytes.Buffer{}},
 		newBrewRunner: brew.NewRunner,
-		newClaudeSync: sync.Sync,
+		newAgentSync:  agentsync.Sync,
 		reporter:      dryrun.NewNullReporter(),
 	}
 	cmd := newSetupCmd(cfg)

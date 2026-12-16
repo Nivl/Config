@@ -6,7 +6,9 @@
 #   tests/skills_coverage_test.sh --self-test
 #
 # Roots (env overrides, used by the self-test fixtures):
-#   BASELINE_ROOT  holds the frozen skills (default shared_config/.claude/skills)
+#   BASELINE_ROOT  holds the baseline skills. Compare mode needs it, since the
+#                  baseline tree is no longer in the repo. A worktree of commit
+#                  c39c05c2 has it under shared_config/.claude/skills.
 #   NEW_ROOT       holds the ported skills (default shared_config/.agents/skills)
 #   REPORT_DIR     where the sentence report goes (default future/audit)
 #   REGISTRY       hook registry (default shared_config/.agents/hooks/registry.json)
@@ -45,7 +47,7 @@
 # file matches no baseline block body. Two entries may name the same file to
 # excuse two copies of one block. A path with a leading "/" or a ".." segment
 # fails. So does one whose resolved path, symlinks followed, falls outside
-# REPO_ROOT or under shared_config/.claude, the frozen baseline.
+# REPO_ROOT.
 #
 # Rule 3, sentences. This rule writes a report and never fails.
 # The report is REPORT_DIR/skills-coverage-<skill>.txt. It lists the baseline
@@ -69,7 +71,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 source "$SCRIPT_DIR/tests/test_helpers.sh"
 
 SELF="$SCRIPT_DIR/tests/skills_coverage_test.sh"
-BASELINE_ROOT="${BASELINE_ROOT:-$SCRIPT_DIR/shared_config/.claude/skills}"
+BASELINE_ROOT="${BASELINE_ROOT:-}"
 NEW_ROOT="${NEW_ROOT:-$SCRIPT_DIR/shared_config/.agents/skills}"
 REPORT_DIR="${REPORT_DIR:-$SCRIPT_DIR/future/audit}"
 REGISTRY="${REGISTRY:-$SCRIPT_DIR/shared_config/.agents/hooks/registry.json}"
@@ -262,17 +264,11 @@ check_skill() {
       echo "FAIL $skill: 'File: $rel' under '## Moved to the Claude workflow' names no file under $REPO_ROOT"
       continue
     fi
-    # A symlink inside the repo can still point outside it, or into the frozen baseline, which
-    # would let the baseline excuse its own block. So the check is on the resolved path.
+    # A symlink inside the repo can still point outside it. So the check is on the resolved path.
     real="$(realpath "$REPO_ROOT/$rel")"
     if [[ "$real" != "$root_real"/* ]]; then
       fail=1
       echo "FAIL $skill: 'File: $rel' resolves outside $REPO_ROOT"
-      continue
-    fi
-    if [[ "$real" == "$root_real"/shared_config/.claude/* ]]; then
-      fail=1
-      echo "FAIL $skill: 'File: $rel' resolves under shared_config/.claude, the frozen baseline"
       continue
     fi
     body="$(file_body "$real")"
@@ -634,23 +630,11 @@ self_test() {
   run_case script
   assert_eq "dotdot path rc" 1 "$RC"
   assert_contains "dotdot path says so" "must be repo-relative" "$OUT"
-  # A file named directly under shared_config/.claude fails.
-  mkdir -p "$FIX/repo/shared_config/.claude/wf"
-  printf 'const a = 1\n\nrun(a)\n' >"$FIX/repo/shared_config/.claude/wf/run.js"
-  printf '# Claude\n\n## Moved to the Claude workflow\n\nFile: shared_config/.claude/wf/run.js\n' >"$FIX/new/script/references/claude-code.md"
-  run_case script
-  assert_eq "baseline path rc" 1 "$RC"
-  assert_contains "baseline path says so" "the frozen baseline" "$OUT"
-  # A symlink in the repo that resolves into shared_config/.claude fails too.
-  ln -sf "$FIX/repo/shared_config/.claude/wf/run.js" "$FIX/repo/wf/link.js"
-  printf '# Claude\n\n## Moved to the Claude workflow\n\nFile: wf/link.js\n' >"$FIX/new/script/references/claude-code.md"
-  run_case script
-  assert_eq "symlink into baseline rc" 1 "$RC"
-  assert_contains "symlink into baseline says so" "the frozen baseline" "$OUT"
   # A symlink in the repo that resolves outside it fails.
   mkdir -p "$FIX/outside"
   printf 'const a = 1\n\nrun(a)\n' >"$FIX/outside/run.js"
-  ln -sf "$FIX/outside/run.js" "$FIX/repo/wf/link.js"
+  ln -s "$FIX/outside/run.js" "$FIX/repo/wf/link.js"
+  printf '# Claude\n\n## Moved to the Claude workflow\n\nFile: wf/link.js\n' >"$FIX/new/script/references/claude-code.md"
   run_case script
   assert_eq "symlink outside rc" 1 "$RC"
   assert_contains "symlink outside says so" "resolves outside" "$OUT"
@@ -734,6 +718,10 @@ case "${1:-}" in
   exit 2
   ;;
 *)
+  if [[ -z "$BASELINE_ROOT" ]]; then
+    echo "ERROR: set BASELINE_ROOT to the baseline skills dir, for example shared_config/.claude/skills in a worktree of c39c05c2" >&2
+    exit 2
+  fi
   rc=0
   check_skill "$1" || rc=$?
   exit "$rc"

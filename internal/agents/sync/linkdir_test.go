@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Nivl/config/internal/claude/sync/state"
+	"github.com/Nivl/config/internal/claude/sync/state/statetest"
 	"github.com/Nivl/config/internal/dryrun"
 	"github.com/Nivl/config/internal/symlinkfs"
 )
@@ -20,7 +21,7 @@ import (
 func newLinkDirEnv(t *testing.T, repoSkills ...string) state.Paths {
 	t.Helper()
 	tmp := t.TempDir()
-	p := state.NewPaths(filepath.Join(tmp, "config"), filepath.Join(tmp, "home"))
+	p := statetest.FlatPaths(filepath.Join(tmp, "config"), filepath.Join(tmp, "home"))
 	require.NoError(t, os.MkdirAll(filepath.Join(p.RepoDir, "skills"), 0o755))
 	require.NoError(t, os.MkdirAll(p.HomeDir, 0o755))
 	for _, name := range repoSkills {
@@ -74,10 +75,11 @@ func TestLinkDirEntries_CreatesHomeDirWhenMissing(t *testing.T) {
 	assert.Equal(t, filepath.Join(p.RepoDir, "skills", "rpe"), linkFor(t, p, "rpe"))
 }
 
-// TestLinkDirEntries_ReplacesCopiedDirectoryWithoutBackup — a copied
-// skill dir left over from copy mode is deleted, not renamed to a
-// .bkp sibling that Claude Code would read as a duplicate skill.
-func TestLinkDirEntries_ReplacesCopiedDirectoryWithoutBackup(t *testing.T) {
+// TestLinkDirEntries_ReplacesCopiedDirectoryWithoutSiblingBackup — a
+// copied skill dir left over from copy mode is moved to the state dir,
+// not renamed to a .bkp sibling that Claude Code would read as a
+// duplicate skill.
+func TestLinkDirEntries_ReplacesCopiedDirectoryWithoutSiblingBackup(t *testing.T) {
 	p := newLinkDirEnv(t, "in-depth-review")
 	stale := filepath.Join(p.HomeDir, "skills", "in-depth-review")
 	require.NoError(t, os.MkdirAll(stale, 0o755))
@@ -94,6 +96,9 @@ func TestLinkDirEntries_ReplacesCopiedDirectoryWithoutBackup(t *testing.T) {
 		assert.NotContains(t, e.Name(), ".bkp",
 			"a backup inside skills/ would register as a duplicate skill")
 	}
+	moved, err := filepath.Glob(filepath.Join(p.StateDir, "backup", "*", ".claude", "skills", "in-depth-review", "SKILL.md"))
+	require.NoError(t, err)
+	require.Len(t, moved, 1, "the copied dir is moved to the state dir")
 }
 
 // TestLinkDirEntries_AlreadyCorrectLinkIsNoOp — a re-run over correct
@@ -213,11 +218,16 @@ func TestLinkDirEntries_IgnoresLeftoverStagingEntry(t *testing.T) {
 // TestLinkDirEntries_MkdirFailureIsWrapped — a local dir that cannot
 // be created surfaces as a wrapped mkdir error rather than a bare one.
 func TestLinkDirEntries_MkdirFailureIsWrapped(t *testing.T) {
+	// Root ignores the permission bits this test uses to force the
+	// failure.
+	if os.Geteuid() == 0 {
+		t.Skip("root bypasses the directory permissions this test uses to force the failure")
+	}
 	p := newLinkDirEnv(t, "work-on")
-	// A regular file where ~/.claude should be makes MkdirAll of the
-	// skills subdir fail with ENOTDIR.
-	require.NoError(t, os.RemoveAll(p.HomeDir))
-	require.NoError(t, os.WriteFile(p.HomeDir, []byte("not a dir"), 0o644))
+	// A home dir that can be searched but not written lets the lstat
+	// of skills report it missing and makes the MkdirAll fail.
+	require.NoError(t, os.Chmod(p.HomeDir, 0o555))
+	t.Cleanup(func() { _ = os.Chmod(p.HomeDir, 0o755) })
 
 	err := LinkDirEntries(p, "skills", &bytes.Buffer{}, liveOpts())
 
@@ -345,7 +355,7 @@ func TestLinkDirEntries_DryRunWritesNothing(t *testing.T) {
 // directory, and the linker does not care which.
 func TestLinkDirEntries_WorkflowsDirLinksEachFile(t *testing.T) {
 	tmp := t.TempDir()
-	p := state.NewPaths(filepath.Join(tmp, "config"), filepath.Join(tmp, "home"))
+	p := statetest.FlatPaths(filepath.Join(tmp, "config"), filepath.Join(tmp, "home"))
 	repoWorkflows := filepath.Join(p.RepoDir, "workflows")
 	require.NoError(t, os.MkdirAll(repoWorkflows, 0o755))
 	require.NoError(t, os.MkdirAll(p.HomeDir, 0o755))
@@ -363,12 +373,4 @@ func TestLinkDirEntries_WorkflowsDirLinksEachFile(t *testing.T) {
 	link, err := os.Readlink(filepath.Join(homeWorkflows, "review-roles.js"))
 	require.NoError(t, err)
 	assert.Equal(t, filepath.Join(repoWorkflows, "review-roles.js"), link)
-}
-
-// TestLinkedDirs_IncludesWorkflows - the constant Sync iterates names
-// both per-entry directories. Without this, LinkDirEntries works when
-// called directly and Sync never calls it for workflows.
-func TestLinkedDirs_IncludesWorkflows(t *testing.T) {
-	assert.Contains(t, linkedDirs, "skills")
-	assert.Contains(t, linkedDirs, "workflows")
 }

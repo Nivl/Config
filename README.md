@@ -33,7 +33,7 @@ After the initial install, `melvin-config` is on your `PATH` (via `shared_config
 | `melvin-config setup` | Main install/reconcile loop — packages, claude sync, dotfiles, configgen, ssh, github. |
 | `melvin-config update [args…]` | Pulls the repo, rebuilds the binary, and re-runs `setup` with whatever args you pass. Replaces the old `update-cfg` shell function. |
 | `melvin-config check-update` | Shell-startup hook (called from `base.zshrc`). Silent no-op unless 14+ days have passed, then prompts Y/N. |
-| `melvin-config claude sync` | Re-runs only the Claude Code config sync (symlink or copy/merge mode), from `shared_config/claude_new` and `shared_config/.agents/skills`. `--legacy-layout` syncs from the old `shared_config/.claude` instead. `setup` and `agents sync` take the same flag. |
+| `melvin-config claude sync` | Re-runs only the Claude Code config sync (symlink or copy/merge mode), from `shared_config/claude_new` and `shared_config/.agents/skills`. |
 | `melvin-config claude perms {allow\|ask\|deny} {add\|remove}` | Mutate the Claude scope (`per_agent.claude`) of `shared_config/.agents/permissions.json`, regenerate the agent files, and commit. Same as `agents perms ... --scope claude`. See [Managing Claude permissions](#managing-claude-permissions). |
 | `melvin-config install packages` | Re-runs only the Homebrew install loop. |
 | `melvin-config version` | Print version info — the build SHA when invoked via the bootstrap, or `dev` for ad-hoc local builds. |

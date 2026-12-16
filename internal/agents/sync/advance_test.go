@@ -11,7 +11,6 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"github.com/Nivl/config/internal/claude/sync/state"
 	"github.com/Nivl/config/internal/claude/sync/state/statetest"
 	"github.com/Nivl/config/internal/dryrun"
 )
@@ -21,7 +20,7 @@ import (
 // newline that state.WriteLastSyncSHA appends.
 func TestAdvanceLastSyncCommit_WritesFullSHA(t *testing.T) {
 	tmp := t.TempDir()
-	p := state.NewPaths(filepath.Join(tmp, "config"), filepath.Join(tmp, "home"))
+	p := statetest.FlatPaths(filepath.Join(tmp, "config"), filepath.Join(tmp, "home"))
 	require.NoError(t, os.MkdirAll(p.StateDir, 0o755))
 
 	fakeGit := statetest.NewFakeGit()
@@ -40,7 +39,7 @@ func TestAdvanceLastSyncCommit_WritesFullSHA(t *testing.T) {
 // function wraps and propagates errors from HeadSHA.
 func TestAdvanceLastSyncCommit_HeadSHAErrorPropagates(t *testing.T) {
 	tmp := t.TempDir()
-	p := state.NewPaths(filepath.Join(tmp, "config"), filepath.Join(tmp, "home"))
+	p := statetest.FlatPaths(filepath.Join(tmp, "config"), filepath.Join(tmp, "home"))
 	require.NoError(t, os.MkdirAll(p.StateDir, 0o755))
 
 	fakeGit := statetest.NewFakeGit()
@@ -57,7 +56,7 @@ func TestAdvanceLastSyncCommit_HeadSHAErrorPropagates(t *testing.T) {
 func TestAdvanceLastSyncCommit_WriteErrorPropagates(t *testing.T) {
 	tmp := t.TempDir()
 	// DELIBERATELY don't create StateDir.
-	p := state.NewPaths(filepath.Join(tmp, "config"), filepath.Join(tmp, "home"))
+	p := statetest.FlatPaths(filepath.Join(tmp, "config"), filepath.Join(tmp, "home"))
 
 	fakeGit := statetest.NewFakeGit()
 	fakeGit.On("HeadSHA", mock.Anything).
@@ -73,7 +72,7 @@ func TestAdvanceLastSyncCommit_WriteErrorPropagates(t *testing.T) {
 // write the last-sync-commit file.
 func TestAdvanceLastSyncCommit_DryRunSkipsWriteReportsChange(t *testing.T) {
 	tmp := t.TempDir()
-	p := state.NewPaths(filepath.Join(tmp, "config"), filepath.Join(tmp, "home"))
+	p := statetest.FlatPaths(filepath.Join(tmp, "config"), filepath.Join(tmp, "home"))
 	require.NoError(t, os.MkdirAll(p.StateDir, 0o755))
 
 	const headSHA = "abcdef1234567890abcdef1234567890abcdef12"

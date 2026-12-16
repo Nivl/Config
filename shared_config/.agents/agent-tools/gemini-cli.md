@@ -33,3 +33,4 @@ The source of truth is `~/.melvin/config/shared_config/.agents/hooks/registry.js
 - `require-case-list`
 - `check-staged-code`
 - `require-run-log-complete`
+- `require-review-ask`

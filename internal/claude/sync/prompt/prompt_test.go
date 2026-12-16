@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Nivl/config/internal/claude/sync/state"
+	"github.com/Nivl/config/internal/claude/sync/state/statetest"
 	"github.com/Nivl/config/internal/dryrun"
 )
 
@@ -30,7 +31,7 @@ func (s *stubRenderer) Diff(w io.Writer)    { _, _ = io.WriteString(w, s.diff) }
 func newPromptTestEnv(t *testing.T) state.Paths {
 	t.Helper()
 	tmp := t.TempDir()
-	p := state.NewPaths(tmp, tmp)
+	p := statetest.FlatPaths(tmp, tmp)
 	require.NoError(t, os.MkdirAll(p.RepoDir, 0o755))
 	require.NoError(t, state.EnsureStateDir(p))
 	return p

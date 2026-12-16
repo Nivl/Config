@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Exercises shared_config/.claude/hooks/ask-prose-claims.py against a fixture
+# Exercises shared_config/.agents/hooks/ask-prose-claims.py against a fixture
 # repo: feeds it PreToolUse Bash payloads with a cwd and asserts the decision.
 #   git commit with an unnamed quantifier in staged prose      -> deny
 #   git commit with an unresolved pointer in a staged comment  -> deny
@@ -11,7 +11,7 @@
 #   no staged changes and a clean message                      -> silent
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-HOOK="${HOOK_ROOT:-$SCRIPT_DIR/shared_config/.claude/hooks}/ask-prose-claims.py"
+HOOK="${HOOK_ROOT:-$SCRIPT_DIR/shared_config/.agents/hooks}/ask-prose-claims.py"
 
 . "$(cd "$(dirname "$0")" && pwd)/test_helpers.sh"
 

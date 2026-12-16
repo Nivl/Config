@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Nivl/config/internal/claude/sync/state"
+	"github.com/Nivl/config/internal/claude/sync/state/statetest"
 )
 
 // TestValidJSON_InvalidRejectsBraces verifies that obviously malformed
@@ -41,7 +42,7 @@ func newHelperTestPaths(t *testing.T) state.Paths {
 	homeDir := tmp + "/home"
 	require.NoError(t, os.MkdirAll(configDir, 0o755))
 	require.NoError(t, os.MkdirAll(homeDir, 0o755))
-	p := state.NewPaths(configDir, homeDir)
+	p := statetest.FlatPaths(configDir, homeDir)
 	require.NoError(t, state.EnsureStateDir(p))
 	return p
 }

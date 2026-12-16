@@ -14,7 +14,7 @@ import (
 // the file.
 func TestLoadDecisions_MissingFileReturnsEmpty(t *testing.T) {
 	tmp := t.TempDir()
-	p := NewPaths(tmp, tmp)
+	p := testPaths(tmp, tmp)
 	require.NoError(t, os.MkdirAll(p.StateDir, 0o755))
 
 	d, err := LoadDecisions(p)
@@ -31,7 +31,7 @@ func TestLoadDecisions_MissingFileReturnsEmpty(t *testing.T) {
 // compact-JSON settings keys.
 func TestLoadDecisions_ParsesBashWrittenSchema(t *testing.T) {
 	tmp := t.TempDir()
-	p := NewPaths(tmp, tmp)
+	p := testPaths(tmp, tmp)
 	require.NoError(t, os.MkdirAll(p.StateDir, 0o755))
 
 	content := `{"version":1,"settings":{"[\"permissions\",\"allow\"]":"local","[\"model\"]":"remote"},"files":{"CLAUDE.md":"local"}}` + "\n"
@@ -49,7 +49,7 @@ func TestLoadDecisions_ParsesBashWrittenSchema(t *testing.T) {
 // and round-trips through LoadDecisions.
 func TestSaveDecisions_AtomicWrite(t *testing.T) {
 	tmp := t.TempDir()
-	p := NewPaths(tmp, tmp)
+	p := testPaths(tmp, tmp)
 	require.NoError(t, os.MkdirAll(p.StateDir, 0o755))
 
 	want := Decisions{

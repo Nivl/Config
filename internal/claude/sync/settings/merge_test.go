@@ -30,7 +30,7 @@ func newMergeEnv(t *testing.T) state.Paths {
 	tmp := t.TempDir()
 	configDir := filepath.Join(tmp, "config")
 	homeDir := filepath.Join(tmp, "home")
-	p := state.NewPaths(configDir, homeDir)
+	p := statetest.FlatPaths(configDir, homeDir)
 	require.NoError(t, os.MkdirAll(p.RepoDir, 0o755))
 	require.NoError(t, os.MkdirAll(p.HomeDir, 0o755))
 	require.NoError(t, state.EnsureStateDir(p))

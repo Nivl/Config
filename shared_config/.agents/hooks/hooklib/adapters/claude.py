@@ -69,7 +69,7 @@ def parse(raw: dict):
 
 
 def emit(decision: Decision, req: Request) -> str:
-    """Render a decision as the hooks under shared_config/.claude/hooks print it."""
+    """Render a decision as Claude's hookSpecificOutput JSON."""
     obj = hook_specific_output(decision, req)
-    # json.dump defaults and no trailing newline, to match those hooks byte for byte.
+    # json.dump defaults and no trailing newline. tests/hook_adapters_test.sh checks the bytes.
     return "" if obj is None else json.dumps(obj)

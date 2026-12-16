@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Exercises shared_config/.claude/hooks/deny-git-init-in-repo.py.
+# Exercises shared_config/.agents/hooks/deny-git-init-in-repo.py.
 #   git init / git config user.* with cwd inside a repo      -> deny
 #   the same with cwd under a plain directory (a fixture)    -> silent
 #   --global config, other git subcommands, non-git commands -> silent
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-HOOK="${HOOK_ROOT:-$SCRIPT_DIR/shared_config/.claude/hooks}/deny-git-init-in-repo.py"
+HOOK="${HOOK_ROOT:-$SCRIPT_DIR/shared_config/.agents/hooks}/deny-git-init-in-repo.py"
 
 . "$(cd "$(dirname "$0")" && pwd)/test_helpers.sh"
 

@@ -43,16 +43,6 @@ func loadDef(t *testing.T, name string) AgentDef {
 	return d
 }
 
-// TestClaudeAgent_Parity checks each generated Claude agent equals its frozen baseline.
-func TestClaudeAgent_Parity(t *testing.T) {
-	for _, name := range agentNames {
-		t.Run(name, func(t *testing.T) {
-			want := readFile(t, sharedConfig, ".claude", "agents", name+".md")
-			assert.Equal(t, string(want), string(ClaudeAgent(loadDef(t, name))))
-		})
-	}
-}
-
 // paragraphs splits text into blank-line separated paragraphs.
 func paragraphs(s string) []string {
 	var out []string

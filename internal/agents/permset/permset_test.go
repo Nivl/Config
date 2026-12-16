@@ -1,7 +1,6 @@
 package permset
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -9,32 +8,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
-
-// repoFile returns the absolute path of a repo-relative file.
-func repoFile(t *testing.T, rel string) string {
-	t.Helper()
-	return filepath.Join("..", "..", "..", filepath.FromSlash(rel))
-}
-
-// baselineSettings is the subset of Claude's settings.json the seed copies.
-type baselineSettings struct {
-	Permissions struct {
-		Allow                 []string `json:"allow"`
-		Ask                   []string `json:"ask"`
-		Deny                  []string `json:"deny"`
-		AdditionalDirectories []string `json:"additionalDirectories"`
-	} `json:"permissions"`
-}
-
-// readBaseline parses the frozen Claude settings.json.
-func readBaseline(t *testing.T) baselineSettings {
-	t.Helper()
-	data, err := os.ReadFile(repoFile(t, "shared_config/.claude/settings.json"))
-	require.NoError(t, err)
-	var b baselineSettings
-	require.NoError(t, json.Unmarshal(data, &b))
-	return b
-}
 
 // TestEffective_UnionsSharedAndAgent checks Effective merges both layers.
 func TestEffective_UnionsSharedAndAgent(t *testing.T) {
@@ -94,20 +67,6 @@ func TestSave_RoundTripIsStable(t *testing.T) {
 func TestLoad_MissingFileErrors(t *testing.T) {
 	_, err := Load(filepath.Join(t.TempDir(), "nope.json"))
 	require.Error(t, err)
-}
-
-// TestSeed_EffectiveClaudeEqualsBaselineSettings checks the committed
-// permissions.json reproduces today's Claude permissions exactly.
-func TestSeed_EffectiveClaudeEqualsBaselineSettings(t *testing.T) {
-	base := readBaseline(t)
-	path := repoFile(t, "shared_config/.agents/permissions.json")
-	f, err := Load(path)
-	require.NoError(t, err)
-	eff := f.Effective("claude")
-	assert.Equal(t, base.Permissions.Allow, eff.Allow)
-	assert.Equal(t, base.Permissions.Ask, eff.Ask)
-	assert.Equal(t, base.Permissions.Deny, eff.Deny)
-	assert.Equal(t, base.Permissions.AdditionalDirectories, f.AdditionalDirectories)
 }
 
 // lists builds a Lists value with every field set.

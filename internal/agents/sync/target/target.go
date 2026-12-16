@@ -106,11 +106,6 @@ type Target struct {
 	// home dir's parent and would load a sibling backup as a real
 	// entry, as Antigravity does with a .bkp dir under plugins/.
 	BackupInStateDir bool
-	// Legacy marks the frozen Claude sync that runs from
-	// shared_config/.claude. It keeps the "claude_setup:" progress
-	// prefix and the original state-dir README, and it is exempt from
-	// the check that refuses a home path linked into the config repo.
-	Legacy bool
 }
 
 // DefaultProtected returns the patterns every target protects: agent
@@ -119,61 +114,14 @@ func DefaultProtected() []string {
 	return []string{"auth.json", ".credentials*", "**/mcp_oauth_tokens.json*", "**/mcp_config.json"}
 }
 
-// claudeRepoSubdir is the curated .claude directory inside the config
-// repo, relative to the repo root.
-const claudeRepoSubdir = "shared_config/.claude"
+// legacyClaudeRepoSubdir is where the Claude items lived in the config
+// repo before the shared layout, relative to the repo root. The tree
+// is gone from HEAD. Git still reads it at an older commit, which is
+// how a first sync finds its merge base.
+const legacyClaudeRepoSubdir = "shared_config/.claude"
 
-// ClaudeLegacy returns the Claude target exactly as the sync has always
-// run it: the curated items under shared_config/.claude, synced into
-// <home>/.claude, with the state dir inside the repo copy.
-func ClaudeLegacy(configDir, home string) Target {
-	type entry struct {
-		name string
-		kind ItemKind
-	}
-	entries := []entry{
-		{"settings.json", KindSettings},
-		{"CLAUDE.md", KindFile},
-		{"AGENTS.md", KindFile},
-		// Linked dirs hold self-contained units the repo owns
-		// wholesale. A 3-way merge of a skill's files only ever
-		// recreated repo content locally.
-		{"skills", KindLinkedDir},
-		{"workflows", KindLinkedDir},
-		{"agents", KindMergedDir},
-		{"commands", KindMergedDir},
-	}
-	items := make([]Item, 0, len(entries))
-	for _, e := range entries {
-		items = append(items, Item{
-			HomeRel:       e.name,
-			RepoRel:       claudeRepoSubdir + "/" + e.name,
-			LegacyRepoRel: "",
-			Kind:          e.kind,
-		})
-	}
-	return Target{
-		Name:           "claude",
-		ConfigDir:      configDir,
-		Home:           home,
-		HomeDir:        filepath.Join(home, ".claude"),
-		StateDir:       filepath.Join(configDir, filepath.FromSlash(claudeRepoSubdir), ".sync-state"),
-		LegacyStateDir: "",
-		Items:          items,
-		Protected:      DefaultProtected(),
-		// Both stay off so the legacy sync keeps its behavior: a
-		// whole-dir skills link in symlink mode, and a colliding
-		// linked-dir entry deleted.
-		LinkEntries:      false,
-		BackupFirstSync:  false,
-		BackupInStateDir: false,
-		Retired:          nil,
-		Legacy:           true,
-	}
-}
-
-// stateRoot holds the state dirs of the targets that are not legacy,
-// one subdir per target name, relative to the repo root.
+// stateRoot holds the state dir of each target, one subdir per target
+// name, relative to the repo root.
 const stateRoot = "shared_config/.sync-state"
 
 // newTarget builds a target whose state dir is under stateRoot and
@@ -192,7 +140,6 @@ func newTarget(name, configDir, home, homeSubdir string, items []Item) Target {
 		BackupFirstSync:  true,
 		BackupInStateDir: false,
 		Retired:          nil,
-		Legacy:           false,
 	}
 }
 
@@ -236,18 +183,21 @@ func Gemini(configDir, home string) Target {
 
 // Claude returns the Claude target in the new layout: the generated
 // files under shared_config/claude_new and the shared skills under
-// shared_config/.agents/skills, synced into <home>/.claude. Its state
-// dir is new, so every item except the linked dirs names its old path
-// under shared_config/.claude, and the legacy state dir supplies the
-// base SHA for that path on its first sync. There is no hooks item, because
-// settings.json calls each hook by its repo path.
+// shared_config/.agents/skills, synced into <home>/.claude. Every item
+// except the linked dirs names its old path under
+// legacyClaudeRepoSubdir. A machine whose last Claude sync ran before
+// the shared layout still has its last-sync-commit in the old state
+// dir, an ignored dir git does not remove. Its first sync with this
+// target takes the base SHA from there and reads the base at the old
+// path. There is no hooks item, because settings.json calls each hook
+// by its repo path.
 func Claude(configDir, home string) Target {
 	const repo = "shared_config/claude_new"
 	item := func(name string, kind ItemKind) Item {
 		return Item{
 			HomeRel:       name,
 			RepoRel:       repo + "/" + name,
-			LegacyRepoRel: claudeRepoSubdir + "/" + name,
+			LegacyRepoRel: legacyClaudeRepoSubdir + "/" + name,
 			Kind:          kind,
 		}
 	}
@@ -260,17 +210,8 @@ func Claude(configDir, home string) Target {
 		item("agents", KindMergedDir),
 		item("commands", KindMergedDir),
 	})
-	t.LegacyStateDir = ClaudeLegacy(configDir, home).StateDir
+	t.LegacyStateDir = filepath.Join(configDir, filepath.FromSlash(legacyClaudeRepoSubdir), ".sync-state")
 	return t
-}
-
-// Label is the prefix of the engine's progress lines for t. The legacy
-// target keeps "claude_setup", which the sync has always printed.
-func (t Target) Label() string {
-	if t.Legacy {
-		return "claude_setup"
-	}
-	return t.Name
 }
 
 // Validate returns an error wrapping ErrInvalidTarget when t cannot be

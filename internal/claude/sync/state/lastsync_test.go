@@ -13,7 +13,7 @@ import (
 // base.
 func TestReadLastSyncSHA_MissingFile(t *testing.T) {
 	tmp := t.TempDir()
-	p := NewPaths(tmp, tmp)
+	p := testPaths(tmp, tmp)
 	require.NoError(t, os.MkdirAll(p.StateDir, 0o755))
 
 	sha, err := ReadLastSyncSHA(p)
@@ -25,7 +25,7 @@ func TestReadLastSyncSHA_MissingFile(t *testing.T) {
 // file's content.
 func TestReadLastSyncSHA_EmptyFile(t *testing.T) {
 	tmp := t.TempDir()
-	p := NewPaths(tmp, tmp)
+	p := testPaths(tmp, tmp)
 	require.NoError(t, os.MkdirAll(p.StateDir, 0o755))
 	require.NoError(t, os.WriteFile(p.LastSyncFile, []byte(""), 0o644))
 
@@ -39,7 +39,7 @@ func TestReadLastSyncSHA_EmptyFile(t *testing.T) {
 // the newline.
 func TestReadLastSyncSHA_PopulatedReturnsTrimmedSHA(t *testing.T) {
 	tmp := t.TempDir()
-	p := NewPaths(tmp, tmp)
+	p := testPaths(tmp, tmp)
 	require.NoError(t, os.MkdirAll(p.StateDir, 0o755))
 	require.NoError(t, os.WriteFile(p.LastSyncFile,
 		[]byte("abcdef1234567890abcdef1234567890abcdef12\n"), 0o644))
@@ -53,7 +53,7 @@ func TestReadLastSyncSHA_PopulatedReturnsTrimmedSHA(t *testing.T) {
 // newline. Atomic write via tempfile + rename.
 func TestWriteLastSyncSHA_Format(t *testing.T) {
 	tmp := t.TempDir()
-	p := NewPaths(tmp, tmp)
+	p := testPaths(tmp, tmp)
 	require.NoError(t, os.MkdirAll(p.StateDir, 0o755))
 
 	sha := "abcdef1234567890abcdef1234567890abcdef12"
@@ -68,7 +68,7 @@ func TestWriteLastSyncSHA_Format(t *testing.T) {
 // 0o600 that os.CreateTemp would otherwise produce.
 func TestWriteLastSyncSHA_Mode0644(t *testing.T) {
 	tmp := t.TempDir()
-	p := NewPaths(tmp, tmp)
+	p := testPaths(tmp, tmp)
 	require.NoError(t, os.MkdirAll(p.StateDir, 0o755))
 
 	require.NoError(t, WriteLastSyncSHA(p, "abc"))

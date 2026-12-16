@@ -12,15 +12,15 @@ import (
 )
 
 // Paths bundles the locations the sync engine reads/writes.
-// Constructed once by NewPaths or PathsFor.
+// Constructed once by PathsFor.
 type Paths struct {
 	// ConfigDir is the root of the config repo (typically ~/.melvin/config).
 	// It's the git repo's top-level directory; precommit-hook install
 	// and `git -C` calls work off it.
 	ConfigDir string
 	// RepoDir is the directory holding every item of the target, e.g.
-	// <ConfigDir>/shared_config/.claude. It is the source of truth (the
-	// "remote" side).
+	// <ConfigDir>/shared_config/.codex, or ConfigDir when the items do
+	// not share one. It is the source of truth (the "remote" side).
 	RepoDir string
 	// HomeDir is the target's home dir, e.g. $HOME/.claude. It is what
 	// the agent actually reads (the "local" side).
@@ -40,15 +40,9 @@ type Paths struct {
 	Target target.Target
 }
 
-// NewPaths builds the Paths of the legacy Claude target from the
-// config dir (typically ~/.melvin/config) and the home dir (typically
-// $HOME). No directories are created — that's EnsureStateDir's job.
-func NewPaths(configDir, homeDir string) Paths {
-	return PathsFor(target.ClaudeLegacy(configDir, homeDir))
-}
-
 // PathsFor derives the Paths of t. RepoDir is the parent dir its
-// items share, or ConfigDir when they do not share one.
+// items share, or ConfigDir when they do not share one. No directories
+// are created. That is EnsureStateDir's job.
 func PathsFor(t target.Target) Paths {
 	legacy := ""
 	if t.LegacyStateDir != "" {

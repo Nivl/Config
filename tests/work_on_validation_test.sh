@@ -1,11 +1,7 @@
 #!/usr/bin/env bash
-# Exercises the tallyVotes() reducer inside the work-on-validate workflow script. In the baseline
-# tree that script is the javascript fence in shared_config/.claude/skills/work-on/VALIDATION.md.
-# The new tree is selected when SKILLS_ROOT names a directory other than the baseline skills, with
-# symlinks resolved on both sides. There
-# the script is the saved Claude workflow WORKFLOWS_ROOT/work-on-validate.js, the fence body moved
-# into a file of its own. WORKFLOWS_ROOT defaults to shared_config/claude_new/workflows, so setting
-# SKILLS_ROOT alone finds it.
+# Exercises the tallyVotes() reducer inside the work-on-validate workflow script, the saved Claude
+# workflow WORKFLOWS_ROOT/work-on-validate.js. WORKFLOWS_ROOT defaults to
+# shared_config/claude_new/workflows and SKILLS_ROOT to shared_config/.agents/skills.
 #
 # That reducer decides whether a verdict-critical finding survives its skeptic panel, and a wrong
 # answer silently changes a Jira ticket's verdict. The panel members are agents, so any of them can
@@ -22,17 +18,10 @@
 # rules are still stated or still right.
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-# SKILL holds the path to VALIDATION.md. The name SKILL predates this file having two paths, and it
-# is kept as is rather than renamed out of scope. SCRIPT_FILE is the new tree's script file, and it
-# is empty on the baseline tree. SKILL_MD is set below, once WORK exists, to SKILL.md plus the step
-# pages a ported tree splits it into.
-BASELINE_SKILLS="$SCRIPT_DIR/shared_config/.claude/skills"
-WORK_ON_DIR="${SKILLS_ROOT:-$BASELINE_SKILLS}/work-on"
-SKILL="$WORK_ON_DIR/VALIDATION.md"
-SCRIPT_FILE=""
-if [[ -n "${SKILLS_ROOT:-}" && "$(cd "$SKILLS_ROOT" && pwd -P)" != "$(cd "$BASELINE_SKILLS" && pwd -P)" ]]; then
-  SCRIPT_FILE="${WORKFLOWS_ROOT:-$SCRIPT_DIR/shared_config/claude_new/workflows}/work-on-validate.js"
-fi
+# SCRIPT_FILE is the workflow script. SKILL_MD is set below, once WORK exists, to SKILL.md plus the
+# step pages the skill is split into.
+WORK_ON_DIR="${SKILLS_ROOT:-$SCRIPT_DIR/shared_config/.agents/skills}/work-on"
+SCRIPT_FILE="${WORKFLOWS_ROOT:-$SCRIPT_DIR/shared_config/claude_new/workflows}/work-on-validate.js"
 
 . "$(cd "$(dirname "$0")" && pwd)/test_helpers.sh"
 
@@ -43,8 +32,7 @@ WORK="$(mktemp -d /tmp/work_on_validation_test.XXXXXX)"
 trap 'rm -rf "$WORK"' EXIT
 
 # SKILL_MD is one file holding SKILL.md and, after it, each step page from this fixed list that
-# exists. The baseline tree has none of them, so there it is SKILL.md alone and every count below is
-# what it was before the split.
+# exists.
 SKILL_MD="$WORK/skill-pages.md"
 cat "$WORK_ON_DIR/SKILL.md" >"$SKILL_MD"
 for page in FLAGS.md PREFLIGHT-AND-VALIDATE.md VERDICT-AND-JIRA.md BUILD-AND-SHIP.md FINAL-REPORT.md; do
@@ -53,31 +41,13 @@ for page in FLAGS.md PREFLIGHT-AND-VALIDATE.md VERDICT-AND-JIRA.md BUILD-AND-SHI
   fi
 done
 
-# Take the script from its own file on the new tree, where a missing file fails. Otherwise pull the
-# fenced javascript block out of the markdown.
-#
-# Exactly one block is required first. `sed -n '/fence/,/fence/p' | sed '1d;$d'` restarts its range at
-# every opening fence and then trims only the very first and very last line, so with two blocks it
-# concatenates them with a stray pair of ``` lines in between. `node --check` then fails on a fence, and
-# the line number it reports is the one useful thing that check produces.
-if [[ -n "$SCRIPT_FILE" ]]; then
-  if [[ ! -f "$SCRIPT_FILE" ]]; then
-    echo "missing workflow script $SCRIPT_FILE" >&2
-    exit 1
-  fi
-  cp "$SCRIPT_FILE" "$WORK/script.js"
-  SCRIPT_SOURCE="$SCRIPT_FILE"
-else
-  FENCES="$(grep -c '^```javascript$' "$SKILL" || true)"
-  if [[ "$FENCES" != 1 ]]; then
-    echo "expected exactly 1 fenced javascript block in $SKILL, found $FENCES" >&2
-    echo "the extraction below concatenates multiple blocks, so it must not run on more than one" >&2
-    exit 1
-  fi
-
-  sed -n '/^```javascript$/,/^```$/p' "$SKILL" | sed '1d;$d' >"$WORK/script.js"
-  SCRIPT_SOURCE="$SKILL"
+# A missing script file fails.
+if [[ ! -f "$SCRIPT_FILE" ]]; then
+  echo "missing workflow script $SCRIPT_FILE" >&2
+  exit 1
 fi
+cp "$SCRIPT_FILE" "$WORK/script.js"
+SCRIPT_SOURCE="$SCRIPT_FILE"
 
 if [[ ! -s "$WORK/script.js" ]]; then
   echo "could not extract a javascript block from $SCRIPT_SOURCE" >&2

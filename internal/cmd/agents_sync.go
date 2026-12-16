@@ -11,7 +11,6 @@ import (
 	"github.com/spf13/cobra"
 
 	agentsync "github.com/Nivl/config/internal/agents/sync"
-	"github.com/Nivl/config/internal/claude/sync"
 	"github.com/Nivl/config/internal/claude/sync/prompt"
 	"github.com/Nivl/config/internal/claude/sync/state"
 	"github.com/Nivl/config/internal/dryrun"
@@ -19,8 +18,7 @@ import (
 
 // Agent names accepted by MELVIN_AGENTS, --agents and --agent.
 const (
-	// agentClaude is Claude Code, synced through the new target unless
-	// --legacy-layout asks for the legacy sync.
+	// agentClaude is Claude Code.
 	agentClaude = "claude"
 	// agentCodex is the Codex CLI.
 	agentCodex = "codex"
@@ -67,9 +65,6 @@ type agentsSyncParams struct {
 	agents []string
 	// personal selects symlink mode.
 	personal bool
-	// legacyLayout syncs claude through the legacy sync from
-	// shared_config/.claude instead of the new target.
-	legacyLayout bool
 }
 
 // newAgentsSyncCmd builds `agents sync`.
@@ -83,13 +78,11 @@ the melvin plugin link under ~/.gemini. The agents come from --agent, or
 else --agents, or else MELVIN_AGENTS, or else "claude,gemini,codex". An agent other than
 claude whose home dir is missing is skipped with a note.
 
-claude syncs shared_config/claude_new and shared_config/.agents/skills.
---legacy-layout syncs claude from shared_config/.claude instead.`,
+claude syncs shared_config/claude_new and shared_config/.agents/skills.`,
 		Args: cobra.NoArgs,
 	}
 	agentFlag := cmd.Flags().StringArray("agent", nil, "an agent to sync: claude|codex|gemini (repeatable, overrides --agents)")
 	agentsFlag := cmd.Flags().String("agents", "", "comma list of agents to sync (overrides MELVIN_AGENTS env, default claude,gemini,codex)")
-	legacyLayout := cmd.Flags().Bool("legacy-layout", false, "sync claude from the legacy shared_config/.claude layout")
 	personal := cmd.Flags().Bool("personal", false, "Force symlink mode (overrides PERSONAL_COMPUTER env)")
 	mergeResolution := cmd.Flags().String("merge-resolution", "", "Pre-resolve merge conflicts: keep-local|take-remote|skip (overrides CLAUDE_MERGE_RESOLUTION env)")
 	dryRun := cmd.Flags().Bool("dry-run", false, "preview changes without applying them (also MELVIN_DRY_RUN env)")
@@ -104,7 +97,6 @@ claude syncs shared_config/claude_new and shared_config/.agents/skills.
 		} else if p.agents, _, err = resolveAgents(cobraCmd, *agentsFlag); err != nil {
 			return err
 		}
-		p.legacyLayout = *legacyLayout
 		if p.personal, err = resolveBool(cobraCmd, "personal", "PERSONAL_COMPUTER", *personal, nil); err != nil {
 			return fmt.Errorf("resolve personal flag: %w", err)
 		}
@@ -138,9 +130,9 @@ func agentsSyncCmd(ctx context.Context, cfg *appConfig, p agentsSyncParams) erro
 	if err != nil {
 		return err
 	}
-	mode := sync.ModeCopy
+	mode := agentsync.ModeCopy
 	if p.personal {
-		mode = sync.ModeSymlink
+		mode = agentsync.ModeSymlink
 	}
 	for _, name := range p.agents {
 		run := agentRun{
@@ -149,7 +141,6 @@ func agentsSyncCmd(ctx context.Context, cfg *appConfig, p agentsSyncParams) erro
 			configDir:       configDir,
 			mergeResolution: p.mergeResolution,
 			mode:            mode,
-			legacyLayout:    p.legacyLayout,
 		}
 		if err := syncAgent(ctx, cfg, run); err != nil {
 			return err
@@ -170,9 +161,7 @@ type agentRun struct {
 	// mergeResolution pre-resolves copy-mode merge conflicts.
 	mergeResolution string
 	// mode is copy or symlink.
-	mode sync.Mode
-	// legacyLayout selects the legacy Claude sync for name "claude".
-	legacyLayout bool
+	mode agentsync.Mode
 }
 
 // agentHomeDirs are the dirs whose presence says an agent is
@@ -189,30 +178,14 @@ func dirExists(path string) bool {
 	return err == nil && info.IsDir()
 }
 
-// syncAgent runs one agent's sync. claude with legacyLayout is the
-// legacy sync through cfg.newClaudeSync. Every other run goes through
-// cfg.newAgentSync, then writes the files that are not sync items:
-// Codex's config.toml and hooks.json, and Antigravity's settings.json.
+// syncAgent runs one agent's sync through cfg.newAgentSync, then
+// writes the files that are not sync items: Codex's config.toml and hooks.json, and Antigravity's settings.json.
 // Those paths are checked with agentsync.CheckRepoLinkedPaths before
 // the engine runs, and skipped with a note when the engine stopped at
 // an activation gate (Summary.Gated). Progress, prompts and notes go
 // to stderr.
 func syncAgent(ctx context.Context, cfg *appConfig, r agentRun) error {
 	stderr := cfg.streams.Err
-	if r.name == agentClaude && r.legacyLayout {
-		paths := state.NewPaths(r.configDir, r.home)
-		_, err := cfg.newClaudeSync(ctx, paths, sync.Options{
-			Mode:     r.mode,
-			Out:      stderr,
-			Prompter: prompt.NewPrompter(paths, cfg.streams.In, stderr, r.mergeResolution, cfg.dryRun, cfg.reporter),
-			DryRun:   cfg.dryRun,
-			Reporter: cfg.reporter,
-		})
-		if err != nil {
-			return fmt.Errorf("claude sync: %w", err)
-		}
-		return nil
-	}
 	if sub, ok := agentHomeDirs[r.name]; ok {
 		dir := filepath.Join(r.home, sub)
 		if !dirExists(dir) {

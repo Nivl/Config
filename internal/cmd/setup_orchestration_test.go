@@ -18,8 +18,6 @@ import (
 	"github.com/Nivl/config/internal/appsetup"
 	"github.com/Nivl/config/internal/appsetup/appsetuptest"
 	"github.com/Nivl/config/internal/brew"
-	"github.com/Nivl/config/internal/claude/sync"
-	"github.com/Nivl/config/internal/claude/sync/state"
 	"github.com/Nivl/config/internal/configgen"
 	"github.com/Nivl/config/internal/configgen/configgentest"
 	"github.com/Nivl/config/internal/dryrun"
@@ -130,9 +128,6 @@ func makeOrchestrationFixture(t *testing.T) *orchestrationFixture {
 		reporter:      rec,
 		configDir:     configDir,
 		newBrewRunner: func(iox.Streams) brew.Runner { return noopBrewRunner{} },
-		newClaudeSync: func(context.Context, state.Paths, sync.Options) (sync.Summary, error) {
-			return sync.Summary{}, nil
-		},
 		newAgentSync: func(context.Context, agentsync.Target, agentsync.Options) (agentsync.Summary, error) {
 			return agentsync.Summary{}, nil
 		},
@@ -271,26 +266,17 @@ func TestSetupCmd_PackagesErrorAbortsRemainingPhases(t *testing.T) {
 // but the failure is one phase later. Proves dotfiles / configgen /
 // appsetup don't run.
 func TestSetupCmd_ClaudeSyncErrorAbortsRemainingPhases(t *testing.T) {
-	for name, legacy := range map[string]bool{"new layout": false, "legacy layout": true} {
-		t.Run(name, func(t *testing.T) {
-			f := makeOrchestrationFixture(t)
-			f.cfg.newAgentSync = func(context.Context, agentsync.Target, agentsync.Options) (agentsync.Summary, error) {
-				return agentsync.Summary{}, errors.New("sync exploded")
-			}
-			f.cfg.newClaudeSync = func(context.Context, state.Paths, sync.Options) (sync.Summary, error) {
-				return sync.Summary{}, errors.New("sync exploded")
-			}
-			p := orchestrationParams()
-			p.legacyLayout = legacy
-
-			err := setupCmd(context.Background(), f.cfg, p)
-			require.Error(t, err)
-			assert.Contains(t, err.Error(), "claude sync: sync exploded",
-				"claude sync error must be wrapped with the phase name")
-			assert.Equal(t, []string{"packages", "claude sync"}, f.reporter.sections,
-				"phases after claude sync must not run when it errors")
-		})
+	f := makeOrchestrationFixture(t)
+	f.cfg.newAgentSync = func(context.Context, agentsync.Target, agentsync.Options) (agentsync.Summary, error) {
+		return agentsync.Summary{}, errors.New("sync exploded")
 	}
+
+	err := setupCmd(context.Background(), f.cfg, orchestrationParams())
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "claude sync: sync exploded",
+		"claude sync error must be wrapped with the phase name")
+	assert.Equal(t, []string{"packages", "claude sync"}, f.reporter.sections,
+		"phases after claude sync must not run when it errors")
 }
 
 // errBrewRunner is a brew.Runner whose Upgrade and Outdated both error

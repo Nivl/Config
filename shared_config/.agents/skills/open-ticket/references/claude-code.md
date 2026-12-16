@@ -49,7 +49,7 @@ The baseline sentence:
 The `deny-review-in-workflow` hook is registered for Claude. The baseline sentences:
 
 > **The primary control is the hook, not this check.** `open-ticket` sits in `DENIED_SKILLS` in
-> `shared_config/.claude/hooks/deny-review-in-workflow.py`, so a `Workflow` whose text names this
+> `shared_config/.agents/hooks/deny-review-in-workflow.py`, so a `Workflow` whose text names this
 > skill is denied before it starts.
 
 > **There is no probe for this, so the check is weaker than it looks.** `in-depth-review` keys on an

@@ -34,14 +34,6 @@ var ErrProtectedPath = target.ErrProtectedPath
 // target.ErrInvalidTarget.
 var ErrInvalidTarget = target.ErrInvalidTarget
 
-// ClaudeLegacyTarget returns the Claude target exactly as the sync has
-// always run it: the curated items under shared_config/.claude, synced
-// into <home>/.claude, with the state dir at
-// shared_config/.claude/.sync-state.
-func ClaudeLegacyTarget(configDir, home string) Target {
-	return target.ClaudeLegacy(configDir, home)
-}
-
 // CodexTarget returns the Codex target, synced into <home>/.codex and
 // <home>/.agents/skills. See target.Codex.
 func CodexTarget(configDir, home string) Target {
@@ -56,8 +48,8 @@ func GeminiTarget(configDir, home string) Target {
 	return target.Gemini(configDir, home)
 }
 
-// ClaudeTarget returns the Claude target in the new layout, whose
-// first sync takes its merge base from the legacy target's state. See
+// ClaudeTarget returns the Claude target, whose first sync can take
+// its merge base from the state an older layout left. See
 // target.Claude.
 func ClaudeTarget(configDir, home string) Target {
 	return target.Claude(configDir, home)

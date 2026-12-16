@@ -79,8 +79,7 @@ type Options struct {
 // home path that holds a protected entry at any depth, since the sync
 // would move it whole. See checkMovedTrees. Both happen before anything is read or
 // written. A protected path inside a linked or merged dir is skipped
-// with a line on opts.Out instead. On a target that is not Legacy,
-// a home path that is a symlink into the config repo fails the run
+// with a line on opts.Out instead. A home path that is a symlink into the config repo fails the run
 // with ErrHomeLinksIntoRepo, also before anything is written. See
 // checkRepoLinkedHome. A linked dir's home path that is a symlink out
 // of the repo fails it with ErrHomeLinksOutsideRepo. See
@@ -125,8 +124,8 @@ func Sync(ctx context.Context, t Target, opts Options) (Summary, error) {
 	reporter := opts.Reporter
 	// Gate 1: git binary present.
 	if _, err := exec.LookPath("git"); err != nil {
-		fmt.Fprintf(out, "%s: git not found, skipping\n", t.Label()) //nolint:errcheck // progress output to io.Writer
-		return Summary{Gated: true}, nil                             //nolint:nilerr // missing git is an activation gate, not a propagated error
+		fmt.Fprintf(out, "%s: git not found, skipping\n", t.Name) //nolint:errcheck // progress output to io.Writer
+		return Summary{Gated: true}, nil                          //nolint:nilerr // missing git is an activation gate, not a propagated error
 	}
 
 	// Gate 2: every item's repo parent dir exists. It runs per item
@@ -136,8 +135,8 @@ func Sync(ctx context.Context, t Target, opts Options) (Summary, error) {
 		dir := filepath.Dir(paths.RepoPath(item.HomeRel))
 		info, err := os.Stat(dir)
 		if err != nil || !info.IsDir() {
-			fmt.Fprintf(out, "%s: %s does not exist, skipping\n", t.Label(), dir) //nolint:errcheck // progress output to io.Writer
-			return Summary{Gated: true}, nil                                      //nolint:nilerr // a missing repo dir is an activation gate, not a propagated error
+			fmt.Fprintf(out, "%s: %s does not exist, skipping\n", t.Name, dir) //nolint:errcheck // progress output to io.Writer
+			return Summary{Gated: true}, nil                                   //nolint:nilerr // a missing repo dir is an activation gate, not a propagated error
 		}
 	}
 
@@ -216,7 +215,7 @@ func Sync(ctx context.Context, t Target, opts Options) (Summary, error) {
 	// pointer alone and emit a stderr warning. Otherwise overwrite
 	// with the HEAD SHA.
 	if hadSkips {
-		fmt.Fprintf(out, "%s: leaving last-sync-commit unchanged due to skipped conflicts\n", t.Label()) //nolint:errcheck // progress output to io.Writer
+		fmt.Fprintf(out, "%s: leaving last-sync-commit unchanged due to skipped conflicts\n", t.Name) //nolint:errcheck // progress output to io.Writer
 	} else {
 		if err := AdvanceLastSyncCommit(ctx, paths, git, opts.DryRun, reporter); err != nil {
 			return Summary{}, fmt.Errorf("advance last-sync commit: %w", err)

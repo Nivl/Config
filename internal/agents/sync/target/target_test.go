@@ -37,7 +37,7 @@ func TestMatchGlob(t *testing.T) {
 // TestCheckProtected_IgnoresCase refuses protected names in any case,
 // since APFS opens Auth.json and auth.json as the same file.
 func TestCheckProtected_IgnoresCase(t *testing.T) {
-	tg := ClaudeLegacy("/c", "/h")
+	tg := Claude("/c", "/h")
 	for _, rel := range []string{"skills/Auth.json", "MCP_Config.json", "agents/.Credentials.json"} {
 		require.ErrorIs(t, tg.CheckProtected(rel), ErrProtectedPath, rel)
 	}
@@ -47,18 +47,18 @@ func TestCheckProtected_IgnoresCase(t *testing.T) {
 // TestIsProtected_CoversParents treats a path under a protected name as
 // protected.
 func TestIsProtected_CoversParents(t *testing.T) {
-	tg := ClaudeLegacy("/c", "/h")
+	tg := Claude("/c", "/h")
 	assert.True(t, tg.IsProtected("agents/.credentials/key"))
 	assert.True(t, tg.IsProtected("auth.json/inner"))
 	assert.False(t, tg.IsProtected("agents/credentials/key"))
 }
 
 // TestValidate_RejectsIncompleteTarget refuses the zero value and each
-// missing field, and accepts the legacy target.
+// missing field, and accepts the Claude target.
 func TestValidate_RejectsIncompleteTarget(t *testing.T) {
 	require.ErrorIs(t, Target{}.Validate(), ErrInvalidTarget) //nolint:exhaustruct // the zero value is the case under test
 
-	full := ClaudeLegacy("/c", "/h")
+	full := Claude("/c", "/h")
 	require.NoError(t, full.Validate())
 	for name, edit := range map[string]func(*Target){
 		"no items":    func(tg *Target) { tg.Items = nil },
@@ -66,7 +66,7 @@ func TestValidate_RejectsIncompleteTarget(t *testing.T) {
 		"no home dir": func(tg *Target) { tg.HomeDir = "" },
 		"no state":    func(tg *Target) { tg.StateDir = "" },
 	} {
-		tg := ClaudeLegacy("/c", "/h")
+		tg := Claude("/c", "/h")
 		edit(&tg)
 		require.ErrorIs(t, tg.Validate(), ErrInvalidTarget, name)
 	}
@@ -88,31 +88,18 @@ func TestValidate_RejectsBadRetired(t *testing.T) {
 // the default protected list.
 func TestDefaultProtected_OnEveryTarget(t *testing.T) {
 	want := []string{"auth.json", ".credentials*", "**/mcp_oauth_tokens.json*", "**/mcp_config.json"}
-	for _, build := range []func(string, string) Target{ClaudeLegacy, Claude, Codex, Gemini} {
+	for _, build := range []func(string, string) Target{Claude, Codex, Gemini} {
 		tg := build("/c", "/h")
 		assert.Equal(t, want, tg.Protected, tg.Name)
 	}
 }
 
-// TestLegacy_OnlyOnClaudeLegacy pins Legacy and the progress label:
-// claude_setup for the legacy target, the target name for the rest.
-func TestLegacy_OnlyOnClaudeLegacy(t *testing.T) {
-	legacy := ClaudeLegacy("/c", "/h")
-	assert.True(t, legacy.Legacy)
-	assert.Equal(t, "claude_setup", legacy.Label())
-	for _, build := range []func(string, string) Target{Claude, Codex, Gemini} {
-		tg := build("/c", "/h")
-		assert.False(t, tg.Legacy, tg.Name)
-		assert.Equal(t, tg.Name, tg.Label())
-	}
-}
-
 // TestItemFor maps a home path to its item and the part below it.
 func TestItemFor(t *testing.T) {
-	tg := ClaudeLegacy("/c", "/h")
+	tg := Claude("/c", "/h")
 	item, rest, ok := tg.ItemFor("agents/x/y.md")
 	assert.True(t, ok)
-	assert.Equal(t, "shared_config/.claude/agents", item.RepoRel)
+	assert.Equal(t, "shared_config/claude_new/agents", item.RepoRel)
 	assert.Equal(t, "x/y.md", rest)
 
 	item, rest, ok = tg.ItemFor("settings.json")

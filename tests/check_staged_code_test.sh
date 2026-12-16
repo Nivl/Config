@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Exercises shared_config/.claude/hooks/check-staged-code.py against a fixture repo.
+# Exercises shared_config/.agents/hooks/check-staged-code.py against a fixture repo.
 #   removed symbol still named in markdown or a comment    -> deny
 #   removed symbol still called elsewhere, or CHANGELOG     -> silent
 #   added test with only absence / bare-throw assertions   -> deny
@@ -9,7 +9,7 @@
 #   CODE_CHECKS_OK=1, or not a commit                       -> silent
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-HOOK="${HOOK_ROOT:-$SCRIPT_DIR/shared_config/.claude/hooks}/check-staged-code.py"
+HOOK="${HOOK_ROOT:-$SCRIPT_DIR/shared_config/.agents/hooks}/check-staged-code.py"
 
 . "$(cd "$(dirname "$0")" && pwd)/test_helpers.sh"
 

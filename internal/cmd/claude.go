@@ -8,7 +8,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/Nivl/config/internal/claude/sync"
+	agentsync "github.com/Nivl/config/internal/agents/sync"
 	"github.com/Nivl/config/internal/dryrun"
 )
 
@@ -38,13 +38,11 @@ func newClaudeSyncCmd(cfg *appConfig) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "sync",
 		Short: "Sync Claude Code config from the repo to ~/.claude",
-		Long: `Syncs shared_config/claude_new and shared_config/.agents/skills into
-~/.claude. --legacy-layout syncs from shared_config/.claude instead.`,
-		Args: cobra.NoArgs,
+		Long:  `Syncs shared_config/claude_new and shared_config/.agents/skills into ~/.claude.`,
+		Args:  cobra.NoArgs,
 	}
 	personal := cmd.Flags().Bool("personal", false, "Force symlink mode (overrides PERSONAL_COMPUTER env)")
 	mergeResolution := cmd.Flags().String("merge-resolution", "", "Pre-resolve merge conflicts: keep-local|take-remote|skip (overrides CLAUDE_MERGE_RESOLUTION env)")
-	legacyLayout := cmd.Flags().Bool("legacy-layout", false, "sync from the legacy shared_config/.claude layout")
 	dryRun := cmd.Flags().Bool("dry-run", false, "preview changes without applying them (also MELVIN_DRY_RUN env)")
 	cmd.RunE = func(cobraCmd *cobra.Command, _ []string) error {
 		resolvedPersonal, err := resolveBool(cobraCmd, "personal", "PERSONAL_COMPUTER", *personal, nil)
@@ -69,7 +67,6 @@ func newClaudeSyncCmd(cfg *appConfig) *cobra.Command {
 		return claudeSyncCmd(cobraCmd.Context(), cfg, claudeSyncParams{
 			personal:        resolvedPersonal,
 			mergeResolution: resolvedMergeResolution,
-			legacyLayout:    *legacyLayout,
 		})
 	}
 	return cmd
@@ -96,8 +93,6 @@ type claudeSyncParams struct {
 	mergeResolution string
 	// personal forces symlink mode when true; otherwise copy mode.
 	personal bool
-	// legacyLayout selects the legacy sync from shared_config/.claude.
-	legacyLayout bool
 }
 
 // claudeSyncCmd executes the claude sync through syncAgent. Returns a
@@ -118,9 +113,9 @@ func claudeSyncCmd(ctx context.Context, cfg *appConfig, p claudeSyncParams) erro
 		return err
 	}
 
-	mode := sync.ModeCopy
+	mode := agentsync.ModeCopy
 	if p.personal {
-		mode = sync.ModeSymlink
+		mode = agentsync.ModeSymlink
 	}
 
 	if err := syncAgent(ctx, cfg, agentRun{
@@ -129,7 +124,6 @@ func claudeSyncCmd(ctx context.Context, cfg *appConfig, p claudeSyncParams) erro
 		configDir:       configDir,
 		mergeResolution: p.mergeResolution,
 		mode:            mode,
-		legacyLayout:    p.legacyLayout,
 	}); err != nil {
 		return err
 	}

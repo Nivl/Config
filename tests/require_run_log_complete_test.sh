@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Exercises shared_config/.claude/hooks/require-run-log-complete.py.
+# Exercises shared_config/.agents/hooks/require-run-log-complete.py.
 #   deleting this session's marker with a complete log     -> silent
 #   the same with a summary, scoring or report missing     -> deny naming the gap
 #   an iteration that found nothing needs no scoring       -> silent
@@ -7,7 +7,7 @@
 #   RUN_LOG_OK=1, another session's marker, not a delete   -> silent
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-HOOK="${HOOK_ROOT:-$SCRIPT_DIR/shared_config/.claude/hooks}/require-run-log-complete.py"
+HOOK="${HOOK_ROOT:-$SCRIPT_DIR/shared_config/.agents/hooks}/require-run-log-complete.py"
 
 . "$(cd "$(dirname "$0")" && pwd)/test_helpers.sh"
 

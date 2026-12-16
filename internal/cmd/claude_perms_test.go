@@ -21,29 +21,14 @@ import (
 	"github.com/Nivl/config/internal/iox"
 )
 
-// frozenSettingsRelPath is the frozen Claude settings file that `claude
-// perms` must leave alone.
-const frozenSettingsRelPath = "shared_config/.claude/settings.json"
-
 // claudeNewSettingsRelPath is the generated Claude settings file.
 const claudeNewSettingsRelPath = "shared_config/claude_new/settings.json"
 
-// frozenSettingsSentinel is the content seeded at frozenSettingsRelPath.
-const frozenSettingsSentinel = `{"permissions": {"allow": [], "ask": [], "deny": []}}` + "\n"
-
-// setupPermsTestRepo builds the agents perms fixture repo and adds a
-// frozen shared_config/.claude/settings.json to it, so tests can check
-// that `claude perms` does not write there. Nothing reaches the real
-// config dir or home.
+// setupPermsTestRepo builds the agents perms fixture repo. Nothing
+// reaches the real config dir or home.
 func setupPermsTestRepo(t *testing.T) (configDir string, cfg *appConfig, stderr *bytes.Buffer) {
 	t.Helper()
-	configDir, cfg, stderr = setupAgentsPermsRepo(t)
-	frozen := filepath.Join(configDir, frozenSettingsRelPath)
-	require.NoError(t, os.MkdirAll(filepath.Dir(frozen), 0o755))
-	require.NoError(t, os.WriteFile(frozen, []byte(frozenSettingsSentinel), 0o644))
-	runGitFixture(t, configDir, "add", frozenSettingsRelPath)
-	runGitFixture(t, configDir, "commit", "-q", "-m", "frozen settings")
-	return configDir, cfg, stderr
+	return setupAgentsPermsRepo(t)
 }
 
 // readPermsList returns the named list of the generated Claude settings
@@ -64,14 +49,6 @@ func readPermsList(t *testing.T, configDir string, name perms.ListName) []string
 	require.ElementsMatch(t, want, parsed.Permissions[name],
 		"claude_new/settings.json must match the effective Claude %s list", name)
 	return parsed.Permissions[name]
-}
-
-// assertFrozenUntouched fails when the frozen settings file changed.
-func assertFrozenUntouched(t *testing.T, configDir string) {
-	t.Helper()
-	//nolint:testifylint // byte equality on purpose, since a rewrite with the same JSON is still a write
-	assert.Equal(t, frozenSettingsSentinel, readFixture(t, configDir, frozenSettingsRelPath),
-		"claude perms must not write the frozen settings.json")
 }
 
 // gitLogSubject returns the subject line of HEAD's commit message
@@ -104,7 +81,7 @@ func claudeRemove(list perms.ListName, ops ...perms.Op) claudePermsParams {
 // TestRunPermsCmd_AddBashGitSingleVariantAndCommits — a single git
 // --bash add writes just the raw rule into the Claude allow list (git
 // is not special-cased), commits permissions.json with the regenerated
-// Claude settings, and leaves the frozen settings.json alone.
+// Claude settings.
 func TestRunPermsCmd_AddBashGitSingleVariantAndCommits(t *testing.T) {
 	configDir, cfg, stderr := setupPermsTestRepo(t)
 	require.NoError(t, runPermsCmd(context.Background(), cfg,
@@ -125,7 +102,6 @@ func TestRunPermsCmd_AddBashGitSingleVariantAndCommits(t *testing.T) {
 	assert.ElementsMatch(t, []string{agentsPermsRelPath, claudeNewSettingsRelPath}, headFiles(t, configDir))
 	assert.Contains(t, stderr.String(), "added   allow -> Bash(git frobnicate *)")
 	assert.NotContains(t, stderr.String(), "cutover")
-	assertFrozenUntouched(t, configDir)
 	assertClean(t, configDir)
 }
 
@@ -172,7 +148,6 @@ func TestRunPermsCmd_RemoveExisting(t *testing.T) {
 	assert.NotContains(t, readPermsList(t, configDir, perms.ListAllow), "Bash(ls)")
 	assert.Equal(t, "feat(agents,perms): claude allow remove 1 bash rule", gitLogSubject(t, configDir))
 	assert.Contains(t, stderr.String(), "removed allow <- Bash(ls)")
-	assertFrozenUntouched(t, configDir)
 }
 
 // TestRunPermsCmd_AskMirrorsToCodex — a claude ask change is applied to
@@ -332,7 +307,6 @@ func TestRunPermsCmd_DryRunAddPrintsWouldVerbs(t *testing.T) {
 	assert.Contains(t, out, "would add   allow -> Bash(ls)", "verbs should flip to would-form under dry-run")
 	assert.NotContains(t, out, "\nadded   allow", "non-dry-run verb form must not leak through")
 	assert.Contains(t, out, "add -- "+agentsPermsRelPath, "would-be git add shellout missing")
-	assert.NotContains(t, out, frozenSettingsRelPath, "the frozen settings must not be staged")
 	assert.Contains(t, out, "feat(agents,perms): claude allow add 1 bash rule", "would-be commit subject missing")
 }
 
@@ -434,7 +408,6 @@ func TestClaudePerms_CobraWiring(t *testing.T) {
 
 	require.Error(t, run("allow", "remove", "--force", "--read", "secret.txt"),
 		"remove has no --force flag")
-	assertFrozenUntouched(t, configDir)
 }
 
 // TestPermsFlags_ToOpsTrimsAndDropsEmpties — `--bash ,,foo, bar ` is

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Exercises shared_config/.claude/hooks/deny-review-in-workflow.py: feeds it
+# Exercises shared_config/.agents/hooks/deny-review-in-workflow.py: feeds it
 # PreToolUse Workflow payloads and asserts the permission decision.
 #   a fan-out review skill named anywhere in the call -> deny
 #   anything else                                     -> silent
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-HOOK="${HOOK_ROOT:-$SCRIPT_DIR/shared_config/.claude/hooks}/deny-review-in-workflow.py"
+HOOK="${HOOK_ROOT:-$SCRIPT_DIR/shared_config/.agents/hooks}/deny-review-in-workflow.py"
 
 . "$(cd "$(dirname "$0")" && pwd)/test_helpers.sh"
 
@@ -209,46 +209,25 @@ assert_eq "deny_within_read_cap" "deny" \
 # the real file rather than a quote is what makes a later edit that adds a
 # denied name fail here instead of at run time.
 #
-# The new tree is selected when SKILLS_ROOT names a directory other than the
-# baseline skills, with symlinks resolved on both sides. Its scripts are saved
-# workflows under WORKFLOWS_ROOT, which
-# defaults to shared_config/claude_new/workflows so that setting SKILLS_ROOT
-# alone finds them.
-BASELINE_SKILLS="$SCRIPT_DIR/shared_config/.claude/skills"
+# The scripts are saved workflows under WORKFLOWS_ROOT, which defaults to
+# shared_config/claude_new/workflows.
 WORKFLOWS_ROOT="${WORKFLOWS_ROOT:-$SCRIPT_DIR/shared_config/claude_new/workflows}"
-NEW_TREE=0
-if [[ -n "${SKILLS_ROOT:-}" && "$(cd "$SKILLS_ROOT" && pwd -P)" != "$(cd "$BASELINE_SKILLS" && pwd -P)" ]]; then
-  NEW_TREE=1
-fi
-REAL_SCRIPTS=("$SCRIPT_DIR/shared_config/.claude/workflows/review-roles.js")
-if ((NEW_TREE)); then
-  REAL_SCRIPTS+=("$WORKFLOWS_ROOT/review-roles.js")
-fi
-for REAL_SCRIPT in "${REAL_SCRIPTS[@]}"; do
-  [[ -f "$REAL_SCRIPT" ]] || {
-    echo "FAIL: real script missing at $REAL_SCRIPT"
-    exit 1
-  }
-  assert_eq "silent_real_review_roles_script $REAL_SCRIPT" "silent" \
-    "$(decision scriptPath "$REAL_SCRIPT")"
-done
+REAL_SCRIPT="$WORKFLOWS_ROOT/review-roles.js"
+[[ -f "$REAL_SCRIPT" ]] || {
+  echo "FAIL: real script missing at $REAL_SCRIPT"
+  exit 1
+}
+assert_eq "silent_real_review_roles_script $REAL_SCRIPT" "silent" \
+  "$(decision scriptPath "$REAL_SCRIPT")"
 assert_eq "silent_real_review_roles_by_name" "silent" \
   "$(decision name "review-roles")"
 
 # ---- Allow: work-on's real Step 2 script ----
 # A denied name added to one of its comments would kill Step 2. Feeding the
-# real script catches that here. The new tree keeps it as the saved workflow
+# real script catches that here. It is the saved workflow
 # WORKFLOWS_ROOT/work-on-validate.js, fed by its path and by its name resolved
-# under a .claude/workflows directory. The baseline keeps it as the javascript
-# fence in work-on/VALIDATION.md.
-WORK_ON_DIR="${SKILLS_ROOT:-$BASELINE_SKILLS}/work-on"
-VALIDATION_MD="$WORK_ON_DIR/VALIDATION.md"
-if ((NEW_TREE)); then
-  WOV_SCRIPT="$WORKFLOWS_ROOT/work-on-validate.js"
-else
-  WOV_SCRIPT="$FIXTURES/work-on-validate.js"
-  sed -n '/^```javascript$/,/^```$/p' "$VALIDATION_MD" | sed '1d;$d' >"$WOV_SCRIPT"
-fi
+# under a .claude/workflows directory.
+WOV_SCRIPT="$WORKFLOWS_ROOT/work-on-validate.js"
 [[ -s "$WOV_SCRIPT" ]] || {
   echo "FAIL: no work-on validation script at $WOV_SCRIPT"
   exit 1

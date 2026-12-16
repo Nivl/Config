@@ -10,7 +10,7 @@
 # one space-normalized line first, which removes the whole class of problem.
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-SKILL_DIR="${SKILLS_ROOT:-$SCRIPT_DIR/shared_config/.claude/skills}/open-ticket"
+SKILL_DIR="${SKILLS_ROOT:-$SCRIPT_DIR/shared_config/.agents/skills}/open-ticket"
 
 TEMPLATES_MD="$SKILL_DIR/TEMPLATES.md"
 CREATE_FIELDS_MD="$SKILL_DIR/CREATE-FIELDS.md"
@@ -19,7 +19,7 @@ DEDUP_MD="$SKILL_DIR/DEDUP-QUERIES.md"
 # Lives under work-on and is shared. open-ticket's Step 4 routes the Stats block's
 # impact count through it, so this suite asserts the half of that file open-ticket
 # depends on. work-on owns everything else in there.
-DB_QUERIES_MD="${SKILLS_ROOT:-$SCRIPT_DIR/shared_config/.claude/skills}/work-on/DB-QUERIES.md"
+DB_QUERIES_MD="${SKILLS_ROOT:-$SCRIPT_DIR/shared_config/.agents/skills}/work-on/DB-QUERIES.md"
 
 . "$(cd "$(dirname "$0")" && pwd)/test_helpers.sh"
 
@@ -415,7 +415,7 @@ for n in 0 1 2 3 4 5 6 7 8 9 10 11 12; do
 done
 
 # The loop above pins the numbers and not the titles. A comment in
-# shared_config/.claude/hooks/deny-review-in-workflow.py names Step 4 and Step 9 by number, so a
+# shared_config/.agents/hooks/deny-review-in-workflow.py names Step 4 and Step 9 by number, so a
 # retitle or a swap of either one leaves that comment asserting something false about this file
 # while every assertion above still passes. These two pin what each of those steps actually is.
 assert_line_count "sk_step_4_is_exploration" '^## Step 4: Explore the codebase$' 1 "$SKILL_MD"
@@ -477,13 +477,13 @@ assert_contains "sk_plan_file_carries_loser" "whichever half lost the disagreeme
 # human at the gate actually needs in its place.
 assert_contains "sk_plan_file_says_gated_off" "the reason they were gated off when they did not" "$SKILL_FLAT"
 
-# telemetryRules() in work-on/VALIDATION.md is the single copy of the rules the
-# probes follow. Restate them here and the two copies drift, then a run follows
-# whichever it read last. The pointer names that function and not the file,
-# because the absence-is-never-a-zero rule sits in triageRules() next door and
-# this skill states that one itself rather than pointing at it.
-assert_contains "sk_points_at_telemetry_rules" "telemetryRules()" "$SKILL_FLAT"
-assert_contains "sk_absence_rule_is_local" "triageRules()" "$SKILL_FLAT"
+# telemetry-rules.md in .agents/workflows/work-on-validate is the single copy of
+# the rules the probes follow. Restate them here and the two copies drift, then a
+# run follows whichever it read last. The absence-is-never-a-zero rule sits in
+# triage-rules.md next door, and this skill states that one itself rather than
+# pointing at it.
+assert_contains "sk_points_at_telemetry_rules" "telemetry-rules.md" "$SKILL_FLAT"
+assert_contains "sk_absence_rule_is_local" "triage-rules.md" "$SKILL_FLAT"
 
 # The five readers stay five. A conditional sixth row in that table falsifies the
 # count the inline-path paragraph asserts, on every feature request that never

@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
+	agentsync "github.com/Nivl/config/internal/agents/sync"
 	"github.com/Nivl/config/internal/appsetup"
 	"github.com/Nivl/config/internal/brew"
-	"github.com/Nivl/config/internal/claude/sync"
 	"github.com/Nivl/config/internal/configgen"
 	"github.com/Nivl/config/internal/dotfiles"
 	"github.com/Nivl/config/internal/dryrun"
@@ -45,12 +45,10 @@ func newSetupCmd(cfg *appConfig) *cobra.Command {
 	dryRun := cmd.Flags().Bool("dry-run", false,
 		"preview changes without applying them (also MELVIN_DRY_RUN env)")
 	agents := cmd.Flags().String("agents", "", "comma list of agents to sync: claude,codex,gemini (overrides MELVIN_AGENTS env, default claude,gemini,codex)")
-	legacyLayout := cmd.Flags().Bool("legacy-layout", false, "sync claude from the legacy shared_config/.claude layout")
 
 	cmd.RunE = func(cobraCmd *cobra.Command, _ []string) error {
 		p := setupParams{
-			personalArg:  resolveBoolAsString(cobraCmd, "personal", "PERSONAL_COMPUTER", *personal),
-			legacyLayout: *legacyLayout,
+			personalArg: resolveBoolAsString(cobraCmd, "personal", "PERSONAL_COMPUTER", *personal),
 		}
 		var err error
 		if p.mergeResolution, err = resolveString(cobraCmd, "merge-resolution", "CLAUDE_MERGE_RESOLUTION", *mergeResolution, nil); err != nil {
@@ -131,9 +129,6 @@ type setupParams struct {
 	// defaultAgents. Each agent other than claude is synced after it
 	// when its home dir exists.
 	agents []string
-	// legacyLayout syncs claude from shared_config/.claude instead of
-	// the new target.
-	legacyLayout bool
 }
 
 // brewPrefixFallback shells out to `brew --prefix` when
@@ -167,9 +162,8 @@ func warnIfGeneratedStale(cfg *appConfig, configDir string, w io.Writer) {
 //
 //	resolves user inputs (internal/userinput);
 //	installs packages (internal/packages + brew);
-//	runs the claude config sync (internal/agents/sync, or
-//	  internal/claude/sync with p.legacyLayout) when claude is in
-//	  p.agents;
+//	runs the claude config sync (internal/agents/sync) when claude
+//	  is in p.agents;
 //	warns when a generated agent file is stale (never fails);
 //	syncs each other agent in p.agents whose home dir exists
 //	  (internal/agents/sync);
@@ -247,9 +241,9 @@ func setupCmd(ctx context.Context, cfg *appConfig, p setupParams) error {
 	if len(agents) == 0 {
 		agents = slices.Clone(defaultAgents)
 	}
-	mode := sync.ModeCopy
+	mode := agentsync.ModeCopy
 	if personal {
-		mode = sync.ModeSymlink
+		mode = agentsync.ModeSymlink
 	}
 	if slices.Contains(agents, agentClaude) {
 		if err := syncAgent(ctx, cfg, agentRun{
@@ -258,7 +252,6 @@ func setupCmd(ctx context.Context, cfg *appConfig, p setupParams) error {
 			configDir:       configDir,
 			mergeResolution: p.mergeResolution,
 			mode:            mode,
-			legacyLayout:    p.legacyLayout,
 		}); err != nil {
 			return err
 		}
@@ -284,7 +277,6 @@ func setupCmd(ctx context.Context, cfg *appConfig, p setupParams) error {
 				configDir:       configDir,
 				mergeResolution: p.mergeResolution,
 				mode:            mode,
-				legacyLayout:    false,
 			}
 			if err := syncAgent(ctx, cfg, run); err != nil {
 				return fmt.Errorf("agents sync: %w", err)

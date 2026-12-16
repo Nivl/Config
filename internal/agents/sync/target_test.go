@@ -6,8 +6,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -107,7 +105,7 @@ func TestClaudeTarget_Items(t *testing.T) {
 	}, tg.Items)
 	assert.Equal(t, "/u/.claude", tg.HomeDir)
 	assert.Equal(t, "/u/.melvin/config/shared_config/.sync-state/claude", tg.StateDir)
-	assert.Equal(t, ClaudeLegacyTarget("/u/.melvin/config", "/u").StateDir, tg.LegacyStateDir)
+	assert.Equal(t, "/u/.melvin/config/shared_config/.claude/.sync-state", tg.LegacyStateDir)
 	assert.Equal(t, wantProtected(), tg.Protected)
 	require.NoError(t, tg.Validate())
 }
@@ -135,7 +133,6 @@ func TestGeminiTarget_Items(t *testing.T) {
 	assert.Equal(t, []string{"melvin-dev-kit"}, tg.Retired)
 	assert.Empty(t, CodexTarget("/c", "/u").Retired)
 	assert.Empty(t, ClaudeTarget("/c", "/u").Retired)
-	assert.Empty(t, ClaudeLegacyTarget("/c", "/u").Retired)
 	assert.Equal(t, "gemini", tg.Name)
 	assert.Equal(t, "/u/.gemini/config/plugins", tg.HomeDir)
 	assert.Equal(t, "/u/.melvin/config/shared_config/.sync-state/gemini", tg.StateDir)
@@ -146,7 +143,6 @@ func TestGeminiTarget_Items(t *testing.T) {
 	assert.True(t, tg.BackupInStateDir)
 	assert.False(t, CodexTarget("/c", "/u").BackupInStateDir)
 	assert.False(t, ClaudeTarget("/c", "/u").BackupInStateDir)
-	assert.False(t, ClaudeLegacyTarget("/c", "/u").BackupInStateDir)
 	require.NoError(t, tg.Validate())
 }
 
@@ -317,20 +313,19 @@ func newLayoutPath(rel string) string {
 // headSHA returns the fixture repo's HEAD.
 func headSHA(t *testing.T, dir string) string {
 	t.Helper()
-	p := state.PathsFor(ClaudeLegacyTarget(dir, dir))
+	p := state.PathsFor(ClaudeTarget(dir, dir))
 	sha, err := state.NewGit(p, dir).HeadSHA(context.Background())
 	require.NoError(t, err)
 	return sha
 }
 
-// seedHome makes home/.claude look like a legacy sync ran at sha1: the
-// legacy state records sha1 and the home holds the base content, with
-// a local edit to AGENTS.md.
+// seedHome makes home/.claude look like a sync of the old layout ran
+// at sha1: the old state dir records sha1 and the home holds the base
+// content, with a local edit to AGENTS.md.
 func seedHome(t *testing.T, config, home, sha1 string) {
 	t.Helper()
-	legacy := state.PathsFor(ClaudeLegacyTarget(config, home))
-	require.NoError(t, state.EnsureStateDir(legacy))
-	require.NoError(t, state.WriteLastSyncSHA(legacy, sha1))
+	legacy := state.PathsFor(ClaudeTarget(config, home)).LegacyLastSyncFile
+	writeFiles(t, filepath.Dir(legacy), map[string]string{filepath.Base(legacy): sha1 + "\n"})
 	base := claudeBase()
 	delete(base, "skills/alpha/SKILL.md")
 	delete(base, "workflows/w1.js")
@@ -401,103 +396,6 @@ func assertFile(t *testing.T, path, body string) {
 	got, err := os.ReadFile(path)
 	require.NoError(t, err)
 	assert.Equal(t, body, string(got))
-}
-
-// TestClaudeTarget_ParityOnFixtureHome syncs two identical fixture
-// homes, one with the legacy target and one with the new target, from
-// repos that carry the same content in both layouts. Both runs must
-// leave the same home tree, link targets aside. The cases are a first
-// sync and a home the legacy target synced at sha1, in both modes. In
-// symlink mode the one intended difference is the linked dirs, which
-// the new target links per entry and the legacy one whole. Those lines
-// are compared apart.
-func TestClaudeTarget_ParityOnFixtureHome(t *testing.T) {
-	cases := []struct {
-		name   string
-		mode   Mode
-		seeded bool
-	}{
-		{"copy_first_sync", ModeCopy, false},
-		{"copy_after_legacy_sync", ModeCopy, true},
-		{"symlink_first_sync", ModeSymlink, false},
-		{"symlink_after_legacy_sync", ModeSymlink, true},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			trees := make([]string, 0, 2)
-			skips := make([]bool, 0, 2)
-			for _, build := range []func(config, home string) Target{ClaudeLegacyTarget, ClaudeTarget} {
-				config, home, sha1 := newClaudeFixture(t)
-				if tc.seeded {
-					seedHome(t, config, home, sha1)
-				}
-				summary, _ := runSync(t, build(config, home), tc.mode, "keep-local")
-				trees = append(trees, dumpHome(t, home))
-				skips = append(skips, summary.HadSkips)
-			}
-			assert.Equal(t, skips[0], skips[1])
-			if tc.mode == ModeCopy {
-				assert.Equal(t, trees[0], trees[1])
-				return
-			}
-			legacyRest, legacyLinked := splitLinkedDirs(trees[0])
-			newRest, newLinked := splitLinkedDirs(trees[1])
-			assert.Equal(t, legacyRest, newRest)
-			assert.Equal(t, "l skills\nl workflows\n", legacyLinked)
-			assert.Equal(t, "d skills\nl skills/alpha\nl skills/beta\nd workflows\nl workflows/w1.js\n", newLinked)
-		})
-	}
-}
-
-// splitLinkedDirs splits a dumpHome tree into the lines outside the
-// skills and workflows dirs and the lines for those two dirs.
-func splitLinkedDirs(tree string) (rest, linked string) {
-	var restB, linkedB strings.Builder
-	for _, line := range strings.SplitAfter(tree, "\n") {
-		_, name, _ := strings.Cut(line, " ")
-		if strings.HasPrefix(name, "skills") || strings.HasPrefix(name, "workflows") {
-			linkedB.WriteString(line)
-		} else {
-			restB.WriteString(line)
-		}
-	}
-	return restB.String(), linkedB.String()
-}
-
-// backupStampRE matches the timestamp in a "<name>.<stamp>.bkp" backup.
-var backupStampRE = regexp.MustCompile(`\.\d{14}\.bkp`)
-
-// dumpHome renders every entry under home/.claude, one line each: a
-// dir, a file with its quoted bytes, or a link without its target.
-// Backup timestamps are normalized.
-func dumpHome(t *testing.T, home string) string {
-	t.Helper()
-	var b strings.Builder
-	root := filepath.Join(home, ".claude")
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
-		switch {
-		case d.Type()&fs.ModeSymlink != 0:
-			b.WriteString("l " + rel + "\n")
-		case d.IsDir():
-			b.WriteString("d " + rel + "\n")
-		default:
-			body, err := os.ReadFile(path)
-			if err != nil {
-				return err
-			}
-			b.WriteString("f " + rel + " " + strconv.Quote(string(body)) + "\n")
-		}
-		return nil
-	})
-	require.NoError(t, err)
-	return backupStampRE.ReplaceAllString(b.String(), ".<STAMP>.bkp")
 }
 
 // TestCodexSymlinkSync_KeepsForeignEntries runs Codex in symlink mode
@@ -597,23 +495,6 @@ func TestCodexSync_BacksUpCollisionOnceSynced(t *testing.T) {
 	require.Len(t, backups, 1)
 	assertFile(t, backups[0], "older repo copy\n")
 	assert.Contains(t, out, "codex: backed up "+collision+" to ")
-}
-
-// TestClaudeLegacy_CollisionStillDeleted pins the legacy target to its
-// replace-without-backup behavior on a first sync.
-func TestClaudeLegacy_CollisionStillDeleted(t *testing.T) {
-	config, home, _ := newClaudeFixture(t)
-	tg := ClaudeLegacyTarget(config, home)
-	collision := filepath.Join(home, ".claude", "skills", "alpha")
-	writeFiles(t, collision, map[string]string{"SKILL.md": "mine\n"})
-
-	_, out := runSync(t, tg, ModeCopy, "keep-local")
-
-	_, err := os.Readlink(collision)
-	require.NoError(t, err)
-	_, err = os.Stat(filepath.Join(tg.StateDir, "backup"))
-	assert.True(t, os.IsNotExist(err))
-	assert.NotContains(t, out, "backed up")
 }
 
 // TestMergeDir_NeverOpensProtectedDir puts an unreadable dir with a

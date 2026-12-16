@@ -77,7 +77,8 @@ type realGit struct {
 // baseRef returns the SHA and the repo path that hold rel's merge
 // base. The target's own last-sync-commit wins. Without one, an item
 // with a LegacyRepoRel uses the legacy state dir's SHA at its legacy
-// path. sha is "" when rel has no base.
+// path. git reads that path at that SHA, so the base resolves after
+// the path is gone from HEAD. sha is "" when rel has no base.
 func (g *realGit) baseRef(rel string) (sha, repoPath string, err error) {
 	sha, err = ReadLastSyncSHA(g.paths)
 	if err != nil {

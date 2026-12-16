@@ -19,12 +19,8 @@ var ErrHomeLinksIntoRepo = errors.New("home path is a symlink into the config re
 // below t.Home are checked. The item paths themselves are not, since
 // symlink mode makes each of them a link into the repo, and
 // LinkDirEntries already replaces a linked dir that is a whole-dir
-// link. A symlink that resolves outside the repo is allowed. A Legacy
-// target is not checked, so it keeps its behavior.
+// link. A symlink that resolves outside the repo is allowed.
 func checkRepoLinkedHome(t Target) error {
-	if t.Legacy {
-		return nil
-	}
 	if err := checkLinks(t.ConfigDir, guardedHomePaths(t)); err != nil {
 		return fmt.Errorf("%s: %w", t.Name, err)
 	}
@@ -159,12 +155,8 @@ var ErrHomeLinksOutsideRepo = errors.New("home path is a symlink outside the con
 // KindLinkedDir item is a symlink that resolves outside t.ConfigDir. A
 // symlink into the repo passes here. checkRepoLinkedHome and
 // unlinkRepoDirLink handle it. A KindDirLink item is not checked,
-// because the sync moves that link aside without following it. A
-// Legacy target is not checked, so it keeps its behavior.
+// because the sync moves that link aside without following it.
 func checkOutsideLinkedHome(t Target) error {
-	if t.Legacy {
-		return nil
-	}
 	var paths []string
 	for _, it := range t.Items {
 		if it.Kind == KindLinkedDir {

@@ -48,3 +48,47 @@ mv ~/.melvin/config/shared_config/.sync-state/gemini/backup/<stamp>/.agents/skil
 
 Undoing this alone brings back the duplicate skills in Antigravity. To return to the state before the Gemini
 cutover, also run the steps above.
+
+## Codex (Task 8.2)
+
+Before the real sync, the current `~/.codex/AGENTS.md` is copied to
+`~/.melvin/config/shared_config/.sync-state/codex/pre-cutover/AGENTS.md`, since the sync replaces it without
+a backup. The sync itself backs up `config.toml` and `hooks.json` beside each file as
+`<name>.<YYYYMMDDHHMMSS>.bkp` (mode 0600), and moves the 6 old files in `~/.codex/agents/` to
+`~/.melvin/config/shared_config/.sync-state/codex/backup/<stamp>/.codex/agents/`. `~/.codex/claude-migration`
+is not touched and stays on disk until Task 5.
+
+To undo, with `<stamp>` values from the sync's output:
+
+1. Restore the two config files:
+
+   ```
+   cp ~/.codex/config.toml.<stamp>.bkp ~/.codex/config.toml
+   cp ~/.codex/hooks.json.<stamp>.bkp ~/.codex/hooks.json
+   ```
+
+2. Restore `AGENTS.md`:
+
+   ```
+   cp ~/.melvin/config/shared_config/.sync-state/codex/pre-cutover/AGENTS.md ~/.codex/AGENTS.md
+   ```
+
+3. Put the old agent files back. For each of in-depth-review-role-lite, in-depth-review-role,
+   pr-review-approach-proposer, pr-review-finder-ghstyle, pr-review-nuanced-judge and review-scorer:
+
+   ```
+   /bin/rm ~/.codex/agents/review-scorer.toml
+   mv ~/.melvin/config/shared_config/.sync-state/codex/backup/<stamp>/.codex/agents/review-scorer.toml ~/.codex/agents/
+   ```
+
+4. Remove what the sync added:
+
+   ```
+   /bin/rm -r ~/.codex/workflows
+   /bin/rm ~/.codex/rules/melvin.rules
+   /bin/rm ~/.melvin/config/shared_config/.sync-state/codex/last-sync-commit
+   ```
+
+5. Re-trust the hooks in Codex (`/hooks`), since trust is keyed by position.
+
+`~/.agents/skills` is shared with Gemini. To point it back at the Codex port, see the Gemini follow-up section.

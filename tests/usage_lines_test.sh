@@ -115,6 +115,12 @@ assert_eq "silent_unknown_tag" "" "$(run Workflow iter9)"
 STR_OUT="$(jq -nc --arg tp "$FIX/$SESSION.jsonl" --arg sid "$SESSION" '{session_id:$sid, transcript_path:$tp, tool_name:"Workflow", tool_input:{args:"{\"tag\": \"iter1\"}"}}' | python3 "$HOOK" | ctx)"
 assert_contains "string_args_parsed" "usage kind=review-roles inst=1 role=2" "$STR_OUT"
 
+# ---- An agent without usage_lines gets nothing. The pre-hooklib copy takes no --agent flag. ----
+if grep -q hooklib "$HOOK"; then
+  CODEX_OUT="$(jq -nc --arg tp "$FIX/$SESSION.jsonl" --arg sid "$SESSION" '{session_id:$sid, transcript_path:$tp, tool_name:"Workflow", tool_input:{args:{tag:"iter1"}}}' | python3 "$HOOK" --agent codex)"
+  assert_eq "silent_without_usage_lines_capability" "" "$CODEX_OUT"
+fi
+
 # ---- No marker: lines come back as context, filtered by tag ----
 OUT="$(run Workflow iter1 | ctx)"
 assert_contains "ctx_has_inst1" "usage kind=review-roles inst=1 role=2 attempt=1 tag=iter1 target=15 id=aaaa1111" "$OUT"

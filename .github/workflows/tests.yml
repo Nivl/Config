@@ -109,6 +109,28 @@ jobs:
       - name: Run claude-frozen test
         run: bash tests/claude_frozen_test.sh
 
+  agents-limits:
+    name: agents size-limit test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Run agents-limits test
+        run: bash tests/agents_limits_test.sh
+
+  agents-no-secrets:
+    name: agents no-secrets test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Run agents-no-secrets test
+        run: bash tests/agents_no_secrets_test.sh
+
   # ubuntu, unlike the hook tests above. This one is bash plus tr and grep with
   # no zsh, no brew and no darwin build tag, so it behaves identically and
   # Linux minutes bill at a tenth the rate.

@@ -233,7 +233,7 @@ proposer or judge means the stage did NOT run (report `approach stage did not ru
 never treat silence as "no approach findings" or post an unjudged proposal. A run that aborted
 in Step 2 for no fan-out never reaches this stage. Launch neither agent.
 
-The judge runs at a higher effort than the proposer, because the debate is genuine judgment and
+The judge runs at a higher tier or effort than the proposer, because the debate is genuine judgment and
 proposing is recall. Your references page names both tiers. See [APPROACH.md](APPROACH.md)
 for the full debate protocol (up to 3 rounds, a worked example), the dedup rule against
 `merged_all`, the tagging rule, and both sub-agents' exact prompts.
@@ -285,7 +285,9 @@ before. No file is written and there is no pause.
 
 Write `pr-review-<PR>-comments.md` in your scratch directory, tell the user the path plus a one-line tally,
 and ask the user to approve all, keep a subset, or decline all. Then stop and wait for their answer. Your
-references page says how your agent stops. See
+references page says how your agent stops. Approval is the user's answer in this run, given after
+this run wrote the file. A file left by an earlier run, or an answer that is not approve / subset /
+decline, is not approval. Ask again. See
 [POST-BODY.md](POST-BODY.md)'s "Step 3c.7 file format" section for the exact block format, the
 divider, and how each response is handled.
 

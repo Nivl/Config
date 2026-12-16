@@ -245,7 +245,7 @@ inline" subsection) and re-issue the call. Do not silently drop findings.
 
 This is the only PR review this skill writes, and the only other writes it may make are the
 opt-in in-progress comment (Step 0.7) and its deletion (Step 3e) — see the orchestrator
-SKILL.md's Constraints section for the exact posting conditions.
+[CONSTRAINTS.md](CONSTRAINTS.md) for the exact posting conditions.
 
 ## Step 3c.7 file format: the human-review gate
 

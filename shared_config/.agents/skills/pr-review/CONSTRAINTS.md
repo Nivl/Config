@@ -42,8 +42,8 @@ behind them. It never relaxes one.
   never saw them, which is the measured defect the workflow exists to fix.
   Do not use only one source. Both prompt structures contribute, and dropping gh-style also
   drops Discussion Context. The pool is deliberately asymmetric in SOURCE, uniform in tier. Do
-  not "balance" the sources back to 2 + 2, and do not add a third in-depth instance (see the
-  overview).
+  not "balance" the sources back to 2 + 2, and do not add a third in-depth instance (see
+  [STEP-1-LAUNCH.md](STEP-1-LAUNCH.md)).
 - **Comment-punctuation findings are in scope but low priority.** The sub-skills flag comments
   the diff adds or edits that join clauses with ` - ` (space-hyphen-space) or a sentence-splitting
   `:`, per AGENTS.md. These are `suggestion`-severity: keep them if they survive the threshold,

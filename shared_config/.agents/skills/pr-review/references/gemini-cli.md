@@ -25,6 +25,10 @@ The Step 0 item 4 abort fires, before item 7 can post a comment, when any of the
   hook denies a workflow that names this skill, and a subagent that runs the batch nests the
   dispatch SKILL.md forbids.
 
+`agent-tools/gemini-cli.md` names no signal that marks a subagent. Treat yourself as one when your
+task came from another agent's prompt rather than from the user, or when a persona from
+`~/.melvin/config/shared_config/.gemini/personas/` was prepended to it. When you cannot tell, abort.
+
 In each case run nothing and post nothing. Tell the user to re-run from the main session. Do not
 fall back to spawning `in-depth-review` or its roles one by one with `invoke_subagent`. The reason
 in STEP-1-LAUNCH.md applies here too.
@@ -82,7 +86,8 @@ The shell working directory does not persist between `run_command` calls. Pass `
 
 The file is `/tmp/agy/pr-review-<PR>-comments.md`. Ask with `ask_question`, giving the path and
 the tally, and wait for the answer. Post nothing until it arrives. A run with no user to answer
-ends at the file with nothing posted.
+ends at the file with nothing posted. If `ask_question` errors or returns no answer, treat it as
+decline.
 
 ## Step 4: the Spend block
 

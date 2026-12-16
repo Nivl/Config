@@ -196,7 +196,7 @@ func TestSetup_FlagWinsOverEnv(t *testing.T) {
 
 	assert.Empty(t, rec.legacyPaths)
 	assert.Equal(t, []string{"codex"}, rec.names())
-	assert.Contains(t, stderr.String(), "claude: not in MELVIN_AGENTS, skipping the Claude sync")
+	assert.Contains(t, stderr.String(), "claude: not in --agents (codex), skipping the legacy Claude sync. Add claude to --agents to run it.\n")
 }
 
 // TestSetup_MissingHomeSkipped lists every agent on a home with no
@@ -408,4 +408,127 @@ func TestParseAgents(t *testing.T) {
 
 	_, err = parseAgents([]string{" , "})
 	require.Error(t, err)
+}
+
+// TestSetup_SkipNoteNamesEnv checks that the note for a list without
+// claude names MELVIN_AGENTS when the list came from there.
+func TestSetup_SkipNoteNamesEnv(t *testing.T) {
+	clearSetupEnv(t)
+	t.Setenv("MELVIN_AGENTS", "gemini")
+	f := makeOrchestrationFixture(t)
+	var rec syncRecorder
+	rec.install(f.cfg)
+	var stderr bytes.Buffer
+	f.cfg.streams.Err = &stderr
+
+	require.NoError(t, runSetupRunE(t, f))
+
+	assert.Empty(t, rec.legacyPaths)
+	assert.Contains(t, stderr.String(), "claude: not in MELVIN_AGENTS (gemini), skipping the legacy Claude sync. Add claude to MELVIN_AGENTS to run it.\n")
+}
+
+// repoSnapshot renders every entry under root with its mode, mtime,
+// bytes or link target.
+func repoSnapshot(t *testing.T, root string) string {
+	t.Helper()
+	var b strings.Builder
+	err := filepath.Walk(root, func(path string, info os.FileInfo, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		line := rel + " " + info.Mode().String() + " " + info.ModTime().String()
+		switch {
+		case info.Mode()&os.ModeSymlink != 0:
+			link, err := os.Readlink(path)
+			if err != nil {
+				return err
+			}
+			line += " -> " + link
+		case info.Mode().IsRegular():
+			body, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			line += " " + string(body)
+		}
+		b.WriteString(line + "\n")
+		return nil
+	})
+	require.NoError(t, err)
+	return b.String()
+}
+
+// TestAgentsSync_ExtraWritePathsLinkedIntoRepo links the parent of an
+// extra write path into the config repo: ~/.gemini/antigravity-cli for
+// Gemini's settings.json, and ~/.codex for Codex's config.toml and
+// hooks.json. The sync errors before the engine runs and before any
+// write, and the repo tree is unchanged.
+func TestAgentsSync_ExtraWritePathsLinkedIntoRepo(t *testing.T) {
+	cases := map[string]struct {
+		agent, linkRel, toRel string
+	}{
+		"gemini settings dir": {agent: "gemini", linkRel: ".gemini/antigravity-cli", toRel: "shared_config/.gemini"},
+		"codex home":          {agent: "codex", linkRel: ".codex", toRel: "shared_config/.codex"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			cfg, rec, _, home := newAgentsSyncFixture(t)
+			mkdirs(t, home, ".gemini")
+			copyRepoFiles(t, cfg.configDir, append(codexManagedFiles, "shared_config/.gemini/settings.managed.json")...)
+			link := filepath.Join(home, filepath.FromSlash(c.linkRel))
+			require.NoError(t, os.Symlink(filepath.Join(cfg.configDir, filepath.FromSlash(c.toRel)), link))
+			before := repoSnapshot(t, cfg.configDir)
+
+			err := runAgentsSync(cfg, "--agent", c.agent)
+
+			require.ErrorIs(t, err, agentsync.ErrHomeLinksIntoRepo)
+			assert.Contains(t, err.Error(), link)
+			assert.Empty(t, rec.targets, "the engine must not run")
+			assert.Equal(t, before, repoSnapshot(t, cfg.configDir))
+		})
+	}
+}
+
+// TestAgentsSync_GatedSkipsExtraWrites has the engine report that it
+// stopped at an activation gate. Neither Codex file nor the Gemini
+// settings are written, and one line per agent says so.
+func TestAgentsSync_GatedSkipsExtraWrites(t *testing.T) {
+	cfg, rec, stderr, home := newAgentsSyncFixture(t)
+	cfg.newAgentSync = func(_ context.Context, tg agentsync.Target, _ agentsync.Options) (agentsync.Summary, error) {
+		rec.targets = append(rec.targets, tg)
+		return agentsync.Summary{HadSkips: false, Gated: true}, nil
+	}
+	mkdirs(t, home, ".codex", ".gemini")
+	geminiManaged := filepath.Join(cfg.configDir, "shared_config", ".gemini", "settings.managed.json")
+	require.NoError(t, os.MkdirAll(filepath.Dir(geminiManaged), 0o755))
+	require.NoError(t, os.WriteFile(geminiManaged, []byte(`{"permissions":{"allow":["command(git status)"]}}`+"\n"), 0o644))
+	copyRepoFiles(t, cfg.configDir, codexManagedFiles...)
+
+	require.NoError(t, runAgentsSync(cfg, "--agent", "codex", "--agent", "gemini"))
+
+	assert.Equal(t, []string{"codex", "gemini"}, rec.names())
+	for _, p := range []string{".codex/config.toml", ".codex/hooks.json", ".gemini/antigravity-cli/settings.json"} {
+		_, err := os.Lstat(filepath.Join(home, filepath.FromSlash(p)))
+		require.ErrorIs(t, err, os.ErrNotExist, p)
+	}
+	assert.Equal(t, 1, strings.Count(stderr.String(), "codex: sync stopped at a gate, skipping the writes to "))
+	assert.Equal(t, 1, strings.Count(stderr.String(), "gemini: sync stopped at a gate, skipping the writes to "))
+	assert.NotContains(t, stderr.String(), agentsync.CodexHooksRetrust)
+}
+
+// TestAgentsSync_NewLayoutWithCommaAgentList checks that --new-layout
+// reads the parsed --agent list, so --agent claude,codex is accepted
+// and runs the new Claude target.
+func TestAgentsSync_NewLayoutWithCommaAgentList(t *testing.T) {
+	cfg, rec, _, home := newAgentsSyncFixture(t)
+
+	require.NoError(t, runAgentsSync(cfg, "--agent", "claude,codex", "--new-layout"))
+
+	assert.Empty(t, rec.legacyPaths)
+	require.Len(t, rec.targets, 1, "codex is skipped, its home dir is missing")
+	assert.Equal(t, agentsync.ClaudeTarget(cfg.configDir, home), rec.targets[0])
 }

@@ -188,19 +188,29 @@ func resolveString(cmd *cobra.Command, flagName, envName, flagValue string, fall
 
 // resolveAgents resolves the agent list of setup and `agents sync`:
 // the --agents flag, else MELVIN_AGENTS, else defaultAgents. The value
-// is a comma list parsed by parseAgents.
-func resolveAgents(cmd *cobra.Command, flagValue string) ([]string, error) {
+// is a comma list parsed by parseAgents. source names where the list
+// came from ("--agents", "MELVIN_AGENTS" or "the default"), for notes
+// that tell the user what to change.
+func resolveAgents(cmd *cobra.Command, flagValue string) (agents []string, source string, err error) {
+	switch {
+	case cmd.Flag("agents").Changed && flagValue != "":
+		source = "--agents"
+	case os.Getenv("MELVIN_AGENTS") != "":
+		source = "MELVIN_AGENTS"
+	default:
+		source = "the default"
+	}
 	raw, err := resolveString(cmd, "agents", "MELVIN_AGENTS", flagValue, func() (string, error) {
 		return defaultAgents, nil
 	})
 	if err != nil {
-		return nil, fmt.Errorf("resolve agents flag: %w", err)
+		return nil, "", fmt.Errorf("resolve agents flag: %w", err)
 	}
-	agents, err := parseAgents([]string{raw})
+	agents, err = parseAgents([]string{raw})
 	if err != nil {
-		return nil, fmt.Errorf("parse agents %q: %w", raw, err)
+		return nil, "", fmt.Errorf("parse agents %q from %s: %w", raw, source, err)
 	}
-	return agents, nil
+	return agents, source, nil
 }
 
 // newVersionCmd builds the `melvin-config version` subcommand.

@@ -110,7 +110,7 @@ func Sync(ctx context.Context, t Target, opts Options) (Summary, error) {
 	// Gate 1: git binary present.
 	if _, err := exec.LookPath("git"); err != nil {
 		fmt.Fprintf(out, "%s: git not found, skipping\n", t.Label()) //nolint:errcheck // progress output to io.Writer
-		return Summary{}, nil                                        //nolint:nilerr // missing git is an activation gate, not a propagated error
+		return Summary{Gated: true}, nil                             //nolint:nilerr // missing git is an activation gate, not a propagated error
 	}
 
 	// Gate 2: every item's repo parent dir exists. It runs per item
@@ -121,7 +121,7 @@ func Sync(ctx context.Context, t Target, opts Options) (Summary, error) {
 		info, err := os.Stat(dir)
 		if err != nil || !info.IsDir() {
 			fmt.Fprintf(out, "%s: %s does not exist, skipping\n", t.Label(), dir) //nolint:errcheck // progress output to io.Writer
-			return Summary{}, nil                                                 //nolint:nilerr // a missing repo dir is an activation gate, not a propagated error
+			return Summary{Gated: true}, nil                                      //nolint:nilerr // a missing repo dir is an activation gate, not a propagated error
 		}
 	}
 

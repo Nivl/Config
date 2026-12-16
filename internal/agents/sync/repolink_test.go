@@ -208,3 +208,72 @@ func TestTargets_DoNotInstallPermissionGaps(t *testing.T) {
 		}
 	}
 }
+
+// TestSync_GateSetsGated checks that a missing item repo dir stops the
+// run with Gated set and nothing written to the home dir.
+func TestSync_GateSetsGated(t *testing.T) {
+	tg, home := newCodexFixture(t)
+	require.NoError(t, os.RemoveAll(filepath.Join(tg.ConfigDir, "shared_config", ".agents")))
+
+	var buf bytes.Buffer
+	reporter := dryrun.NewNullReporter()
+	summary, err := Sync(context.Background(), tg, Options{
+		Out:      &buf,
+		Prompter: prompt.NewPrompter(state.PathsFor(tg), strings.NewReader(""), &buf, "skip", false, reporter),
+		NewGit:   nil,
+		Reporter: reporter,
+		Mode:     ModeCopy,
+		DryRun:   false,
+	})
+
+	require.NoError(t, err)
+	assert.True(t, summary.Gated)
+	assert.Contains(t, buf.String(), "codex: ")
+	_, err = os.Lstat(home)
+	require.ErrorIs(t, err, os.ErrNotExist)
+}
+
+// TestCheckRepoLinkedPaths_DanglingLinkAcrossAliases puts a dangling
+// link under home whose target is a missing path inside the repo. The
+// repo and the link text name the same dir through different paths,
+// one through an alias symlink and one in real form, as /tmp and
+// /private/tmp do on macOS. Both directions must be refused.
+func TestCheckRepoLinkedPaths_DanglingLinkAcrossAliases(t *testing.T) {
+	realRoot, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	alias := filepath.Join(t.TempDir(), "alias")
+	require.NoError(t, os.Symlink(realRoot, alias))
+	require.NoError(t, os.MkdirAll(filepath.Join(realRoot, "config", "shared_config"), 0o755))
+	home := filepath.Join(realRoot, "home")
+	require.NoError(t, os.MkdirAll(home, 0o755))
+
+	cases := map[string]struct{ configDir, linkText string }{
+		"repo real, link via alias": {
+			configDir: filepath.Join(realRoot, "config"),
+			linkText:  filepath.Join(alias, "config", "shared_config", "missing", "deeper"),
+		},
+		"repo via alias, link real": {
+			configDir: filepath.Join(alias, "config"),
+			linkText:  filepath.Join(realRoot, "config", "shared_config", "missing", "deeper"),
+		},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			link := filepath.Join(home, ".codex")
+			require.NoError(t, os.RemoveAll(link))
+			require.NoError(t, os.Symlink(c.linkText, link))
+
+			err := CheckRepoLinkedPaths(c.configDir, home, filepath.Join(link, "config.toml"))
+
+			require.ErrorIs(t, err, ErrHomeLinksIntoRepo)
+			assert.Contains(t, err.Error(), link)
+		})
+	}
+
+	t.Run("dangling link outside the repo", func(t *testing.T) {
+		link := filepath.Join(home, ".codex")
+		require.NoError(t, os.RemoveAll(link))
+		require.NoError(t, os.Symlink(filepath.Join(alias, "elsewhere", "missing"), link))
+		require.NoError(t, CheckRepoLinkedPaths(filepath.Join(realRoot, "config"), home, filepath.Join(link, "config.toml")))
+	})
+}

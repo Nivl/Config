@@ -106,11 +106,11 @@ used only with --agent claude --new-layout.`,
 			if p.agents, err = parseAgents(*agentFlag); err != nil {
 				return fmt.Errorf("parse --agent: %w", err)
 			}
-		} else if p.agents, err = resolveAgents(cobraCmd, *agentsFlag); err != nil {
+		} else if p.agents, _, err = resolveAgents(cobraCmd, *agentsFlag); err != nil {
 			return err
 		}
 		p.newLayout = *newLayout
-		if p.newLayout && !slices.Contains(*agentFlag, agentClaude) {
+		if p.newLayout && (!cobraCmd.Flag("agent").Changed || !slices.Contains(p.agents, agentClaude)) {
 			return errNewLayoutNeedsClaude
 		}
 		if p.personal, err = resolveBool(cobraCmd, "personal", "PERSONAL_COMPUTER", *personal, nil); err != nil {
@@ -201,7 +201,10 @@ func dirExists(path string) bool {
 // legacy sync through cfg.newClaudeSync. Every other run goes through
 // cfg.newAgentSync, then writes the files that are not sync items:
 // Codex's config.toml and hooks.json, and Antigravity's settings.json.
-// Progress, prompts and notes go to stderr.
+// Those paths are checked with agentsync.CheckRepoLinkedPaths before
+// the engine runs, and skipped with a note when the engine stopped at
+// an activation gate (Summary.Gated). Progress, prompts and notes go
+// to stderr.
 func syncAgent(ctx context.Context, cfg *appConfig, r agentRun) error {
 	stderr := cfg.streams.Err
 	if r.name == agentClaude && !r.newLayout {
@@ -237,8 +240,25 @@ func syncAgent(ctx context.Context, cfg *appConfig, r agentRun) error {
 	default:
 		return fmt.Errorf("sync agent: %q is not one of %v", r.name, knownAgents)
 	}
+	codexConfig := filepath.Join(r.home, ".codex", "config.toml")
+	codexHooks := filepath.Join(r.home, ".codex", "hooks.json")
+	geminiSettings := agentsync.GeminiSettingsPath(r.home)
+	// The writes after the engine are not items, so the engine's own
+	// repo-link check does not see them. Check them before anything
+	// is written, the engine run included.
+	var extra []string
+	switch r.name {
+	case agentCodex:
+		extra = []string{codexConfig, codexHooks}
+	case agentGemini:
+		extra = []string{geminiSettings}
+	}
+	if err := agentsync.CheckRepoLinkedPaths(r.configDir, r.home, extra...); err != nil {
+		return fmt.Errorf("%s: check write paths: %w", r.name, err)
+	}
+
 	paths := state.PathsFor(t)
-	_, err := cfg.newAgentSync(ctx, t, agentsync.Options{
+	summary, err := cfg.newAgentSync(ctx, t, agentsync.Options{
 		Out:      stderr,
 		Prompter: prompt.NewPrompter(paths, cfg.streams.In, stderr, r.mergeResolution, cfg.dryRun, cfg.reporter),
 		NewGit:   nil,
@@ -249,6 +269,10 @@ func syncAgent(ctx context.Context, cfg *appConfig, r agentRun) error {
 	if err != nil {
 		return fmt.Errorf("%s sync: %w", r.name, err)
 	}
+	if summary.Gated && len(extra) > 0 {
+		_, _ = fmt.Fprintf(stderr, "%s: sync stopped at a gate, skipping the writes to %s\n", r.name, strings.Join(extra, ", "))
+		return nil
+	}
 
 	opts := agentsync.UpsertOpts{Reporter: cfg.reporter, Out: stderr, DryRun: cfg.dryRun}
 	sharedDir := filepath.Join(r.configDir, "shared_config")
@@ -258,14 +282,14 @@ func syncAgent(ctx context.Context, cfg *appConfig, r agentRun) error {
 		if err != nil {
 			return err
 		}
-		if err := agentsync.CodexConfig(filepath.Join(r.home, ".codex", "config.toml"), managed, opts); err != nil {
+		if err := agentsync.CodexConfig(codexConfig, managed, opts); err != nil {
 			return fmt.Errorf("codex config: %w", err)
 		}
 		hooks, err := readSource(sharedDir, ".codex/hooks.managed.json")
 		if err != nil {
 			return err
 		}
-		if err := agentsync.CodexHooks(filepath.Join(r.home, ".codex", "hooks.json"), hooks, r.home, opts, stderr); err != nil {
+		if err := agentsync.CodexHooks(codexHooks, hooks, r.home, opts, stderr); err != nil {
 			return fmt.Errorf("codex hooks: %w", err)
 		}
 	case agentGemini:
@@ -273,7 +297,7 @@ func syncAgent(ctx context.Context, cfg *appConfig, r agentRun) error {
 		if err != nil {
 			return err
 		}
-		if err := agentsync.GeminiSettings(agentsync.GeminiSettingsPath(r.home), managed, t.StateDir, opts); err != nil {
+		if err := agentsync.GeminiSettings(geminiSettings, managed, t.StateDir, opts); err != nil {
 			return fmt.Errorf("gemini settings: %w", err)
 		}
 	}

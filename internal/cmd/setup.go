@@ -80,7 +80,7 @@ func newSetupCmd(cfg *appConfig) *cobra.Command {
 		if p.gitHost, err = resolveString(cobraCmd, "git-host", "GIT_HOST", *gitHost, nil); err != nil {
 			return fmt.Errorf("resolve git-host flag: %w", err)
 		}
-		if p.agents, err = resolveAgents(cobraCmd, *agents); err != nil {
+		if p.agents, p.agentsSource, err = resolveAgents(cobraCmd, *agents); err != nil {
 			return err
 		}
 		resolvedDryRun, err := resolveBool(cobraCmd, "dry-run", "MELVIN_DRY_RUN", *dryRun, nil)
@@ -123,6 +123,9 @@ type setupParams struct {
 	devRoot string
 	gitOrg  string
 	gitHost string
+	// agentsSource names where agents came from: "--agents",
+	// "MELVIN_AGENTS" or "the default". Empty means "the agent list".
+	agentsSource string
 	// agents is the resolved MELVIN_AGENTS list. nil means
 	// defaultAgents. claude means the legacy Claude sync. Each other
 	// agent is synced after it when its home dir exists.
@@ -262,7 +265,12 @@ func setupCmd(ctx context.Context, cfg *appConfig, p setupParams) error {
 			return fmt.Errorf("claude sync: %w", err)
 		}
 	} else {
-		_, _ = fmt.Fprintln(stderr, "claude: not in MELVIN_AGENTS, skipping the Claude sync")
+		source := p.agentsSource
+		if source == "" {
+			source = "the agent list"
+		}
+		_, _ = fmt.Fprintf(stderr, "claude: not in %s (%s), skipping the legacy Claude sync. Add claude to %s to run it.\n",
+			source, strings.Join(agents, ","), source)
 	}
 
 	// A stale generated file is a warning here, never a failure. CI and

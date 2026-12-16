@@ -5,9 +5,13 @@
 // hook.
 package sync
 
-// Summary is what Sync returns. HadSkips is true if any sub-merge
-// skipped a conflict — the orchestrator MUST NOT advance
-// last-sync-commit when this is true.
+// Summary is what Sync returns.
 type Summary struct {
+	// HadSkips is true if any sub-merge skipped a conflict. The
+	// orchestrator MUST NOT advance last-sync-commit when this is true.
 	HadSkips bool
+	// Gated is true when an activation gate stopped the run before any
+	// write: git is not on PATH, or an item's repo dir is missing.
+	// Callers skip the writes that follow a sync when it is set.
+	Gated bool
 }

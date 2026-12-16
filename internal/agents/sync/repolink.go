@@ -25,11 +25,40 @@ func checkRepoLinkedHome(t Target) error {
 	if t.Legacy {
 		return nil
 	}
-	repoRoots := []string{filepath.Clean(t.ConfigDir)}
-	if resolved, err := filepath.EvalSymlinks(t.ConfigDir); err == nil && resolved != repoRoots[0] {
+	if err := checkLinks(t.ConfigDir, guardedHomePaths(t)); err != nil {
+		return fmt.Errorf("%s: %w", t.Name, err)
+	}
+	return nil
+}
+
+// CheckRepoLinkedPaths refuses, with ErrHomeLinksIntoRepo, when any of
+// paths, or a parent of one, strictly below home, is a symlink that
+// resolves inside configDir, the repo root included. Callers run it on
+// every file they write outside a Target's items, before any write.
+func CheckRepoLinkedPaths(configDir, home string, paths ...string) error {
+	seen := map[string]bool{}
+	var guarded []string
+	for _, p := range paths {
+		for p = filepath.Clean(p); insideHome(home, p); p = filepath.Dir(p) {
+			if !seen[p] {
+				seen[p] = true
+				guarded = append(guarded, p)
+			}
+		}
+	}
+	sort.SliceStable(guarded, func(i, j int) bool { return len(guarded[i]) < len(guarded[j]) })
+	return checkLinks(configDir, guarded)
+}
+
+// checkLinks returns ErrHomeLinksIntoRepo for the first of paths that
+// is a symlink resolving inside configDir. The repo is compared in its
+// given and its real form, so /tmp and /private/tmp both match.
+func checkLinks(configDir string, paths []string) error {
+	repoRoots := []string{filepath.Clean(configDir)}
+	if resolved, err := filepath.EvalSymlinks(configDir); err == nil && resolved != repoRoots[0] {
 		repoRoots = append(repoRoots, resolved)
 	}
-	for _, p := range guardedHomePaths(t) {
+	for _, p := range paths {
 		info, err := os.Lstat(p)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
@@ -46,7 +75,7 @@ func checkRepoLinkedHome(t Target) error {
 		}
 		for _, root := range repoRoots {
 			if within(root, resolved) {
-				return fmt.Errorf("%s: %s -> %s: %w", t.Name, p, resolved, ErrHomeLinksIntoRepo)
+				return fmt.Errorf("%s -> %s: %w", p, resolved, ErrHomeLinksIntoRepo)
 			}
 		}
 	}
@@ -75,9 +104,10 @@ func guardedHomePaths(t Target) []string {
 	return out
 }
 
-// resolveLink returns where the symlink p leads. A link whose target
-// is missing is resolved by hand from its text, since MkdirAll would
-// create that target.
+// resolveLink returns where the symlink p leads, in real form. For a
+// link whose target is missing, which MkdirAll would create, the
+// deepest existing parent of the target is resolved and the rest is
+// appended, so the result compares against the repo's real form.
 func resolveLink(p string) (string, error) {
 	resolved, err := filepath.EvalSymlinks(p)
 	if err == nil {
@@ -93,7 +123,24 @@ func resolveLink(p string) (string, error) {
 	if !filepath.IsAbs(link) {
 		link = filepath.Join(filepath.Dir(p), link)
 	}
-	return filepath.Clean(link), nil
+	return resolveExistingPrefix(filepath.Clean(link)), nil
+}
+
+// resolveExistingPrefix resolves the deepest existing ancestor of p
+// through EvalSymlinks and appends the part of p below it. When no
+// ancestor resolves, p comes back as it is.
+func resolveExistingPrefix(p string) string {
+	rest := ""
+	for dir := p; ; dir = filepath.Dir(dir) {
+		if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+			return filepath.Join(resolved, rest)
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return p
+		}
+		rest = filepath.Join(filepath.Base(dir), rest)
+	}
 }
 
 // insideHome reports whether p is strictly below home.

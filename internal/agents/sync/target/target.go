@@ -96,6 +96,11 @@ type Target struct {
 	// home dir's parent and would load a sibling backup as a real
 	// entry, as Antigravity does with a .bkp dir under plugins/.
 	BackupInStateDir bool
+	// OwnsHomeDir marks a HomeDir the repo fills on its own, such as a
+	// plugin dir, rather than an agent home that holds the user's
+	// files. The sync then refuses a HomeDir that is a symlink out of
+	// the repo, as it does for a linked dir's home path.
+	OwnsHomeDir bool
 	// Legacy marks the frozen Claude sync that runs from
 	// shared_config/.claude. It keeps the "claude_setup:" progress
 	// prefix and the original state-dir README, and it is exempt from
@@ -215,6 +220,7 @@ func Gemini(configDir, home string) Target {
 		{HomeRel: "skills", RepoRel: "shared_config/.agents/skills", LegacyRepoRel: "", Kind: KindLinkedDir},
 	})
 	t.BackupInStateDir = true
+	t.OwnsHomeDir = true
 	return t
 }
 

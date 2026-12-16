@@ -54,10 +54,7 @@ func CheckRepoLinkedPaths(configDir, home string, paths ...string) error {
 // is a symlink resolving inside configDir. The repo is compared in its
 // given and its real form, so /tmp and /private/tmp both match.
 func checkLinks(configDir string, paths []string) error {
-	repoRoots := []string{filepath.Clean(configDir)}
-	if resolved, err := filepath.EvalSymlinks(configDir); err == nil && resolved != repoRoots[0] {
-		repoRoots = append(repoRoots, resolved)
-	}
+	roots := repoRoots(configDir)
 	for _, p := range paths {
 		info, err := os.Lstat(p)
 		if errors.Is(err, os.ErrNotExist) {
@@ -73,10 +70,8 @@ func checkLinks(configDir string, paths []string) error {
 		if err != nil {
 			return err
 		}
-		for _, root := range repoRoots {
-			if within(root, resolved) {
-				return fmt.Errorf("%s -> %s: %w", p, resolved, ErrHomeLinksIntoRepo)
-			}
+		if withinAny(roots, resolved) {
+			return fmt.Errorf("%s -> %s: %w", p, resolved, ErrHomeLinksIntoRepo)
 		}
 	}
 	return nil
@@ -153,4 +148,71 @@ func insideHome(home, p string) bool {
 func within(root, p string) bool {
 	rel, err := filepath.Rel(root, filepath.Clean(p))
 	return err == nil && (rel == "." || filepath.IsLocal(rel))
+}
+
+// ErrHomeLinksOutsideRepo is returned by Sync when a linked dir's home
+// path, or a HomeDir the target owns, is a symlink that resolves
+// outside the config repo. Following it would back up and replace
+// another tree's files.
+var ErrHomeLinksOutsideRepo = errors.New("home path is a symlink outside the config repo")
+
+// checkOutsideLinkedHome refuses t when the home path of a
+// KindLinkedDir item, or HomeDir when t.OwnsHomeDir is set, is a
+// symlink that resolves outside t.ConfigDir. A symlink into the repo
+// passes here. checkRepoLinkedHome and unlinkRepoDirLink handle it. A
+// Legacy target is not checked, so it keeps its behavior.
+func checkOutsideLinkedHome(t Target) error {
+	if t.Legacy {
+		return nil
+	}
+	var paths []string
+	if t.OwnsHomeDir {
+		paths = append(paths, filepath.Clean(t.HomeDir))
+	}
+	for _, it := range t.Items {
+		if it.Kind == KindLinkedDir {
+			paths = append(paths, filepath.Join(t.HomeDir, filepath.FromSlash(it.HomeRel)))
+		}
+	}
+	roots := repoRoots(t.ConfigDir)
+	for _, p := range paths {
+		info, err := os.Lstat(p)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("lstat %s: %w", p, err)
+		}
+		if info.Mode()&os.ModeSymlink == 0 {
+			continue
+		}
+		resolved, err := resolveLink(p)
+		if err != nil {
+			return err
+		}
+		if !withinAny(roots, resolved) {
+			return fmt.Errorf("%s: %s -> %s: %w", t.Name, p, resolved, ErrHomeLinksOutsideRepo)
+		}
+	}
+	return nil
+}
+
+// repoRoots returns configDir in its given and its real form, so /tmp
+// and /private/tmp both match.
+func repoRoots(configDir string) []string {
+	roots := []string{filepath.Clean(configDir)}
+	if resolved, err := filepath.EvalSymlinks(configDir); err == nil && resolved != roots[0] {
+		roots = append(roots, resolved)
+	}
+	return roots
+}
+
+// withinAny reports whether p is one of roots or below one.
+func withinAny(roots []string, p string) bool {
+	for _, root := range roots {
+		if within(root, p) {
+			return true
+		}
+	}
+	return false
 }

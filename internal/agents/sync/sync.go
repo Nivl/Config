@@ -79,7 +79,9 @@ type Options struct {
 // with a line on opts.Out instead. On a target that is not Legacy,
 // a home path that is a symlink into the config repo fails the run
 // with ErrHomeLinksIntoRepo, also before anything is written. See
-// checkRepoLinkedHome.
+// checkRepoLinkedHome. A linked dir's home path, or a HomeDir the
+// target owns, that is a symlink out of the repo fails it with
+// ErrHomeLinksOutsideRepo. See checkOutsideLinkedHome.
 //
 // Module activation gates:
 //   - If `git` is not on PATH, print warning and return empty Summary.
@@ -97,6 +99,9 @@ func Sync(ctx context.Context, t Target, opts Options) (Summary, error) {
 		}
 	}
 	if err := checkRepoLinkedHome(t); err != nil {
+		return Summary{}, err
+	}
+	if err := checkOutsideLinkedHome(t); err != nil {
 		return Summary{}, err
 	}
 	paths := state.PathsFor(t)

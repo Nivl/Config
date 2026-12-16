@@ -277,3 +277,67 @@ func TestCheckRepoLinkedPaths_DanglingLinkAcrossAliases(t *testing.T) {
 		require.NoError(t, CheckRepoLinkedPaths(filepath.Join(realRoot, "config"), home, filepath.Join(link, "config.toml")))
 	})
 }
+
+// TestSync_RefusesLinkedHomeOutsideRepo makes a linked dir's home path,
+// or the Gemini plugin dir, a symlink to a real tree outside the repo
+// holding an entry named like a repo entry, for Codex and Gemini in
+// both modes. Each run must fail with ErrHomeLinksOutsideRepo naming
+// the link and where it leads, and leave the outside tree unchanged.
+func TestSync_RefusesLinkedHomeOutsideRepo(t *testing.T) {
+	type linkCase struct {
+		name    string
+		build   func(t *testing.T) (tg Target, home string)
+		linkRel string            // under home
+		files   map[string]string // the outside tree
+	}
+	cases := []linkCase{
+		{"codex agents", newCodexFixture, ".codex/agents", map[string]string{"reviewer.toml": "theirs\n"}},
+		{"codex workflows", newCodexFixture, ".codex/workflows", map[string]string{"run.mjs": "theirs\n"}},
+		{"codex shared skills", newCodexFixture, ".agents/skills", map[string]string{"fix-pr/SKILL.md": "theirs\n"}},
+		{"gemini skills", newGeminiFixture, ".gemini/config/plugins/melvin-dev-kit/skills", map[string]string{"fix-pr/SKILL.md": "theirs\n"}},
+		{"gemini plugin dir", newGeminiFixture, ".gemini/config/plugins/melvin-dev-kit", map[string]string{"plugin.json": "theirs\n", "skills/x/SKILL.md": "theirs\n"}},
+	}
+	for _, c := range cases {
+		for _, mode := range []Mode{ModeCopy, ModeSymlink} {
+			t.Run(c.name+"/mode="+strconv.Itoa(int(mode)), func(t *testing.T) {
+				tg, home := c.build(t)
+				outside := filepath.Join(filepath.Dir(home), "outside")
+				writeFiles(t, outside, c.files)
+				link := filepath.Join(home, filepath.FromSlash(c.linkRel))
+				require.NoError(t, os.RemoveAll(link))
+				require.NoError(t, os.MkdirAll(filepath.Dir(link), 0o755))
+				require.NoError(t, os.Symlink(outside, link))
+				before := snapshotTree(t, outside)
+
+				out, err := syncErr(t, tg, mode)
+
+				require.ErrorIs(t, err, ErrHomeLinksOutsideRepo)
+				assert.Contains(t, err.Error(), link)
+				assert.Contains(t, err.Error(), outside)
+				assert.Empty(t, out)
+				assert.Equal(t, before, snapshotTree(t, outside), "the outside tree must not change")
+			})
+		}
+	}
+}
+
+// TestSync_LinkedHomeIntoRepoStillReplaced checks that a linked dir's
+// home path that is a symlink into the repo, left by a whole-dir link,
+// is still replaced by a real dir rather than refused.
+func TestSync_LinkedHomeIntoRepoStillReplaced(t *testing.T) {
+	for _, mode := range []Mode{ModeCopy, ModeSymlink} {
+		t.Run("mode="+strconv.Itoa(int(mode)), func(t *testing.T) {
+			tg, home := newCodexFixture(t)
+			link := filepath.Join(home, ".codex", "agents")
+			require.NoError(t, os.MkdirAll(filepath.Dir(link), 0o755))
+			require.NoError(t, os.Symlink(filepath.Join(tg.ConfigDir, "shared_config", ".codex", "agents"), link))
+
+			_, err := syncErr(t, tg, mode)
+
+			require.NoError(t, err)
+			info, err := os.Lstat(link)
+			require.NoError(t, err)
+			assert.True(t, info.IsDir(), "the whole-dir link is now a real dir")
+		})
+	}
+}

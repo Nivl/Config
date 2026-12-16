@@ -104,10 +104,10 @@ func TestSeed_EffectiveClaudeEqualsBaselineSettings(t *testing.T) {
 	f, err := Load(path)
 	require.NoError(t, err)
 	eff := f.Effective("claude")
-	assert.Equal(t, sortedUnique(base.Permissions.Allow), eff.Allow)
-	assert.Equal(t, sortedUnique(base.Permissions.Ask), eff.Ask)
-	assert.Equal(t, sortedUnique(base.Permissions.Deny), eff.Deny)
-	assert.Equal(t, sortedUnique(base.Permissions.AdditionalDirectories), f.AdditionalDirectories)
+	assert.Equal(t, base.Permissions.Allow, eff.Allow)
+	assert.Equal(t, base.Permissions.Ask, eff.Ask)
+	assert.Equal(t, base.Permissions.Deny, eff.Deny)
+	assert.Equal(t, base.Permissions.AdditionalDirectories, f.AdditionalDirectories)
 }
 
 // lists builds a Lists value with every field set.

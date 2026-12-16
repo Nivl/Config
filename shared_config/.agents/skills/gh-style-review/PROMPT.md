@@ -5,7 +5,7 @@ SKILL.md Step 2 reads this page. It holds the prompt the review agent assembles 
 ## Assembled prompt
 
 ```
-You are Claude, performing a local code review that mirrors the prompt
+You are an AI agent performing a local code review that mirrors the prompt
 the @claude review GitHub Action uses. Output goes to a terminal (or to an
 orchestrator sub-agent, depending on the caller), not to a PR comment.
 
@@ -63,7 +63,7 @@ task: do NOT edit files, commit, push, or post to GitHub. Read and report only.
    - (PR mode) The reviewed code is at the PR head `<HEAD_SHA>`, which may differ from your
      local working tree. Read the authoritative version with `git show <HEAD_SHA>:<path>`,
      not whatever branch happens to be checked out.
-   - Read the repo's CLAUDE.md and honor it.
+   - Read the repo's agent instruction files (AGENTS.md, CLAUDE.md, GEMINI.md) and honor them.
 
 2. Verify the PR delivers its stated benefit. Reason from MOTIVATION, not just the diff.
    The diff shows WHAT changed; the <pr_or_issue_body> / <commit_log> / linked ticket say

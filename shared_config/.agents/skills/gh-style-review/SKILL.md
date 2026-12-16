@@ -11,7 +11,7 @@ description: >
   `pr-review` or `review-and-fix`. Output stays local: never posts to GitHub. Used as a
   parallel reviewer alongside `in-depth-review` by `pr-review` (1 instance) and
   `review-and-fix` (1 instance in iteration 1, only with `--gh-style`). Use when the user asks
-  for "gh-style review", "@claude review locally", or "review like the GitHub Action would".
+  for "gh-style review", "@claude review locally", or the Action's prompt without GitHub.
 ---
 
 Before acting, read ~/.melvin/config/shared_config/.agents/agent-tools/<your agent>.md for how to carry out the verbs below.
@@ -212,7 +212,7 @@ they can re-run with `--with-images` (not implemented in v1; punt to a future it
 
 ## Step 2: Assemble the prompt
 
-Read `PROMPT.md` in this skill directory. It holds the assembled prompt (the tag order and the review instructions) and the Output Format section, which says how findings are graded and printed. Concatenate in this exact order. The order mirrors `create-prompt/index.ts` and matters because the trailing instructions reference earlier tags by name. Then run the review instructions against the result. Sections marked "PR-only" are omitted in branch mode.
+Claude reads the assembled prompt from `references/claude.md`. Every other agent reads it from `PROMPT.md`. `PROMPT.md` also holds the Output Format section for all agents, which says how findings are graded and printed. Concatenate the sections in the order the prompt shows. The order mirrors `create-prompt/index.ts` and matters because the trailing instructions reference earlier tags by name. Then run the review instructions against the result. Sections marked "PR-only" are omitted in branch mode.
 
 ## If invoked as a sub-agent (by `pr-review` or `review-and-fix`)
 
@@ -298,7 +298,7 @@ Notes on the JSON contract:
   alone. To read content at another revision, use `git show <ref>:<path>`, which writes nothing.
 - **Compare against `origin/<BASE_REF>`**, never `main`/`master` directly. The PR may be
   targeting a non-default branch (release branch, stacked PR, etc.).
-- **Always follow the target repo's `CLAUDE.md`** if present.
+- **Always follow the target repo's agent instruction files** (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`) if present.
 - **Print to the terminal only.** Do not write the review to a file unless the user asks.
 - **Single review pass.** This skill is not iterative. For the iterate-and-fix loop see
   `review-and-fix`; for cross-instance triangulation see `pr-review` or `in-depth-review`.

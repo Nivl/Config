@@ -299,20 +299,21 @@ func TestCodexConfig_DryRunOnFixture(t *testing.T) {
 	assertFile(t, path, original)
 	assert.Empty(t, configBackups(t, path), "no backup in dry-run")
 
+	// Outside the fence the reporter sees key names with masked values.
 	removable := map[string]bool{
-		`default_permissions = "migration-pilot"`:                     true,
-		`approval_policy = "on-request"`:                              true,
-		`sandbox_mode = "workspace-write"`:                            true,
-		`[permissions.migration-pilot]`:                               true,
-		`extends = ":workspace"`:                                      true,
-		`[permissions.migration-pilot.filesystem]`:                    true,
-		`glob_scan_max_depth = 12`:                                    true,
-		`"~/.ssh" = "deny"`:                                           true,
+		`default_permissions = ***`:                true,
+		`approval_policy = ***`:                    true,
+		`sandbox_mode = ***`:                       true,
+		`[permissions.migration-pilot]`:            true,
+		`extends = ***`:                            true,
+		`[permissions.migration-pilot.filesystem]`: true,
+		`glob_scan_max_depth = ***`:                true,
+		`"~/.ssh" = ***`:                           true,
 		`[permissions.migration-pilot.filesystem.":workspace_roots"]`: true,
-		`".env" = "deny"`:                                             true,
-		`[permissions.migration-pilot.network]`:                       true,
-		`enabled = false`:                                             true,
-		``:                                                            true,
+		`".env" = ***`:                          true,
+		`[permissions.migration-pilot.network]`: true,
+		`enabled = ***`:                         true,
+		``:                                      true,
 	}
 	addable := map[string]bool{"": true}
 	for line := range strings.SplitSeq(wrappedBlock(t, managed), "\n") {
@@ -503,8 +504,52 @@ func TestCodexConfig_DryRunMasksMcp(t *testing.T) {
 	assert.Contains(t, diff, " name = ***\n")
 	assert.Contains(t, diff, " headers = ***\n")
 	assert.Contains(t, diff, " mcp_servers.r.token = ***\n")
-	assert.Contains(t, diff, "-sandbox_mode = \"workspace-write\"\n")
+	assert.Contains(t, diff, "-sandbox_mode = ***\n")
 	assertFile(t, path, body)
+}
+
+// TestCodexConfig_ReporterMasksEveryUnmanagedValue seeds a placeholder
+// credential in non-MCP lines outside the fence, in a comment, and in a
+// foreign key inside the fence. Each sits next to a line the sync
+// changes, so it is in the diff context. The placeholder must not reach
+// the reporter, the diff the dry-run reporter prints from it, or Out, in
+// a dry run or a real run, while the payload's own keys stay readable.
+func TestCodexConfig_ReporterMasksEveryUnmanagedValue(t *testing.T) {
+	const secret = "sk-test-PLACEHOLDER"
+	managed := codexManaged(t)
+	block := wrappedBlock(t, managed)
+	fenced := strings.Replace(block, managedblock.EndMarker, "api_key = \""+secret+"\"\n"+managedblock.EndMarker, 1)
+	body := fenced + "\n" +
+		"# token " + secret + "\n" +
+		"sandbox_mode = \"workspace-write\"\n" +
+		"[model_providers.x]\n" +
+		"http_headers = { Authorization = \"Bearer " + secret + "\" }\n" +
+		"[shell_environment_policy.set]\n" +
+		"TOKEN = \"\"\"\n" + secret + "\n\"\"\"\n"
+	for _, dryRun := range []bool{true, false} {
+		t.Run("dry run "+strconv.FormatBool(dryRun), func(t *testing.T) {
+			path := newCodexConfigFixture(t, body)
+			var printed, out bytes.Buffer
+			rec := &fakeReporter{Reporter: dryrun.NewNullReporter(), fileChangeCalls: nil, symlinkCalls: nil}
+			opts := UpsertOpts{Reporter: rec, Out: &out, DryRun: dryRun}
+
+			require.NoError(t, CodexConfig(path, managed, opts))
+
+			require.Len(t, rec.fileChangeCalls, 1)
+			c := rec.fileChangeCalls[0]
+			assert.NotContains(t, string(c.before), secret)
+			assert.NotContains(t, string(c.after), secret)
+			assert.Contains(t, string(c.before), "http_headers = ***\n")
+			assert.Contains(t, string(c.before), "sandbox_mode = ***\n")
+			assert.Contains(t, string(c.after), managedblock.BeginMarker+"\n")
+			assert.Contains(t, string(c.after), strings.SplitN(string(managed), "\n", 2)[0]+"\n",
+				"a key the payload sets stays readable")
+			dryrun.NewReporter(&printed).FileChange(c.target, c.before, c.after, c.summary)
+			assert.Contains(t, printed.String(), "@@")
+			assert.NotContains(t, printed.String(), secret)
+			assert.NotContains(t, out.String(), secret)
+		})
+	}
 }
 
 // TestCodexConfig_RemovesDottedWarpKeys checks the two dotted
@@ -573,7 +618,7 @@ func TestCodexConfig_DropsConflictingFencedKeys(t *testing.T) {
 // comment, and CodexConfig must keep the table's lines byte for byte.
 func TestCodexConfig_QuotedMcpHeaderKeyWithHash(t *testing.T) {
 	table := "[mcp_servers.\"a#b\"] # c\nurl = \"https://example.invalid/mcp\"\n"
-	assert.Equal(t, "[mcp_servers.\"a#b\"] # ***\nurl = ***\n", maskMcp(table))
+	assert.Equal(t, "[mcp_servers.\"a#b\"] # ***\nurl = ***\n", maskConfig(table, nil))
 
 	body := "[permissions.migration-pilot]\na = 1\n\n" + table
 	path := newCodexConfigFixture(t, body)

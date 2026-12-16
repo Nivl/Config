@@ -81,8 +81,6 @@ func MergeHooksJSON(existing, generated []byte) ([]byte, error) {
 type removedPilotHook struct {
 	// Event is the hooks.json event the hook sat under.
 	Event string
-	// Command is the hook's command.
-	Command string
 }
 
 // mergeHooks is MergeHooksJSON plus the pilot hooks it dropped, in file order.
@@ -167,7 +165,7 @@ func dropOwnedGroups(groups []any, event string, pilots *[]removedPilotHook) (ou
 			}
 			if hookCommandHas(e, pilotHookMarker) {
 				dropped = true
-				*pilots = append(*pilots, removedPilotHook{Event: event, Command: hookCommand(e)})
+				*pilots = append(*pilots, removedPilotHook{Event: event})
 				continue
 			}
 			keptEntries = append(keptEntries, e)
@@ -386,7 +384,8 @@ func ExpandHomeInHooks(generated []byte, home string) ([]byte, error) {
 // Before a write over an existing file, the original is copied to
 // <path>.<YYYYMMDDHHMMSS>.bkp, mode 0600, as CodexConfig does. Each
 // pilot hook the merge removes, meaning a command containing
-// pilotHookMarker, gets one line on opts.Out, dry run included.
+// pilotHookMarker, gets one line on opts.Out, dry run included. That
+// line and the reporter text show a foreign command only as ***.
 func CodexHooks(path string, generated []byte, home string, opts UpsertOpts, out io.Writer) error {
 	expanded, err := ExpandHomeInHooks(generated, home)
 	if err != nil {
@@ -403,7 +402,7 @@ func CodexHooks(path string, generated []byte, home string, opts UpsertOpts, out
 	}
 	if opts.Out != nil {
 		for _, p := range pilots {
-			_, _ = fmt.Fprintf(opts.Out, "codex hooks: removed pilot hook %s: %s\n", p.Event, p.Command)
+			_, _ = fmt.Fprintf(opts.Out, "codex hooks: removed pilot hook %s: %s\n", p.Event, maskedCommand)
 		}
 	}
 	if !missing {
@@ -420,7 +419,7 @@ func CodexHooks(path string, generated []byte, home string, opts UpsertOpts, out
 			return nil
 		}
 	}
-	opts.Reporter.FileChange(path, existing, merged, "codex hooks merge")
+	opts.Reporter.FileChange(path, maskHooks(existing), maskHooks(merged), "codex hooks merge")
 	if opts.DryRun {
 		return nil
 	}
@@ -442,4 +441,46 @@ func CodexHooks(path string, generated []byte, home string, opts UpsertOpts, out
 	}
 	_, _ = fmt.Fprintln(out, CodexHooksRetrust)
 	return nil
+}
+
+// maskedCommand stands in for a hook command this repo does not own. A
+// user's command can inline a token, and the reporter's diff and the
+// pilot lines are printed.
+const maskedCommand = "***"
+
+// maskHooks returns data for the reporter with the command of every hook
+// entry that lacks ownedHookMarker replaced by maskedCommand. The owned
+// commands stay readable, since they name scripts in this repo. Input
+// that does not decode is shown as maskedCommand alone.
+func maskHooks(data []byte) []byte {
+	root, err := decodeHooksRoot(data, "hooks.json")
+	if err != nil {
+		return []byte(maskedCommand + "\n")
+	}
+	events, err := hooksObject(root, "hooks.json")
+	if err != nil {
+		return []byte(maskedCommand + "\n")
+	}
+	for _, ev := range events {
+		groups, _ := ev.Value.([]any)
+		for _, g := range groups {
+			obj, _ := g.(jsonObject)
+			v, _ := obj.get("hooks")
+			entries, _ := v.([]any)
+			for i, e := range entries {
+				entry, ok := e.(jsonObject)
+				if !ok || hookCommandHas(entry, ownedHookMarker) {
+					continue
+				}
+				if _, has := entry.get("command"); has {
+					entries[i] = entry.set("command", maskedCommand)
+				}
+			}
+		}
+	}
+	out, err := encodeJSON(root)
+	if err != nil {
+		return []byte(maskedCommand + "\n")
+	}
+	return out
 }

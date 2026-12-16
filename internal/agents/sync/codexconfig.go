@@ -117,7 +117,7 @@ func (s tomlStmt) isMcp() bool {
 // MCP server lines are never removed or changed. If the result would
 // differ from the original in any non-blank MCP line, CodexConfig
 // refuses and writes nothing. The before and after text given to the
-// reporter has every MCP value replaced by ***.
+// reporter goes through maskConfig.
 //
 // Before any write over an existing file, the whole original is copied
 // to <path>.<YYYYMMDDHHMMSS>.bkp, mode 0600, with a -N suffix when that
@@ -161,7 +161,7 @@ func CodexConfig(path string, managed []byte, opts UpsertOpts) error {
 		return err
 	}
 
-	opts.Reporter.FileChange(path, []byte(maskMcp(string(existing))), []byte(maskMcp(next)), "codex managed config")
+	opts.Reporter.FileChange(path, []byte(maskConfig(string(existing), managedPaths)), []byte(maskConfig(next, managedPaths)), "codex managed config")
 	out := opts.Out
 	if out == nil {
 		out = io.Discard
@@ -467,20 +467,24 @@ func checkMcpUnchanged(before, after, path string) error {
 	return nil
 }
 
-// maskMcp returns content with the value of every MCP key replaced by
-// ***, and every comment in an MCP table by "# ***". A header keeps its
-// brackets and path, and a trailing comment on it becomes " # ***".
-// Key names and blank lines are kept. A multi-line value becomes one
-// line. It is
-// for the dry-run reporter, which prints diff context around changes.
-func maskMcp(content string) string {
+// maskConfig returns content for the dry-run reporter, which prints
+// diff context around changes. Any line outside the managed fence can
+// hold a credential, such as a provider header, and so can an MCP line
+// anywhere. In those lines every value becomes *** and every comment
+// "# ***". A header keeps its brackets and path, and a trailing comment
+// on it becomes " # ***". Key names and blank lines are kept. A
+// multi-line value becomes one line. Inside the fence the markers,
+// comments and headers are shown, and so is each key the payload sets.
+// A fenced key the payload does not set is masked, since Codex or the
+// user wrote it there.
+func maskConfig(content string, managedPaths [][]string) string {
 	stmts, lines, err := scanTOML(content)
 	if err != nil {
 		return "# (not shown: the file does not scan as TOML)\n"
 	}
 	var b strings.Builder
 	for _, s := range stmts {
-		if !s.isMcp() {
+		if !maskStmt(s, managedPaths) {
 			for _, line := range lines[s.start:s.end] {
 				b.WriteString(line)
 			}
@@ -520,6 +524,18 @@ func maskMcp(content string) string {
 		}
 	}
 	return b.String()
+}
+
+// maskStmt reports whether maskConfig hides the values of s.
+func maskStmt(s tomlStmt, managedPaths [][]string) bool {
+	if s.isMcp() || !s.fenced {
+		return true
+	}
+	if s.kind != stmtKey {
+		return false
+	}
+	full := s.fullPath()
+	return !slices.ContainsFunc(managedPaths, func(m []string) bool { return slices.Equal(m, full) })
 }
 
 // checkParses returns an error when content is not valid TOML. The

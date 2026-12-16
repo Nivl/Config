@@ -6,6 +6,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -379,8 +381,8 @@ func TestCodexHooks_RemovesPilotHooks(t *testing.T) {
 	path := filepath.Join(tmp, ".codex", "hooks.json")
 	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
 	require.NoError(t, os.WriteFile(path, []byte(pilotHooks), 0o644))
-	want := "codex hooks: removed pilot hook PreToolUse: python3 /Users/example/.codex/claude-migration/hooks/deny.py\n" +
-		"codex hooks: removed pilot hook Stop: python3 /Users/example/.codex/claude-migration/hooks/stop.py\n"
+	want := "codex hooks: removed pilot hook PreToolUse: ***\n" +
+		"codex hooks: removed pilot hook Stop: ***\n"
 
 	var dryOut bytes.Buffer
 	dry := UpsertOpts{Reporter: dryrun.NewNullReporter(), Out: &dryOut, DryRun: true}
@@ -411,6 +413,45 @@ func TestCodexHooks_RemovesPilotHooks(t *testing.T) {
 	require.NoError(t, CodexHooks(path, []byte(generatedHooks), tmp, opts, io.Discard))
 	assert.Empty(t, out.String(), "a rerun reports nothing")
 	assert.Len(t, configBackups(t, path), 1, "a rerun writes no backup")
+}
+
+// TestCodexHooks_ReporterMasksForeignCommands seeds a placeholder
+// credential in a foreign hook command and in a pilot hook command. The
+// placeholder must not reach the reporter's before or after text, the
+// diff the dry-run reporter prints from them, or Out, while the owned
+// commands stay readable.
+func TestCodexHooks_ReporterMasksForeignCommands(t *testing.T) {
+	const secret = "sk-test-PLACEHOLDER"
+	existing := `{"hooks":{"PreToolUse":[{"hooks":[` +
+		`{"type":"command","command":"curl -H 'Authorization: Bearer ` + secret + `' https://example.invalid"},` +
+		`{"type":"command","command":"TOKEN=` + secret + ` python3 /Users/example/.codex/claude-migration/hooks/deny.py"}` +
+		`]}]}}` + "\n"
+	for _, dryRun := range []bool{true, false} {
+		t.Run("dry run "+strconv.FormatBool(dryRun), func(t *testing.T) {
+			tmp := t.TempDir()
+			path := filepath.Join(tmp, ".codex", "hooks.json")
+			require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+			require.NoError(t, os.WriteFile(path, []byte(existing), 0o600))
+			rec := &fakeReporter{Reporter: dryrun.NewNullReporter(), fileChangeCalls: nil, symlinkCalls: nil}
+			var out, printed bytes.Buffer
+			opts := UpsertOpts{Reporter: rec, Out: &out, DryRun: dryRun}
+
+			require.NoError(t, CodexHooks(path, []byte(generatedHooks), tmp, opts, &out))
+
+			require.Len(t, rec.fileChangeCalls, 1)
+			c := rec.fileChangeCalls[0]
+			assert.NotContains(t, string(c.before), secret)
+			assert.NotContains(t, string(c.after), secret)
+			assert.Contains(t, string(c.after), `"command": "***"`)
+			assert.Contains(t, string(c.after), tmp+"/.melvin/config/shared_config/.agents/hooks/deny-git-init-in-repo.py",
+				"an owned command stays readable")
+			dryrun.NewReporter(&printed).FileChange(c.target, c.before, c.after, c.summary)
+			assert.Contains(t, printed.String(), "@@")
+			assert.NotContains(t, printed.String(), secret)
+			assert.Equal(t, 1, strings.Count(out.String(), "codex hooks: removed pilot hook PreToolUse: ***\n"))
+			assert.NotContains(t, out.String(), secret)
+		})
+	}
 }
 
 // mustExpand returns generated with $HOME replaced by home.

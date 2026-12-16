@@ -5,8 +5,11 @@ engine for them. Claude's engines are the saved workflows in `shared_config/clau
 byte copies of the baseline (`tests/claude_workflows_parity_test.sh` checks this). This page states
 what any engine takes and returns, read off those two scripts. The Gemini and Codex engines are
 built against it. Gemini's are `shared_config/.gemini/workflows/review_roles.py` and
-`work_on_validate.py`, which `tests/gemini_workflows_test.sh` checks against this page. Where this
-page and a Claude script disagree, the script is right and this page is the bug.
+`work_on_validate.py`, which `tests/gemini_workflows_test.sh` checks against this page. Codex's
+are `shared_config/.codex/workflows/{review-roles,work-on-validate}.mjs`, started by `run.mjs`
+there, which `tests/codex_workflows_test.sh` checks. The Codex `--out` file adds one top-level key,
+`usage`, with a row per leaf attempt. Where this page and a Claude script disagree, the script is
+right and this page is the bug.
 
 The agent-neutral data of each batch lives in `shared_config/.agents/workflows/review-roles/` and
 `shared_config/.agents/workflows/work-on-validate/`: the schemas, the caps and constants, the lens

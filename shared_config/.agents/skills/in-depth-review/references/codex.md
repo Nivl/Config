@@ -7,7 +7,8 @@ unchanged. This page names only the mechanism.
 ## Fan-out capabilities
 
 - **Running the `review-roles` batch** is the Codex workflow runner,
-  `node ~/.codex/workflows/run.mjs review-roles <request.json>`. Run it from the primary session.
+  `node ~/.codex/workflows/run.mjs review-roles --args <request.json> --out <result.json>`. Run it
+  from the primary session.
 - **Delegating** is spawning a Codex subagent from `~/.codex/agents/<type>.toml`.
 
 The no-fanout abort in Step 1 fires in any of these cases:
@@ -29,32 +30,42 @@ SKILL.md applies here too.
 ## Running the review-roles batch
 
 Write the Step 1 `args` as strict JSON to a request file under `/tmp/codex/`, then run the runner
-on it. Pass `role_prompts` and `common_fragment` built from the fenced blocks in `roles/`, as Step 1
-says. The runner can read the role files itself when `args` omits them, but passing them keeps one
-contract across agents. The runner puts the common fragment ahead of each role prompt, so do not
-prepend it yourself as well.
+from the checkout under review, which is where its leaves read:
 
-The return has the shape Step 1 item 3 describes. Read `roles_launched`, `roles_missing` and
-`coverage` from it as Step 1 item 4 says.
+```
+node ~/.codex/workflows/run.mjs review-roles --args /tmp/codex/<name>-request.json --out /tmp/codex/<name>-result.json
+```
+
+Pass `role_prompts` and `common_fragment` built from the fenced blocks in `roles/`, as Step 1
+says. The runner does not read the role files. A role with no entry in `role_prompts` is recorded
+as missing without a launch, and the run log names it. The runner puts the common fragment ahead
+of each role prompt, so do not prepend it yourself as well. Each attempt has a time limit,
+`role_timeout_s` in `args` (600 by default), and a timeout is a dead attempt.
+
+The result file has the shape Step 1 item 3 describes, plus a `usage` array with one row per
+role attempt. Read `roles_launched`, `roles_missing` and `coverage` from it as Step 1 item 4 says.
 
 ## Agent types and tier
 
-The runner spawns roles 4 and 10 as `in-depth-review-role` and the rest as
-`in-depth-review-role-lite`, from `~/.codex/agents/`. Both run on `gpt-6.2-sol` at medium
-reasoning effort, the user's choice in row U1 of `future/AUDIT.md`. The tier lives in each agent
-file, so pass no `model` and no `effort`.
+The runner runs roles 4 and 10 as `in-depth-review-role` and the rest as
+`in-depth-review-role-lite`. `codex exec` has no named agent types, so the runner puts the
+`developer_instructions` of `shared_config/.codex/agents/<type>.toml` on the line after each
+prompt's stamp, and runs the leaf on that file's model and effort. Both are `gpt-6.2-sol` at medium
+reasoning effort, the user's choice in row U1 of `future/AUDIT.md`. Pass no `model` and no
+`effort`.
 
 A Codex agent file has no tool allowlist. The lite agent's read-only rule is a prose line in its
 body, not an enforced restriction. The working-tree policy in SKILL.md is what keeps a role from
 editing the checkout.
 
-If an agent file is missing from `~/.codex/agents/`, every role that type serves comes back `null`.
-Report it as SKILL.md's "If either role agent type does not resolve" paragraph says.
+If an agent file is missing from `shared_config/.codex/agents/`, every role that type serves comes
+back `null`. Report it as SKILL.md's "If either role agent type does not resolve" paragraph says.
 
 **Network for roles 4 and 10.** Codex workers run with network off by default. Role 4 needs GitHub
 and role 10 needs Jira, and the decision in row U2 of `future/AUDIT.md` gives the
-`in-depth-review-role` agent network plus a read exception for `~/.config/gh`. Until that setting
-is in place, role 4 reports its citations unverified and role 10 returns
+`in-depth-review-role` leaves network plus a read exception for `~/.config/gh`, which the runner
+sets on their `codex exec` profile. Whether Codex lets that exception through the `~/.config` deny
+is not yet verified. When it does not, role 4 reports its citations unverified and role 10 returns
 `TICKET_REVIEW_UNAVAILABLE`, per their own prompts. Treat both as the prompts say. Neither is a
 clean result.
 

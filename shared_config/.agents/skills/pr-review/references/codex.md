@@ -12,7 +12,8 @@ directly. When none is configured, use `gh` and `acli` as SKILL.md says.
 ## Step 0 item 4: fan-out capabilities
 
 - **Running the `review-roles` batch** is the Codex workflow runner,
-  `node ~/.codex/workflows/run.mjs review-roles <request.json>`. Run it from the primary session.
+  `node ~/.codex/workflows/run.mjs review-roles --args <request.json> --out <result.json>`. Run it
+  from the primary session.
 - **Delegating** is spawning a Codex subagent from `~/.codex/agents/<type>.toml`. The gh-style
   finder, the scorer, the proposer and the judge are all delegated.
 

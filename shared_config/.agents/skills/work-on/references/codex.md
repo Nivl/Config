@@ -50,12 +50,19 @@ directly. When none is configured, use `acli` and `gh` as items 5 and 6 say.
 ## Step 2: the `work-on-validate` batch
 
 Write the `args` object as strict JSON to `/tmp/codex/work-on-<KEY>-validate-request.json`, then
-run `node ~/.codex/workflows/run.mjs work-on-validate /tmp/codex/work-on-<KEY>-validate-request.json`
-from the primary session. The runner takes its stages, briefs and schemas from
+run this from the primary session, in the checkout the ticket is about:
+
+```
+node ~/.codex/workflows/run.mjs work-on-validate --args /tmp/codex/work-on-<KEY>-validate-request.json --out /tmp/codex/work-on-<KEY>-validate-result.json
+```
+
+The result file holds the output VALIDATION.md's "Reading the result" describes, plus a `usage`
+array with one row per agent. The runner takes its stages, briefs and schemas from
 `~/.melvin/config/shared_config/.agents/workflows/work-on-validate/` and does not condense them (row G44's rule, which holds for every runner).
-Phase 5 builds that runner. When it is not installed, or Node is missing, you cannot run the batch,
-so take PREFLIGHT-AND-VALIDATE.md's fallback: one spawned Codex subagent per lens, then the refute
-and synthesize passes the same way.
+Each agent has a time limit, `agent_timeout_s` in `args` (900 by default), and a timeout is a dead
+agent. A refute pass with nothing to attack starts no skeptics. When the runner is not installed,
+or Node is missing, you cannot run the batch, so take PREFLIGHT-AND-VALIDATE.md's fallback: one
+spawned Codex subagent per lens, then the refute and synthesize passes the same way.
 
 Every stage runs on `gpt-6.2-sol` (row U1 of `future/AUDIT.md`). Keep the effort split VALIDATION.md
 gives each stage: lenses medium, probes low, triage agents and the critic high, skeptics medium,

@@ -257,6 +257,17 @@ jobs:
       - name: Run gemini-workflows test
         run: bash tests/gemini_workflows_test.sh
 
+  codex-workflows:
+    name: Codex workflow engines test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Run codex-workflows test
+        run: bash tests/codex_workflows_test.sh
+
   agents-limits:
     name: agents size-limit test
     runs-on: ubuntu-latest

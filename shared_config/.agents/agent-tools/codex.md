@@ -9,7 +9,7 @@ Your agent name is `codex`, so this page is `codex.md`, and per-skill pages are 
 | Verb in skills | How to do it in Codex |
 |---|---|
 | delegate to the `<type>` agent | spawn the `<type>` agent from `~/.codex/agents/<type>.toml` |
-| run the `<name>` batch | `node ~/.codex/workflows/run.mjs <name>` |
+| run the `<name>` batch | `node ~/.codex/workflows/run.mjs <name> --args <json-file> --out <json-file>` |
 | ask the user | ask in the reply and stop |
 | track tasks | the plan tool |
 | open a worktree | `wt <branch>`, then use absolute paths |

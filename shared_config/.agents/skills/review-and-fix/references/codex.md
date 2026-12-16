@@ -24,7 +24,8 @@ ask for a session resumed from an earlier day holds on Codex too.
 ## Step 0 item 4: fan-out capabilities
 
 - **Running the `review-roles` batch** is the Codex workflow runner,
-  `node ~/.codex/workflows/run.mjs review-roles <request.json>`. Run it from the primary session.
+  `node ~/.codex/workflows/run.mjs review-roles --args <request.json> --out <result.json>`. Run it
+  from the primary session.
 - **Delegating** is spawning a Codex subagent from `~/.codex/agents/<type>.toml`. The gh-style
   finder and the scorer are delegated.
 
@@ -122,7 +123,10 @@ Spawn `review-scorer` from `~/.codex/agents/`, on `gpt-6.2-sol` at low effort (U
 
 Codex has no `usage-lines` hook and no transcript pricer. The `require-run-log-complete` hook still
 needs `usage kind=review-roles ... tag=iter<N>` lines for every iteration that launched roles, so
-write them yourself, one per role attempt, from the usage rows the runner returns for this tag:
+write them yourself, one per role attempt, from the usage rows the runner returns for this tag.
+Those are the `usage` array of the `--out` file. Each row has `inst`, `role`, `attempt`, `tag`,
+`model`, `thread_id`, `input_tokens`, `cached_input_tokens` and `output_tokens`, and a count is
+null when the leaf reported none:
 
 ```
 usage kind=review-roles inst=<i> role=<r> attempt=<a> tag=iter<N> target=<TARGET_ARG> id=<thread id> model=<model> in=<K> cached_in=<K> out=<K>

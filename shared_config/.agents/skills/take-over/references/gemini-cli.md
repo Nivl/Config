@@ -15,4 +15,6 @@ answer, that is not an answer. The question ends the run, and no edit, filing or
 
 Delegate with `invoke_subagent`, giving it the role Implementation Checker, `Model="pro"` (row U1 of
 `future/AUDIT.md`) and the brief SKILL.md lists. Pass `<WORKTREE_PATH>` as the repo root when the run
-uses one. Gemini has no persona file for this role, so the brief carries the role.
+uses one. Gemini has no persona file for this role, so the brief carries the role. When
+`invoke_subagent` fails or is unavailable, run the check yourself in the main session from the same
+range and brief, and say in the report that no fresh reader ran.

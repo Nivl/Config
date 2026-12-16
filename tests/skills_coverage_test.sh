@@ -33,6 +33,11 @@
 # section that matches no baseline block fails the test. The quoted copy is
 # what accounts for the moved block, so two blocks that share a first line are
 # told apart by their whole text.
+# A block also counts as present once for each file anywhere in the new skill
+# directory whose whole content is the block's body, meaning the lines between
+# its two fence lines. A trailing newline at the end of the file is optional.
+# This is how a fenced script moves out of a page into a file of its own, such
+# as work-on/validate.js.
 #
 # Rule 3, sentences. This rule writes a report and never fails.
 # The report is REPORT_DIR/skills-coverage-<skill>.txt. It lists the baseline
@@ -181,6 +186,22 @@ extract() {
   awk -v mode="$mode" -v US="$US" -v SEP=$'\001' "$AWK_LIB$AWK_BODY" $files
 }
 
+# file_bodies <dir> prints one record per non-empty file under a directory, its lines joined by
+# SEP, the same encoding a block record uses. awk drops one final newline, which is what makes a
+# trailing newline optional for the match.
+file_bodies() {
+  local files
+  files="$(find "$1" -type f | sort)"
+  [[ -n "$files" ]] || return 0
+  # shellcheck disable=SC2086
+  awk -v SEP=$'\001' '
+    FNR == 1 && NR > 1 && started { print body }
+    FNR == 1 { body = $0; started = 1; next }
+    { body = body SEP $0 }
+    END { if (started) print body }
+  ' $files
+}
+
 # check_skill <skill> prints the verdict and returns 0 (pass), 1 (fail) or 2 (usage).
 check_skill() {
   local skill="$1" base="$BASELINE_ROOT/$1" new="$NEW_ROOT/$1" work fail=0
@@ -209,15 +230,24 @@ check_skill() {
   extract blocks "$new" >"$work/new-records"
   awk -F"$US" '{ print $2 }' "$work/new-records" >"$work/new-blocks"
   awk -F"$US" '$1 == 1 { print $2 }' "$work/new-records" >"$work/new-moved"
+  file_bodies "$new" >"$work/new-files"
   awk -v SEP=$'\001' '
-    NR == FNR { nb[$0]++; next }
-    { nn[$0]++ }
+    FILENAME == ARGV[1] { nb[$0]++; next }
+    FILENAME == ARGV[2] { nn[$0]++; next }
+    { nf[$0]++ }
     END {
-      for (k in nb) if (nn[k] < nb[k]) {
-        split(k, p, SEP)
-        printf "  - %s / %s / %s  (baseline has %d, new has %d)\n", p[1], p[2], p[3], nb[k], nn[k]
+      for (k in nb) {
+        n = split(k, p, SEP)
+        if (n >= 3) {
+          body = p[2]
+          for (i = 3; i < n; i++) body = body SEP p[i]
+          nn[k] += nf[body]
+        }
+        if (nn[k] < nb[k]) {
+          printf "  - %s / %s / %s  (baseline has %d, new has %d)\n", p[1], p[2], p[3], nb[k], nn[k]
+        }
       }
-    }' "$work/base-blocks" "$work/new-blocks" | sort >"$work/missing"
+    }' "$work/base-blocks" "$work/new-blocks" "$work/new-files" | sort >"$work/missing"
   if [[ -s "$work/missing" ]]; then
     fail=1
     echo "FAIL $skill: code blocks missing from the new skill. Keep each verbatim, or quote it in full under '## Moved to the Claude workflow' in references/claude-code.md:"
@@ -476,6 +506,26 @@ self_test() {
   printf '## Moved to the Claude workflow\n\n```sh\nmake\n```\n' >"$FIX/new/twice/references/claude-code.md"
   run_case twice
   assert_eq "one kept and one moved rc" 0 "$RC"
+
+  # A block whose body moved into a file of its own passes, with or without a trailing newline.
+  mkdir -p "$FIX/base/script" "$FIX/new/script"
+  printf '# Script\n\n```javascript\nconst a = 1\n\nrun(a)\n```\n' >"$FIX/base/script/SKILL.md"
+  printf '# Script\n\nRun [the script](run.js).\n' >"$FIX/new/script/SKILL.md"
+  printf 'const a = 1\n\nrun(a)\n' >"$FIX/new/script/run.js"
+  run_case script
+  assert_eq "script file rc" 0 "$RC"
+  printf 'const a = 1\n\nrun(a)' >"$FIX/new/script/run.js"
+  run_case script
+  assert_eq "script file without trailing newline rc" 0 "$RC"
+  # A file that differs from the body by one line does not count.
+  printf 'const a = 2\n\nrun(a)\n' >"$FIX/new/script/run.js"
+  run_case script
+  assert_eq "edited script file rc" 1 "$RC"
+  assert_contains "edited script file names the block" "const a = 1" "$OUT"
+  # The file carries the body only, so a copy that keeps the fence lines does not count.
+  printf '```javascript\nconst a = 1\n\nrun(a)\n```\n' >"$FIX/new/script/run.js"
+  run_case script
+  assert_eq "script file with fences rc" 1 "$RC"
 
   # A reworded sentence passes and lands in the report. A kept sentence does not.
   reset_new

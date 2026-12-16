@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
-# Exercises the tallyVotes() reducer inside the workflow script embedded in
-# shared_config/.claude/skills/work-on/VALIDATION.md.
+# Exercises the tallyVotes() reducer inside the work-on-validate workflow script. In the baseline
+# tree that script is the javascript fence in shared_config/.claude/skills/work-on/VALIDATION.md.
+# In a ported tree it is work-on/validate.js, the fence body moved into a file of its own, and this
+# suite reads that file when it exists under SKILLS_ROOT.
 #
 # That reducer decides whether a verdict-critical finding survives its skeptic panel, and a wrong
 # answer silently changes a Jira ticket's verdict. The panel members are agents, so any of them can
 # return null, and the interesting cases are all about a panel that came back short.
 #
 # The script itself cannot be imported: it runs inside the Workflow tool with injected globals and
-# no module system. So this extracts the fenced javascript block, strips everything from the first
+# no module system. So this takes the script (the file, or the fenced block), strips everything from the first
 # top-level statement that needs those globals, and evaluates just the pure function.
 #
 # What this suite does not cover. Everything it checks against SKILL.md is a handful of strings the
@@ -17,10 +19,13 @@
 # rules are still stated or still right.
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-# SKILL holds the path to VALIDATION.md, and SKILL_MD holds the path to SKILL.md. The name SKILL
-# predates this file having two paths, and it is kept as is rather than renamed out of scope.
-SKILL="${SKILLS_ROOT:-$SCRIPT_DIR/shared_config/.claude/skills}/work-on/VALIDATION.md"
-SKILL_MD="${SKILLS_ROOT:-$SCRIPT_DIR/shared_config/.claude/skills}/work-on/SKILL.md"
+# SKILL holds the path to VALIDATION.md. The name SKILL predates this file having two paths, and it
+# is kept as is rather than renamed out of scope. SCRIPT_FILE is the ported tree's script file.
+# SKILL_MD is set below, once WORK exists, to SKILL.md plus the step pages a ported tree splits it
+# into.
+WORK_ON_DIR="${SKILLS_ROOT:-$SCRIPT_DIR/shared_config/.claude/skills}/work-on"
+SKILL="$WORK_ON_DIR/VALIDATION.md"
+SCRIPT_FILE="$WORK_ON_DIR/validate.js"
 
 . "$(cd "$(dirname "$0")" && pwd)/test_helpers.sh"
 
@@ -30,23 +35,41 @@ SKILL_MD="${SKILLS_ROOT:-$SCRIPT_DIR/shared_config/.claude/skills}/work-on/SKILL
 WORK="$(mktemp -d /tmp/work_on_validation_test.XXXXXX)"
 trap 'rm -rf "$WORK"' EXIT
 
-# Pull the fenced javascript block out of the markdown.
+# SKILL_MD is one file holding SKILL.md and, after it, each step page from this fixed list that
+# exists. The baseline tree has none of them, so there it is SKILL.md alone and every count below is
+# what it was before the split.
+SKILL_MD="$WORK/skill-pages.md"
+cat "$WORK_ON_DIR/SKILL.md" >"$SKILL_MD"
+for page in FLAGS.md PREFLIGHT-AND-VALIDATE.md VERDICT-AND-JIRA.md BUILD-AND-SHIP.md FINAL-REPORT.md; do
+  if [[ -f "$WORK_ON_DIR/$page" ]]; then
+    cat "$WORK_ON_DIR/$page" >>"$SKILL_MD"
+  fi
+done
+
+# Take the script from its own file when the tree has one. Otherwise pull the fenced javascript
+# block out of the markdown.
 #
 # Exactly one block is required first. `sed -n '/fence/,/fence/p' | sed '1d;$d'` restarts its range at
 # every opening fence and then trims only the very first and very last line, so with two blocks it
 # concatenates them with a stray pair of ``` lines in between. `node --check` then fails on a fence, and
 # the line number it reports is the one useful thing that check produces.
-FENCES="$(grep -c '^```javascript$' "$SKILL" || true)"
-if [[ "$FENCES" != 1 ]]; then
-  echo "expected exactly 1 fenced javascript block in $SKILL, found $FENCES" >&2
-  echo "the extraction below concatenates multiple blocks, so it must not run on more than one" >&2
-  exit 1
+if [[ -f "$SCRIPT_FILE" ]]; then
+  cp "$SCRIPT_FILE" "$WORK/script.js"
+  SCRIPT_SOURCE="$SCRIPT_FILE"
+else
+  FENCES="$(grep -c '^```javascript$' "$SKILL" || true)"
+  if [[ "$FENCES" != 1 ]]; then
+    echo "expected exactly 1 fenced javascript block in $SKILL, found $FENCES" >&2
+    echo "the extraction below concatenates multiple blocks, so it must not run on more than one" >&2
+    exit 1
+  fi
+
+  sed -n '/^```javascript$/,/^```$/p' "$SKILL" | sed '1d;$d' >"$WORK/script.js"
+  SCRIPT_SOURCE="$SKILL"
 fi
 
-sed -n '/^```javascript$/,/^```$/p' "$SKILL" | sed '1d;$d' >"$WORK/script.js"
-
 if [[ ! -s "$WORK/script.js" ]]; then
-  echo "could not extract a javascript block from $SKILL" >&2
+  echo "could not extract a javascript block from $SCRIPT_SOURCE" >&2
   exit 1
 fi
 
@@ -471,8 +494,10 @@ assert_eq "gate_unaccounted_is_its_own_state" "unaccounted" "$(result gate_orpha
 # instead of asserting zero.
 
 # The schema is the first half. `verdict_critical` is absent from TRIAGE_FINDING_ITEM's required list on
-# purpose, so no triage agent is ever asked for it.
-awk '/^const TRIAGE_FINDING_ITEM = \{/,/^\}$/' "$SKILL" | grep '^  required: \[' >"$WORK/triage_required.txt" || true
+# purpose, so no triage agent is ever asked for it. The schema, the LENSES array and the companion
+# sentence below all live in the script, so these reads take script.js, which is the fence body or the
+# ported file.
+awk '/^const TRIAGE_FINDING_ITEM = \{/,/^\}$/' "$WORK/script.js" | grep '^  required: \[' >"$WORK/triage_required.txt" || true
 
 # Prove the extraction landed before counting an absence in it. An awk range that matched nothing yields
 # zero hits for verdict_critical too, which is exactly the vacuous shape this section replaces.
@@ -532,7 +557,7 @@ echo "cross_file_triage_agents=ok"
 # Every grep -c here ends in `|| true`. This file runs under `set -euo pipefail` and grep exits 1 on
 # zero matches, so an unguarded count terminates the run instead of asserting zero. pipefail means the
 # guard has to sit on the whole substitution, not on the grep alone.
-LENS_COUNT="$(awk '/^const LENSES = \[/,/^\]$/' "$SKILL" | grep -c "^    key: '" || true)"
+LENS_COUNT="$(awk '/^const LENSES = \[/,/^\]$/' "$WORK/script.js" | grep -c "^    key: '" || true)"
 assert_eq "lens_count_is_seven" "7" "$LENS_COUNT"
 
 # The two files must agree on how many companions a brief needs. They disagreed once, three against
@@ -544,10 +569,10 @@ assert_eq "lens_count_is_seven" "7" "$LENS_COUNT"
 # multi-word phrase in wrapped prose is a guaranteed pass. Asserting the right string is present fails
 # loudly if a rewrap splits it, and a false failure is the safe direction because someone looks.
 SKILL_THREE="$(grep -c 'all three' "$SKILL_MD" || true)"
-VALIDATION_THREE="$(grep -c 'all three' "$SKILL" || true)"
+VALIDATION_THREE="$(grep -c 'all three' "$WORK/script.js" || true)"
 if [[ "$SKILL_THREE" == "0" || "$VALIDATION_THREE" == "0" ]]; then
   echo "the two files must both say a brief needs three companions" >&2
-  echo "SKILL.md hits: $SKILL_THREE, VALIDATION.md hits: $VALIDATION_THREE" >&2
+  echo "SKILL.md hits: $SKILL_THREE, validation script hits: $VALIDATION_THREE" >&2
   exit 1
 fi
 echo "companion_count_agrees=ok"

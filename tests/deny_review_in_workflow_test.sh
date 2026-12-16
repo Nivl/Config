@@ -218,17 +218,26 @@ assert_eq "silent_real_review_roles_script" "silent" \
 assert_eq "silent_real_review_roles_by_name" "silent" \
   "$(decision name "review-roles")"
 
-# ---- Allow: work-on's real Step 2 script, cut from its javascript fence ----
-# work-on passes that fence as the call's script, so a denied name added to one
-# of its comments would kill Step 2. Cutting the real fence catches that here.
-VALIDATION_MD="${SKILLS_ROOT:-$(cd "$(dirname "$0")/.." && pwd)/shared_config/.claude/skills}/work-on/VALIDATION.md"
-sed -n '/^```javascript$/,/^```$/p' "$VALIDATION_MD" | sed '1d;$d' >"$FIXTURES/work-on-validate.js"
-[[ -s "$FIXTURES/work-on-validate.js" ]] || {
-  echo "FAIL: no javascript fence in $VALIDATION_MD"
+# ---- Allow: work-on's real Step 2 script ----
+# work-on passes that script as the call's body, so a denied name added to one
+# of its comments would kill Step 2. Feeding the real script catches that here.
+# A ported tree keeps it in work-on/validate.js, and the baseline keeps it as
+# the javascript fence in work-on/VALIDATION.md. The ported file is fed by its
+# own path, which is how Claude passes it.
+WORK_ON_DIR="${SKILLS_ROOT:-$(cd "$(dirname "$0")/.." && pwd)/shared_config/.claude/skills}/work-on"
+VALIDATION_MD="$WORK_ON_DIR/VALIDATION.md"
+WOV_SCRIPT="$FIXTURES/work-on-validate.js"
+if [[ -f "$WORK_ON_DIR/validate.js" ]]; then
+  WOV_SCRIPT="$WORK_ON_DIR/validate.js"
+else
+  sed -n '/^```javascript$/,/^```$/p' "$VALIDATION_MD" | sed '1d;$d' >"$FIXTURES/work-on-validate.js"
+fi
+[[ -s "$WOV_SCRIPT" ]] || {
+  echo "FAIL: no work-on validation script in $WORK_ON_DIR"
   exit 1
 }
 assert_eq "silent_real_work_on_validate_script" "silent" \
-  "$(decision scriptPath "$FIXTURES/work-on-validate.js")"
+  "$(decision scriptPath "$WOV_SCRIPT")"
 
 rm -rf "$FIXTURES"
 echo "deny-review-in-workflow.py: all tests passed"

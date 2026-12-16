@@ -1,0 +1,18 @@
+# Gemini
+
+How Gemini (Antigravity) carries out the steps of [SKILL.md](../SKILL.md) that differ per agent.
+The verbs are in `~/.melvin/config/shared_config/.agents/agent-tools/gemini-cli.md`. The rules in
+SKILL.md hold on Gemini unchanged, every user gate among them. The scratch directory (`/tmp/agy`),
+asking the user with `ask_question`, the worktree path rule and where the run executes are on
+`../work-on/references/gemini-cli.md`.
+
+## Asking the user
+
+The several-PRs question and B3's approval go through `ask_question`. If it errors or returns no
+answer, that is not an answer. The question ends the run, and no edit, filing or push follows it.
+
+## B2: the fresh checker
+
+Delegate with `invoke_subagent`, giving it the role Implementation Checker, `Model="pro"` (row U1 of
+`future/AUDIT.md`) and the brief SKILL.md lists. Pass `<WORKTREE_PATH>` as the repo root when the run
+uses one. Gemini has no persona file for this role, so the brief carries the role.

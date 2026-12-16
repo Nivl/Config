@@ -211,16 +211,21 @@ func Codex(configDir, home string) Target {
 // geminiPluginsDir is the Antigravity plugins dir under $HOME.
 const geminiPluginsDir = ".gemini/config/plugins"
 
-// Gemini returns the Gemini target: one link,
+// Gemini returns the Gemini target. Its first item is one link,
 // <home>/.gemini/config/plugins/melvin, to the plugin dir in the repo,
-// made in both modes. Antigravity loads every dir under plugins/ as a
-// plugin, a .bkp one included, so every backup goes to StateDir. The
-// melvin-dev-kit plugin dir an earlier version synced is retired. The
-// settings file is not an item. See GeminiSettings in the sync
+// made in both modes. Its second is <home>/.agents/skills, which
+// Antigravity reads on its own. It is linked per entry from the same
+// repo dir as Codex's skills item, so the two syncs leave the same
+// tree. The plugin carries no skills of its own, or Antigravity would
+// list each skill twice. Antigravity loads every dir under plugins/
+// as a plugin, a .bkp one included, so every backup goes to StateDir.
+// The melvin-dev-kit plugin dir an earlier version synced is retired.
+// The settings file is not an item. See GeminiSettings in the sync
 // package.
 func Gemini(configDir, home string) Target {
 	t := newTarget("gemini", configDir, home, filepath.FromSlash(geminiPluginsDir), []Item{
 		{HomeRel: "melvin", RepoRel: "shared_config/.gemini/plugins/melvin", LegacyRepoRel: "", Kind: KindDirLink},
+		{HomeRel: "../../../.agents/skills", RepoRel: "shared_config/.agents/skills", LegacyRepoRel: "", Kind: KindLinkedDir},
 	})
 	t.BackupInStateDir = true
 	t.Retired = []string{"melvin-dev-kit"}

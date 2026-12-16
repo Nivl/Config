@@ -49,7 +49,8 @@ func CodexTarget(configDir, home string) Target {
 }
 
 // GeminiTarget returns the Gemini target, one link at
-// <home>/.gemini/config/plugins/melvin to the repo's plugin dir, with
+// <home>/.gemini/config/plugins/melvin to the repo's plugin dir and
+// the shared skills linked per entry into <home>/.agents/skills, with
 // every backup in its StateDir. See target.Gemini.
 func GeminiTarget(configDir, home string) Target {
 	return target.Gemini(configDir, home)

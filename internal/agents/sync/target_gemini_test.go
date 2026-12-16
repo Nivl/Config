@@ -19,8 +19,7 @@ import (
 )
 
 // geminiRepoFiles are the Gemini sources the fixture config repo
-// holds. The plugin dir's hooks and skills are links, added by
-// newGeminiFixture.
+// holds. The plugin dir's hooks is a link, added by newGeminiFixture.
 var geminiRepoFiles = map[string]string{
 	".githooks/pre-commit":                                 "#!/bin/sh\nexit 0\n",
 	"shared_config/.gemini/plugins/melvin/plugin.json":     "{\n  \"name\": \"melvin\"\n}\n",
@@ -44,7 +43,7 @@ var oldPluginFiles = map[string]string{
 }
 
 // newGeminiFixture builds a config repo holding the Gemini sources,
-// with the plugin dir's hooks and skills as relative links into
+// with the plugin dir's hooks as a relative link into
 // shared_config/.agents, committed once, and the Gemini target over a
 // home under /tmp/claude. The home has a real plugins/melvin-dev-kit
 // dir from oldPluginFiles and a second plugin beside it.
@@ -59,7 +58,6 @@ func newGeminiFixture(t *testing.T) (tg Target, home string) {
 	writeFiles(t, config, geminiRepoFiles)
 	plugin := filepath.Join(config, "shared_config", ".gemini", "plugins", "melvin")
 	require.NoError(t, os.Symlink("../../../.agents/hooks", filepath.Join(plugin, "hooks")))
-	require.NoError(t, os.Symlink("../../../.agents/skills", filepath.Join(plugin, "skills")))
 	commitAll(t, config)
 	tg = GeminiTarget(config, home)
 	writeFiles(t, oldPluginDir(home), oldPluginFiles)
@@ -175,7 +173,11 @@ func TestGeminiTarget_LinksPluginAndRetiresOldDir(t *testing.T) {
 			}
 			assert.Contains(t, out, "gemini: backed up "+oldPluginDir(home)+" to "+stateBackup(t, tg, "melvin-dev-kit"))
 			assertFile(t, filepath.Join(plugins, "datadog", "plugin.json"), "{\"name\": \"datadog\"}\n")
-			assertFile(t, filepath.Join(plugins, "melvin", "skills", "fix-pr", "SKILL.md"), "fix-pr\n")
+			_, err := os.Lstat(filepath.Join(plugins, "melvin", "skills"))
+			require.ErrorIs(t, err, fs.ErrNotExist, "the plugin carries no skills")
+			link, err := os.Readlink(filepath.Join(home, ".agents", "skills", "fix-pr"))
+			require.NoError(t, err)
+			assert.Equal(t, filepath.Join(tg.ConfigDir, "shared_config", ".agents", "skills", "fix-pr"), link)
 			assert.Equal(t, repoBefore, snapshotTree(t, repoPluginDir(tg)), "the sync must not write inside the plugin dir")
 			assert.Equal(t, agentsBefore, snapshotTree(t, filepath.Join(tg.ConfigDir, "shared_config", ".agents")))
 

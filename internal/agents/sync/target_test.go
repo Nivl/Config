@@ -125,7 +125,13 @@ func TestGeminiTarget_Items(t *testing.T) {
 	tg := GeminiTarget("/u/.melvin/config", "/u")
 	assert.Equal(t, []Item{
 		{HomeRel: "melvin", RepoRel: "shared_config/.gemini/plugins/melvin", LegacyRepoRel: "", Kind: KindDirLink},
+		{HomeRel: "../../../.agents/skills", RepoRel: "shared_config/.agents/skills", LegacyRepoRel: "", Kind: KindLinkedDir},
 	}, tg.Items)
+	p := state.PathsFor(tg)
+	assert.Equal(t, "/u/.agents/skills/fix-pr", p.HomePath("../../../.agents/skills/fix-pr"))
+	codex := state.PathsFor(CodexTarget("/u/.melvin/config", "/u"))
+	assert.Equal(t, codex.RepoPath("../.agents/skills/fix-pr"), p.RepoPath("../../../.agents/skills/fix-pr"),
+		"both targets link a skill to the same repo path")
 	assert.Equal(t, []string{"melvin-dev-kit"}, tg.Retired)
 	assert.Empty(t, CodexTarget("/c", "/u").Retired)
 	assert.Empty(t, ClaudeTarget("/c", "/u").Retired)

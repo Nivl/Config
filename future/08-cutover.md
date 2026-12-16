@@ -9,7 +9,7 @@ Each agent switches on its own. Claude goes last. Before each switch, write that
 - [ ] **Step 1:** Append to `ROLLBACK.md`: remove the `~/.gemini/config/plugins/melvin` link, restore `~/.gemini/config/plugins/melvin-dev-kit` from the state-dir backup the dry-run reports (`shared_config/.sync-state/gemini/backup/<stamp>/.gemini/config/plugins/melvin-dev-kit`), and restore `~/.gemini/antigravity-cli/settings.json` from its `.bkp`.
 - [ ] **Step 2:** Run `melvin-config agents sync --agent gemini --dry-run`. Read the diff with the user. Expected: no line touches `mcp_config.json`, `mcp_oauth_tokens.json` or `trustedWorkspaces`.
 - [ ] **Step 3:** Run it for real. Then in Antigravity:
-  - (a) the 11 skills are listed once
+  - (a) the 11 skills are listed once, from `~/.agents/skills`, with none under the `melvin` plugin
   - (b) `git init` inside a repo is denied by `deny-git-init-in-repo`
   - (c) a commit whose message says `every caller` is denied by `ask-prose-claims`
   - (d) `in-depth-review` on a small fixture branch runs `review_roles.py` and returns findings

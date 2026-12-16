@@ -39,6 +39,12 @@ import (
 // <StateDir>/backup/<YYYYMMDDHHMMSS>/<path under $HOME>, unless it is
 // a symlink into the config repo, which is the repo's own. When that
 // path is taken, the first free "-1", "-2", ... suffix is used.
+// On such a target a colliding symlink that points outside the config
+// repo is backed up the same way on every sync, not only the first.
+// It cannot be the repo's older content, and one target's
+// last-sync-commit says nothing about a home dir another target
+// shares, such as ~/.agents/skills. The link itself is moved and
+// never followed.
 //
 // On a target with LinkEntries set, a home dir that is itself a
 // symlink into the config repo is left over from a whole-dir link. It
@@ -123,7 +129,13 @@ func LinkDirEntries(paths state.Paths, dirName string, out io.Writer,
 		if err != nil {
 			return fmt.Errorf("inspect target %s: %w", target, err)
 		}
-		if backup && !linked {
+		foreign := false
+		if paths.Target.BackupFirstSync && !backup && !linked {
+			if foreign, err = isLinkOutOfRepo(paths, target); err != nil {
+				return err
+			}
+		}
+		if (backup || foreign) && !linked {
 			if err := backupCollision(paths, target, now, out, installOpts); err != nil {
 				return err
 			}
@@ -167,6 +179,23 @@ func repoLinkTarget(paths state.Paths, p string) (link string, ok bool, err erro
 	}
 	rel, err := filepath.Rel(filepath.Clean(paths.ConfigDir), filepath.Clean(link))
 	return link, err == nil && filepath.IsLocal(rel), nil
+}
+
+// isLinkOutOfRepo reports whether p is a symlink whose target is
+// outside the config repo. A missing p is false.
+func isLinkOutOfRepo(paths state.Paths, p string) (bool, error) {
+	info, err := os.Lstat(p)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("lstat %s: %w", p, err)
+	}
+	if info.Mode()&os.ModeSymlink == 0 {
+		return false, nil
+	}
+	_, repoOwned, err := repoLinkTarget(paths, p)
+	return !repoOwned, err
 }
 
 // unlinkRepoDirLink removes localDir when it is a symlink into the

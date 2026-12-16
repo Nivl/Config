@@ -2,7 +2,6 @@ package permset
 
 import (
 	"encoding/json"
-	"flag"
 	"os"
 	"path/filepath"
 	"testing"
@@ -10,10 +9,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
-
-// update rewrites shared_config/.agents/permissions.json from the baseline
-// Claude settings. It is a test-only helper and never reaches the binary.
-var update = flag.Bool("update", false, "seed shared_config/.agents/permissions.json from shared_config/.claude/settings.json")
 
 // repoFile returns the absolute path of a repo-relative file.
 func repoFile(t *testing.T, rel string) string {
@@ -106,18 +101,6 @@ func TestLoad_MissingFileErrors(t *testing.T) {
 func TestSeed_EffectiveClaudeEqualsBaselineSettings(t *testing.T) {
 	base := readBaseline(t)
 	path := repoFile(t, "shared_config/.agents/permissions.json")
-	if *update {
-		seed := &File{
-			Shared: lists(nil, nil, nil),
-			PerAgent: map[Agent]Lists{
-				"claude": lists(base.Permissions.Allow, base.Permissions.Ask, base.Permissions.Deny),
-				"codex":  lists(nil, nil, nil),
-				"gemini": lists(nil, nil, nil),
-			},
-			AdditionalDirectories: base.Permissions.AdditionalDirectories,
-		}
-		require.NoError(t, seed.Save(path))
-	}
 	f, err := Load(path)
 	require.NoError(t, err)
 	eff := f.Effective("claude")

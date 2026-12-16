@@ -26,3 +26,16 @@ The checks used `agy plugin list` and `agy -p ... --sandbox` prompts that asked 
 - `GeminiHooks` keeps `$HOME` in hook commands, because (c) is yes. Ruling 2's expansion at install time is still harmless.
 - Backups never go under `plugins/`, because (e) is yes. A `.bkp` copy of the plugin dir would load as a second plugin with the same skills and hooks. Every backup goes to the target `StateDir`.
 - Before Phase 8 Task 1, decide which copy should win on a name clash between the plugin and `~/.agents/skills`. The old `~/.agents/skills` links point into `~/.codex/claude-migration`.
+
+## Second spike: the whole plugin dir as a link
+
+Run on 2026-12-16 with the user's approval. A throwaway plugin `melvin-spike2` was linked at `~/.gemini/config/plugins/melvin-spike2`, pointing at a dir under `/tmp`. Inside it, `skills` was a relative link to a sibling dir holding one skill. `rules/AGENTS.md` held a unique word, and `hooks.json` held one `run_command` hook that touched a marker file. The link and the dir were removed afterwards, and `agy plugin list` was back to its four plugins.
+
+| Question | Answer | Evidence |
+|---|---|---|
+| Does a plugin load when its dir under `plugins/` is a link? | Yes. | `agy plugin list` listed it as enabled with 1 rule and 1 hook. |
+| Does a skill load through a whole `skills` dir link? | Yes, at runtime. | The model listed `spike2-dirlink` under `plugins/melvin-spike2/skills/`. This settles what (a) left open. |
+| Do the rule and hook load through the linked plugin? | Yes. | The model answered with the rule's word, and the hook's marker file appeared after it ran `true`. |
+| Does Antigravity write into a plugin dir? | Not in this run. | A file listing of the linked tree before and after the run was identical. |
+
+So the Gemini target can link the whole plugin dir into the repo, with `skills` and `hooks` as links committed in git.

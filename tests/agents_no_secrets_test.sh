@@ -6,7 +6,8 @@ SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=tests/test_helpers.sh
 source "$SCRIPT_DIR/tests/test_helpers.sh"
 
-SECRET_RE='(api[_-]?key|secret|token|password|bearer)[[:space:]]*[:=][[:space:]]*["'\'']?[A-Za-z0-9_-]{16,}'
+SECRET_RE='(api[_-]?key|secret|token|password|bearer)["'\'']?[[:space:]]*[:=][[:space:]]*["'\'']?[A-Za-z0-9_-]{16,}'
+BEARER_RE='bearer[[:space:]]+[A-Za-z0-9._~+/-]{16,}'
 KEY_RE='-----BEGIN [A-Z ]*PRIVATE KEY-----'
 MCP_RE='^[[:space:]]*\[+mcp_servers'
 
@@ -22,6 +23,7 @@ scan_files() {
     esac
     [[ -f "$base/$f" ]] || continue
     grep -nEi -e "$SECRET_RE" -- "$base/$f" | sed "s|^|FAIL: $f: secret-like assignment, line |" || true
+    grep -nEi -e "$BEARER_RE" -- "$base/$f" | sed "s|^|FAIL: $f: bearer token, line |" || true
     grep -nE -e "$KEY_RE" -- "$base/$f" | sed "s|^|FAIL: $f: private key block, line |" || true
     grep -nE -e "$MCP_RE" -- "$base/$f" | sed "s|^|FAIL: $f: TOML mcp_servers table, line |" || true
   done
@@ -53,6 +55,12 @@ if [[ -z "${SECRETS_NO_FIXTURES:-}" ]]; then
   mkdir "$FIX/bearer" && printf 'Authorization: Bearer: %s\n' "abcdefghij0123456789" >"$FIX/bearer/a.md"
   expect_fail "bearer token" "$FIX/bearer" "secret-like assignment"
 
+  mkdir "$FIX/jsonkey" && printf '{"api_key": "%s"}\n' "abcdefghij0123456789" >"$FIX/jsonkey/a.json"
+  expect_fail "json quoted key" "$FIX/jsonkey" "secret-like assignment"
+
+  mkdir "$FIX/bearernocolon" && printf 'curl -H "Authorization: Bearer %s"\n' "abcdefghij0123456789" >"$FIX/bearernocolon/a.md"
+  expect_fail "bearer without colon" "$FIX/bearernocolon" "bearer token"
+
   mkdir "$FIX/pem" && printf '%s\n' "-----BEGIN RSA PRIVATE KEY-----" >"$FIX/pem/k.txt"
   expect_fail "private key" "$FIX/pem" "private key block"
 
@@ -66,6 +74,9 @@ if [[ -z "${SECRETS_NO_FIXTURES:-}" ]]; then
 
   mkdir "$FIX/op" && printf 'api_key = op://vault/item/field\nTOKEN=op://vault/item/field\n' >"$FIX/op/a.env"
   expect_pass "op reference passes" "$FIX/op"
+
+  mkdir "$FIX/opjson" && printf '{"api_key": "op://vault/item/field"}\nAuthorization: Bearer ***\n' >"$FIX/opjson/a.json"
+  expect_pass "op reference in json and masked bearer pass" "$FIX/opjson"
 fi
 
 cd "$SCRIPT_DIR"

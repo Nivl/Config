@@ -65,19 +65,21 @@ func paragraphs(s string) []string {
 }
 
 // paraRule names one paragraph of a Codex agent body that may differ from the port.
-// A paragraph matches when the agent, its first line, its last line and the has substring agree.
+// A paragraph matches when the agent, its first line, its last line and the has substring agree, and equals want when want is set.
 type paraRule struct {
 	agent string
 	row   string
 	first string
 	last  string
 	has   string
+	// want, when set, is the whole paragraph the rule accepts.
+	want string
 }
 
 // matches reports whether the paragraph p of the named agent is the one the rule names.
 func (r paraRule) matches(agent, p string) bool {
 	lines := strings.Split(p, "\n")
-	return r.agent == agent && lines[0] == r.first && lines[len(lines)-1] == r.last && strings.Contains(p, r.has)
+	return r.agent == agent && lines[0] == r.first && lines[len(lines)-1] == r.last && strings.Contains(p, r.has) && (r.want == "" || p == r.want)
 }
 
 const (
@@ -90,26 +92,40 @@ const (
 // portDropped lists the port paragraphs the generated Codex body leaves out.
 // C79b is the Claude model and effort wording, C80 the Claude tools wording, C81 the rubric path.
 var portDropped = []paraRule{
-	{"in-depth-review-role", "C79b", pinsFirst, "it.", ""},
-	{"in-depth-review-role-lite", "C79b", pinsFirst, "it.", ""},
-	{"in-depth-review-role-lite", "C80", "`tools` is limited to the four read tools on purpose. With every tool available, the harness", "commands it names as the fallback.", ""},
-	{"pr-review-approach-proposer", "C79b", "`model` and `effort` are pinned here. This role runs on Sonnet because measured approach-finding", "The paired judge stays on Opus, because judging is judgment and proposing is recall.", ""},
-	{"pr-review-approach-proposer", "C80", toolsPin, "needs git reads.", ""},
-	{"pr-review-finder-ghstyle", "C79b", "`model` and `effort` are pinned in this definition so review cost does not track whatever the", "user last set with `/effort`. Do not reason about your own tier.", ""},
-	{"pr-review-finder-ghstyle", "C79b", "The tier here is `opus` at `medium`, matching `in-depth-review-role`, and the reason is that this", "prompts.", ""},
-	{"pr-review-finder-ghstyle", "C79b", "`tools` is deliberately not pinned in this definition, unlike on the two judge agents. This", "the write access it would remove.", ""},
-	{"pr-review-nuanced-judge", "C79b", "`model` and `effort` are pinned here, and this is the one stage held at the top tier on purpose.", "Everything upstream of you is a recall pass and runs cheaper. Do not lower this tier to save cost.", ""},
-	{"pr-review-nuanced-judge", "C80", toolsPin, "needs git reads.", ""},
-	{"review-scorer", "C79b", "## Tier", "## Tier", ""},
-	{"review-scorer", "C79b", "`model` and `effort` are pinned in this definition so scoring cost does not track whatever the user", "it.", ""},
-	{"review-scorer", "C79b", "Sonnet rather than Haiku, which is a change from how this stage used to run. It was one agent per", "one consistent reading of the bands is worth more than the saving.", ""},
-	{"review-scorer", "C81", rubric1, rubric2, "~/.claude/skills/in-depth-review/SCORING.md"},
+	{"in-depth-review-role", "C79b", pinsFirst, "it.", "", ""},
+	{"in-depth-review-role-lite", "C79b", pinsFirst, "it.", "", ""},
+	{"in-depth-review-role-lite", "C80", "`tools` is limited to the four read tools on purpose. With every tool available, the harness", "commands it names as the fallback.", "", ""},
+	{"pr-review-approach-proposer", "C79b", "`model` and `effort` are pinned here. This role runs on Sonnet because measured approach-finding", "The paired judge stays on Opus, because judging is judgment and proposing is recall.", "", ""},
+	{"pr-review-approach-proposer", "C80", toolsPin, "needs git reads.", "", ""},
+	{"pr-review-finder-ghstyle", "C79b", "`model` and `effort` are pinned in this definition so review cost does not track whatever the", "user last set with `/effort`. Do not reason about your own tier.", "", ""},
+	{"pr-review-finder-ghstyle", "C79b", "The tier here is `opus` at `medium`, matching `in-depth-review-role`, and the reason is that this", "prompts.", "", ""},
+	{"pr-review-finder-ghstyle", "C79b", "`tools` is deliberately not pinned in this definition, unlike on the two judge agents. This", "the write access it would remove.", "", ""},
+	{"pr-review-nuanced-judge", "C79b", "`model` and `effort` are pinned here, and this is the one stage held at the top tier on purpose.", "Everything upstream of you is a recall pass and runs cheaper. Do not lower this tier to save cost.", "", ""},
+	{"pr-review-nuanced-judge", "C80", toolsPin, "needs git reads.", "", ""},
+	{"review-scorer", "C79b", "## Tier", "## Tier", "", ""},
+	{"review-scorer", "C79b", "`model` and `effort` are pinned in this definition so scoring cost does not track whatever the user", "it.", "", ""},
+	{"review-scorer", "C79b", "Sonnet rather than Haiku, which is a change from how this stage used to run. It was one agent per", "one consistent reading of the bands is worth more than the saving.", "", ""},
+	{"review-scorer", "C81", rubric1, rubric2, "~/.claude/skills/in-depth-review/SCORING.md", ""},
 }
 
-// generatedAdded lists the generated paragraphs that are not in the port.
-var generatedAdded = []paraRule{
-	{"in-depth-review-role-lite", "C80", "This role needs no MCP server. Where your prompt says to prefer a GitHub MCP tool, use the", "read-only `gh` commands it names as the fallback.", ""},
-	{"review-scorer", "C81", rubric1, rubric2, "~/.agents/skills/in-depth-review/SCORING.md"},
+// liteAdded is the whole MCP sentence the lite role gets in place of the tools paragraph.
+const liteAdded = "This role needs no MCP server. Where your prompt says to prefer a GitHub MCP tool, use the\nread-only `gh` commands it names as the fallback."
+
+// generatedAdded lists the generated paragraphs that are not in the port. The scorer's
+// paragraph must equal the port's rubric paragraph with the Claude skills path swapped for the
+// Codex one, so it is built from the port's own paragraphs.
+func generatedAdded(t *testing.T, portParas []string) []paraRule {
+	t.Helper()
+	rules := []paraRule{
+		{"in-depth-review-role-lite", "C80", "This role needs no MCP server. Where your prompt says to prefer a GitHub MCP tool, use the", "read-only `gh` commands it names as the fallback.", "", liteAdded},
+	}
+	for _, p := range portParas {
+		if strings.HasPrefix(p, rubric1) && strings.Contains(p, "~/.claude/skills/") {
+			want := strings.ReplaceAll(p, "~/.claude/", "~/.agents/")
+			rules = append(rules, paraRule{"review-scorer", "C81", rubric1, rubric2, "~/.agents/skills/in-depth-review/SCORING.md", want})
+		}
+	}
+	return rules
 }
 
 // unexplained returns the paragraphs of src that are not in other and match no rule for agent.
@@ -181,7 +197,7 @@ func TestCodexAgent_FieldSet(t *testing.T) {
 			bad, unused := unexplained(name, portParas, gotParas, portDropped)
 			assert.Empty(t, bad, "port paragraphs missing from the generated body with no rule")
 			assert.Empty(t, unused, "portDropped rules that matched nothing")
-			bad, unused = unexplained(name, gotParas, portParas, generatedAdded)
+			bad, unused = unexplained(name, gotParas, portParas, generatedAdded(t, portParas))
 			assert.Empty(t, bad, "generated paragraphs not in the port with no rule")
 			assert.Empty(t, unused, "generatedAdded rules that matched nothing")
 		})

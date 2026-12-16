@@ -26,3 +26,6 @@ __pycache__
 
 # review-and-fix run logs (Step 0 writes here when this repo is present)
 /logs/
+
+# Raw port diffs from the multi-agent audit (future/AUDIT.md is the record)
+/future/audit/

@@ -303,7 +303,10 @@ function gitCommonDir(cwd) {
 /**
  * Returns the codex exec argv for one leaf. The workspace is read-only, the secret paths are denied
  * and the network is off for every leaf. `readDirs` adds read access to directories outside the
- * checkout, such as a caller's prefetch dir.
+ * checkout, such as a caller's prefetch dir. `--ignore-rules` skips the user's `.rules` files.
+ * Their prompt rules would refuse each matching command, because a leaf has no approver.
+ * `codex exec` does not take the policy from a top-level `-a`, so it is set with `-c` as well.
+ * The profile denies `~/.gitconfig`, and git exits on an unreadable global config.
  */
 export function codexArgs({ cwd, schemaFile, finalFile, model, effort, readDirs = [] }) {
   const workspaceRules = [
@@ -324,12 +327,13 @@ export function codexArgs({ cwd, schemaFile, finalFile, model, effort, readDirs 
   if (gitDir && gitDir !== cwd && !gitDir.startsWith(cwd + '/')) filesystem.push(`${JSON.stringify(gitDir)} = "read"`)
   const profile = `{ filesystem = { ${filesystem.join(', ')} }, network = { enabled = false } }`
   return [
-    '-a', 'never', 'exec', '--ignore-user-config', '--skip-git-repo-check', '--ephemeral',
+    '-a', 'never', 'exec', '--ignore-user-config', '--ignore-rules', '--skip-git-repo-check', '--ephemeral',
+    '-c', 'approval_policy = "never"',
     '-c', 'default_permissions = "melvin-leaf"',
     '-c', `permissions.melvin-leaf = ${profile}`,
     '-c', 'shell_environment_policy.inherit = "core"',
     // inherit = "core" drops LEAF_ENV from the leaf's shell, and run.mjs's nested-batch check reads it.
-    '-c', `shell_environment_policy.set = { ${LEAF_ENV} = "1" }`,
+    '-c', `shell_environment_policy.set = { ${LEAF_ENV} = "1", GIT_CONFIG_GLOBAL = "/dev/null" }`,
     '-c', 'shell_environment_policy.ignore_default_excludes = false',
     '-c', 'shell_environment_policy.experimental_use_profile = false',
     '-c', `projects = { ${JSON.stringify(cwd)} = { trust_level = "untrusted" } }`,

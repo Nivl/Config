@@ -281,7 +281,7 @@ func TestCheckRepoLinkedPaths_DanglingLinkAcrossAliases(t *testing.T) {
 // TestSync_RefusesLinkedHomeOutsideRepo makes a linked dir's home path
 // a symlink to a real tree outside the repo holding an entry named
 // like a repo entry, for Codex in both modes. Gemini has no linked
-// dir. TestGeminiTarget_PluginLinkOutsideRepoMovedAside covers its
+// dir. TestGeminiTarget_PluginPathCollisionMovedAside covers its
 // one link. Each run must fail with ErrHomeLinksOutsideRepo naming
 // the link and where it leads, and leave the outside tree unchanged.
 func TestSync_RefusesLinkedHomeOutsideRepo(t *testing.T) {

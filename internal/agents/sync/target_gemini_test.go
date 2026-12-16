@@ -15,6 +15,7 @@ import (
 	"github.com/Nivl/config/internal/claude/sync/prompt"
 	"github.com/Nivl/config/internal/claude/sync/state"
 	"github.com/Nivl/config/internal/dryrun"
+	"github.com/Nivl/config/internal/symlinkfs"
 )
 
 // geminiRepoFiles are the Gemini sources the fixture config repo
@@ -356,4 +357,79 @@ func TestGeminiSync_LeavesProtectedFilesAlone(t *testing.T) {
 		})
 		require.NoError(t, err)
 	}
+}
+
+// syncErrDry is syncErr with DryRun set and a reporter that prints.
+func syncErrDry(t *testing.T, tg Target, mode Mode) (string, error) {
+	t.Helper()
+	var buf bytes.Buffer
+	reporter := dryrun.NewReporter(&buf)
+	_, err := Sync(context.Background(), tg, Options{
+		Out:      &buf,
+		Prompter: prompt.NewPrompter(state.PathsFor(tg), strings.NewReader(""), &buf, "skip", true, reporter),
+		NewGit:   nil,
+		Reporter: reporter,
+		Mode:     mode,
+		DryRun:   true,
+	})
+	return buf.String(), err
+}
+
+// TestGeminiTarget_RefusesMovingProtectedEntries puts a protected file
+// deep inside a dir the sync would move whole, the retired
+// melvin-dev-kit or a real dir at plugins/melvin. Every run, in both
+// modes and as a dry run, fails with ErrProtectedPath naming the file
+// under $HOME, and nothing is moved, linked or backed up.
+func TestGeminiTarget_RefusesMovingProtectedEntries(t *testing.T) {
+	type moveCase struct {
+		name string
+		rel  string // the protected file, under plugins/
+	}
+	cases := []moveCase{
+		{"retired dir, mcp_config.json", "melvin-dev-kit/skills/x/mcp_config.json"},
+		{"retired dir, auth.json", "melvin-dev-kit/auth.json"},
+		{"retired dir, credentials", "melvin-dev-kit/hooks/deep/.credentials.json"},
+		{"collision dir, oauth tokens", "melvin/a/b/mcp_oauth_tokens.json.bak"},
+	}
+	for _, c := range cases {
+		for _, mode := range []Mode{ModeCopy, ModeSymlink} {
+			for _, dry := range []bool{false, true} {
+				t.Run(c.name+"/"+modeName(mode)+map[bool]string{false: "", true: "/dry"}[dry], func(t *testing.T) {
+					tg, home := newGeminiFixture(t)
+					writeProtected(t, filepath.Join(pluginsDir(home), filepath.FromSlash(c.rel)), "not-a-real-secret\n")
+					before := snapshotTree(t, home)
+
+					run := syncErr
+					if dry {
+						run = syncErrDry
+					}
+					_, err := run(t, tg, mode)
+
+					require.ErrorIs(t, err, ErrProtectedPath)
+					assert.Contains(t, err.Error(), ".gemini/config/plugins/"+c.rel)
+					assert.Equal(t, before, snapshotTree(t, home), "nothing may move")
+					_, statErr := os.Stat(filepath.Join(tg.StateDir, "backup"))
+					assert.ErrorIs(t, statErr, fs.ErrNotExist, "nothing was backed up")
+				})
+			}
+		}
+	}
+}
+
+// TestCheckTreeProtected_CollisionPathDirect runs linkItem itself, the
+// way InstallSymlinks reaches it without Sync's preflight, over a real
+// plugins/melvin dir holding a protected file. It refuses, and the dir
+// stays.
+func TestCheckTreeProtected_CollisionPathDirect(t *testing.T) {
+	tg, home := newGeminiFixture(t)
+	secret := filepath.Join(pluginsDir(home), "melvin", "x", "auth.json")
+	writeProtected(t, secret, "not-a-real-secret\n")
+	var buf bytes.Buffer
+	err := InstallSymlinks(context.Background(), state.PathsFor(tg), &buf, symlinkfs.InstallOpts{
+		DryRun:   false,
+		Reporter: dryrun.NewNullReporter(),
+		Replace:  false,
+	})
+	require.ErrorIs(t, err, ErrProtectedPath)
+	assertUntouched(t, secret, "not-a-real-secret\n")
 }

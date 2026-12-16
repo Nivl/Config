@@ -75,7 +75,9 @@ type Options struct {
 //
 // A Target that fails Validate, such as the zero value, returns
 // ErrInvalidTarget. An item whose HomeRel is protected fails the whole
-// run with ErrProtectedPath. Both happen before anything is read or
+// run with ErrProtectedPath. So does a retired path or a KindDirLink
+// home path that holds a protected entry at any depth, since the sync
+// would move it whole. See checkMovedTrees. Both happen before anything is read or
 // written. A protected path inside a linked or merged dir is skipped
 // with a line on opts.Out instead. On a target that is not Legacy,
 // a home path that is a symlink into the config repo fails the run
@@ -111,6 +113,9 @@ func Sync(ctx context.Context, t Target, opts Options) (Summary, error) {
 		return Summary{}, err
 	}
 	paths := state.PathsFor(t)
+	if err := checkMovedTrees(paths); err != nil {
+		return Summary{}, err
+	}
 
 	// opts.Out must be non-nil; the cmd layer wires it from
 	// cobra. We don't silently fall back to os.Stderr — callers that

@@ -72,6 +72,18 @@ func TestValidate_RejectsIncompleteTarget(t *testing.T) {
 	}
 }
 
+// TestValidate_RejectsBadRetired refuses a Retired path that names
+// HomeDir itself, leaves it, or is an item's home path, and accepts
+// Gemini's own.
+func TestValidate_RejectsBadRetired(t *testing.T) {
+	require.NoError(t, Gemini("/c", "/h").Validate())
+	for _, r := range []string{".", "", "x/..", "../other", "/abs", "melvin", "./melvin"} {
+		tg := Gemini("/c", "/h")
+		tg.Retired = []string{r}
+		require.ErrorIs(t, tg.Validate(), ErrInvalidTarget, r)
+	}
+}
+
 // TestDefaultProtected_OnEveryTarget pins each constructor's target to
 // the default protected list.
 func TestDefaultProtected_OnEveryTarget(t *testing.T) {

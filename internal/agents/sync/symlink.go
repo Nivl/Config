@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"time"
@@ -84,6 +85,9 @@ func linkItem(paths state.Paths, item Item, now time.Time, out io.Writer, instal
 		// The backup goes to StateDir first, so Install never
 		// writes a sibling .bkp. What is left to replace is a link
 		// into the config repo, which is the repo's own.
+		if err := checkTreeProtected(paths, target); err != nil {
+			return err
+		}
 		if err := backupCollision(paths, target, now, out, installOpts); err != nil {
 			return err
 		}
@@ -94,6 +98,62 @@ func linkItem(paths state.Paths, item Item, now time.Time, out io.Writer, instal
 	}
 	if !installOpts.DryRun {
 		_, _ = fmt.Fprintf(out, "Linked %s -> %s\n", target, source)
+	}
+	return nil
+}
+
+// checkTreeProtected returns an error wrapping ErrProtectedPath, naming
+// the entry relative to Home, when root or any entry below it matches
+// the target's Protected list. The walk does not follow links, so a
+// symlink root is checked by its own name only. A missing root passes.
+// Callers run it before moving root as a whole.
+func checkTreeProtected(paths state.Paths, root string) error {
+	t := paths.Target
+	err := filepath.WalkDir(root, func(p string, _ fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		rel, err := filepath.Rel(paths.HomeDir, p)
+		if err != nil {
+			return fmt.Errorf("place %s under %s: %w", p, paths.HomeDir, err)
+		}
+		if !t.IsProtected(rel) {
+			return nil
+		}
+		underHome, err := filepath.Rel(t.Home, p)
+		if err != nil {
+			underHome = p
+		}
+		return fmt.Errorf("%s: refusing to move %s, which holds %s: %w",
+			t.Name, root, filepath.ToSlash(underHome), ErrProtectedPath)
+	})
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil && !errors.Is(err, ErrProtectedPath) {
+		return fmt.Errorf("walk %s: %w", root, err)
+	}
+	return err
+}
+
+// checkMovedTrees runs checkTreeProtected on every home path the sync
+// may move whole: each retired path and each KindDirLink item. Sync
+// runs it before any write, dry run included, so a refusal leaves
+// everything in place.
+func checkMovedTrees(paths state.Paths) error {
+	var roots []string
+	for _, rel := range paths.Target.Retired {
+		roots = append(roots, paths.HomePath(rel))
+	}
+	for _, item := range paths.Target.Items {
+		if item.Kind == KindDirLink {
+			roots = append(roots, paths.HomePath(item.HomeRel))
+		}
+	}
+	for _, root := range roots {
+		if err := checkTreeProtected(paths, root); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -110,6 +170,9 @@ func retirePaths(paths state.Paths, now time.Time, out io.Writer, installOpts sy
 			return err
 		}
 		if !repoOwned {
+			if err := checkTreeProtected(paths, p); err != nil {
+				return err
+			}
 			if err := backupCollision(paths, p, now, out, installOpts); err != nil {
 				return fmt.Errorf("retire %s: %w", rel, err)
 			}

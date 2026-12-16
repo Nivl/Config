@@ -273,7 +273,8 @@ func (t Target) Label() string {
 // inside ConfigDir. It is also an item with an empty or absolute
 // path, a repo path that leaves ConfigDir, or a home path that does
 // not resolve strictly inside Home or that resolves to HomeDir itself.
-// It is also a Retired path that is not local to HomeDir.
+// It is also a Retired path that is not strictly inside HomeDir, or
+// that names an item's home path.
 func (t Target) Validate() error {
 	var problem string
 	switch {
@@ -320,8 +321,13 @@ func (t Target) itemProblem() string {
 		}
 	}
 	for _, r := range t.Retired {
-		if !filepath.IsLocal(filepath.FromSlash(r)) {
-			return fmt.Sprintf("retired %q: must be a path inside HomeDir", r)
+		if !filepath.IsLocal(filepath.FromSlash(r)) || path.Clean(filepath.ToSlash(r)) == "." {
+			return fmt.Sprintf("retired %q: must be a path strictly inside HomeDir", r)
+		}
+		for _, it := range t.Items {
+			if path.Clean(filepath.ToSlash(r)) == path.Clean(it.HomeRel) {
+				return fmt.Sprintf("retired %q: is the home path of an item", r)
+			}
 		}
 	}
 	return ""

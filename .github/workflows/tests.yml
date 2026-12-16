@@ -64,7 +64,7 @@ jobs:
         run: bash tests/settings_schema_test.sh
 
   write-under-roots-hook:
-    name: write-under-roots hook test (matrix: ${{ matrix.hook_root }})
+    name: "write-under-roots hook test (matrix: ${{ matrix.hook_root }})"
     runs-on: macos-latest
     strategy:
       matrix:
@@ -80,7 +80,7 @@ jobs:
         run: bash tests/write_under_roots_test.sh
 
   read-guard-hook:
-    name: read-guard hook test (matrix: ${{ matrix.hook_root }})
+    name: "read-guard hook test (matrix: ${{ matrix.hook_root }})"
     runs-on: macos-latest
     strategy:
       matrix:
@@ -96,7 +96,7 @@ jobs:
         run: bash tests/read_guard_test.sh
 
   deny-review-in-workflow-hook:
-    name: deny-review-in-workflow hook test (matrix: ${{ matrix.hook_root }}, ${{ matrix.skills_root }})
+    name: "deny-review-in-workflow hook test (matrix: ${{ matrix.hook_root }}, ${{ matrix.skills_root }})"
     runs-on: macos-latest
     strategy:
       matrix:
@@ -114,7 +114,7 @@ jobs:
         run: bash tests/deny_review_in_workflow_test.sh
 
   ask-prose-claims-hook:
-    name: ask-prose-claims hook test (matrix: ${{ matrix.hook_root }})
+    name: "ask-prose-claims hook test (matrix: ${{ matrix.hook_root }})"
     runs-on: macos-latest
     strategy:
       matrix:
@@ -130,7 +130,7 @@ jobs:
         run: bash tests/ask_prose_claims_test.sh
 
   check-staged-code-hook:
-    name: check-staged-code hook test (matrix: ${{ matrix.hook_root }})
+    name: "check-staged-code hook test (matrix: ${{ matrix.hook_root }})"
     runs-on: macos-latest
     strategy:
       matrix:
@@ -146,7 +146,7 @@ jobs:
         run: bash tests/check_staged_code_test.sh
 
   deny-git-init-in-repo-hook:
-    name: deny-git-init-in-repo hook test (matrix: ${{ matrix.hook_root }})
+    name: "deny-git-init-in-repo hook test (matrix: ${{ matrix.hook_root }})"
     runs-on: macos-latest
     strategy:
       matrix:
@@ -162,7 +162,7 @@ jobs:
         run: bash tests/deny_git_init_in_repo_test.sh
 
   require-case-list-hook:
-    name: require-case-list hook test (matrix: ${{ matrix.hook_root }})
+    name: "require-case-list hook test (matrix: ${{ matrix.hook_root }})"
     runs-on: macos-latest
     strategy:
       matrix:
@@ -178,7 +178,7 @@ jobs:
         run: bash tests/require_case_list_test.sh
 
   require-run-log-complete-hook:
-    name: require-run-log-complete hook test (matrix: ${{ matrix.hook_root }})
+    name: "require-run-log-complete hook test (matrix: ${{ matrix.hook_root }})"
     runs-on: macos-latest
     strategy:
       matrix:
@@ -194,7 +194,7 @@ jobs:
         run: bash tests/require_run_log_complete_test.sh
 
   usage-lines-hook:
-    name: usage-lines hook test (matrix: ${{ matrix.hook_root }}, ${{ matrix.skills_root }})
+    name: "usage-lines hook test (matrix: ${{ matrix.hook_root }}, ${{ matrix.skills_root }})"
     runs-on: macos-latest
     strategy:
       matrix:
@@ -283,7 +283,7 @@ jobs:
   # no zsh, no brew and no darwin build tag, so it behaves identically and
   # Linux minutes bill at a tenth the rate.
   open-ticket-contract:
-    name: open-ticket contract test (matrix: ${{ matrix.skills_root }})
+    name: "open-ticket contract test (matrix: ${{ matrix.skills_root }})"
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -302,7 +302,7 @@ jobs:
   # bash plus sed, awk, tr, diff and node --check, and the test deliberately avoids in-place sed, so it
   # behaves identically and Linux minutes bill at a tenth the rate.
   work-on-validation:
-    name: work-on validation script test (matrix: ${{ matrix.skills_root }})
+    name: "work-on validation script test (matrix: ${{ matrix.skills_root }})"
     runs-on: ubuntu-latest
     strategy:
       matrix:

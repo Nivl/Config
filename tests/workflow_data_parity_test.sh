@@ -23,9 +23,10 @@ source "$SCRIPT_DIR/tests/test_helpers.sh"
 WORKFLOWS_ROOT="${WORKFLOWS_ROOT:-$SCRIPT_DIR/shared_config/claude_new/workflows}"
 DATA_ROOT="${DATA_ROOT:-$SCRIPT_DIR/shared_config/.agents/workflows}"
 export DATA_ROOT
-WORK=/tmp/claude/workflow-data-parity
-rm -rf "$WORK"
-mkdir -p "$WORK"
+# mktemp, because node imports the extracted modules from this directory. A fixed path could be
+# pre-created or have a module swapped by another local user before it runs.
+WORK="$(mktemp -d /tmp/workflow_data_parity_test.XXXXXX)"
+trap 'rm -rf "$WORK"' EXIT
 
 RR="$WORKFLOWS_ROOT/review-roles.js"
 WV="$WORKFLOWS_ROOT/work-on-validate.js"

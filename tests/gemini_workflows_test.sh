@@ -22,9 +22,10 @@ ENGINES_ROOT="${ENGINES_ROOT:-$SCRIPT_DIR/shared_config/.gemini/workflows}"
 WORKFLOWS_ROOT="${WORKFLOWS_ROOT:-$SCRIPT_DIR/shared_config/claude_new/workflows}"
 DATA_ROOT="${DATA_ROOT:-$SCRIPT_DIR/shared_config/.agents/workflows}"
 RUNTIME="$SCRIPT_DIR/tests/gemini_workflow_runtime.py"
-WORK=/tmp/claude/gemini-workflows
-rm -rf "$WORK"
-mkdir -p "$WORK"
+# mktemp, because this directory holds the fake leaf the engines execute. A fixed path could be
+# pre-created or have its script swapped by another local user before it runs.
+WORK="$(mktemp -d /tmp/gemini_workflows_test.XXXXXX)"
+trap 'rm -rf "$WORK"' EXIT
 
 RR="$ENGINES_ROOT/review_roles.py"
 WV="$ENGINES_ROOT/work_on_validate.py"

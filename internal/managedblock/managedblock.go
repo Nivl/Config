@@ -40,7 +40,24 @@ type UpsertOpts struct {
 	// DryRun, when true, suppresses the writeAtomic call. The Reporter
 	// is notified of the would-be change instead.
 	DryRun bool
+	// Position says where a block is inserted when the file has no
+	// markers and priorLine does not match. The zero value is
+	// PositionBottom. An existing block is always rewritten in place.
+	Position Position
 }
+
+// Position is where Upsert inserts a new managed block.
+type Position int
+
+const (
+	// PositionBottom appends the block at EOF. It is the zero value, so
+	// callers that do not set Position keep the append behavior.
+	PositionBottom Position = iota
+	// PositionTop puts the block before the first line of the file.
+	// TOML needs this for a block of top-level keys, which must come
+	// before the first table header.
+	PositionTop
+)
 
 // Upsert installs payload into path, wrapped in BeginMarker /
 // EndMarker plus the notice line. The full algorithm:
@@ -56,7 +73,8 @@ type UpsertOpts struct {
 //     files).
 //   - Markers absent and priorLine nil or no match: append the
 //     wrapped block at EOF (leading "\n" if the file doesn't already
-//     end in one).
+//     end in one), or with opts.Position set to PositionTop, put it
+//     first with one blank line after it.
 //   - Malformed markers (only one of the pair, wrong order,
 //     duplicates): return a wrapped error; the file is not touched.
 //   - Proposed content byte-identical to existing: return nil
@@ -91,7 +109,7 @@ func Upsert(path, payload string, priorLine *regexp.Regexp, opts UpsertOpts) err
 		return fmt.Errorf("read %s: %w", path, err)
 	}
 
-	next, err := computeNext(string(existing), payload, priorLine, path)
+	next, err := computeNext(string(existing), payload, priorLine, path, opts.Position)
 	if err != nil {
 		return err
 	}
@@ -120,21 +138,34 @@ func Upsert(path, payload string, priorLine *regexp.Regexp, opts UpsertOpts) err
 // Error semantics match Upsert: malformed marker states return a
 // wrapped error.
 func ComputeNext(existing, payload string, priorLine *regexp.Regexp, path string) (string, error) {
-	return computeNext(existing, payload, priorLine, path)
+	return computeNext(existing, payload, priorLine, path, PositionBottom)
+}
+
+// ComputeNextAt is ComputeNext with the insertion position of a new
+// block made explicit.
+func ComputeNextAt(existing, payload string, priorLine *regexp.Regexp, path string, pos Position) (string, error) {
+	return computeNext(existing, payload, priorLine, path, pos)
+}
+
+// WriteFileAtomic writes data to path through a sibling tempfile and a
+// rename, with perm on the result. It is the write Upsert uses, for
+// callers that compose the new content themselves.
+func WriteFileAtomic(path, data string, perm os.FileMode) error {
+	return writeAtomic(path, data, perm)
 }
 
 // computeNext returns the file content that would be written after an
 // Upsert call. existing is the current file content as a string;
 // payload is the new managed-block body (without markers/notice);
 // priorLine optionally enables migration; path is included in errors
-// for context.
-func computeNext(existing, payload string, priorLine *regexp.Regexp, path string) (string, error) {
+// for context; pos places a block that is neither present nor migrated.
+func computeNext(existing, payload string, priorLine *regexp.Regexp, path string, pos Position) (string, error) {
 	begin := strings.Count(existing, BeginMarker)
 	end := strings.Count(existing, EndMarker)
 
 	switch {
 	case begin == 0 && end == 0:
-		return migrateOrAppend(existing, payload, priorLine), nil
+		return migrateOrInsert(existing, payload, priorLine, pos), nil
 	case begin == 1 && end == 1:
 		beginIdx := strings.Index(existing, BeginMarker)
 		endIdx := strings.Index(existing, EndMarker)
@@ -151,13 +182,15 @@ func computeNext(existing, payload string, priorLine *regexp.Regexp, path string
 	}
 }
 
-// migrateOrAppend handles the "no markers present" case. If priorLine
+// migrateOrInsert handles the "no markers present" case. If priorLine
 // is non-nil and matches, the first match's full line(s) are
 // replaced with the wrapped block (using the same blank-line
-// normalization as splice). Otherwise the wrapped block is appended
-// at EOF (with a leading "\n" if the existing content does not
-// already end in one).
-func migrateOrAppend(existing, payload string, priorLine *regexp.Regexp) string {
+// normalization as splice). Otherwise, with PositionBottom, the
+// wrapped block is appended at EOF (with a leading "\n" if the
+// existing content does not already end in one). With PositionTop it
+// is put first, followed by one blank line, and leading blank lines of
+// the existing content collapse into that one.
+func migrateOrInsert(existing, payload string, priorLine *regexp.Regexp, pos Position) string {
 	if priorLine != nil {
 		if loc := priorLine.FindStringIndex(existing); loc != nil {
 			beginLineStart := lineStart(existing, loc[0])
@@ -169,6 +202,9 @@ func migrateOrAppend(existing, payload string, priorLine *regexp.Regexp) string 
 	}
 	if existing == "" {
 		return wrap(payload)
+	}
+	if pos == PositionTop {
+		return wrap(payload) + normalizeAfter("\n"+existing)
 	}
 	leadingNL := ""
 	if !strings.HasSuffix(existing, "\n") {

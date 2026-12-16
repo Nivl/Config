@@ -1,0 +1,72 @@
+default_permissions = "migration-pilot"
+approval_policy = "on-request"
+
+model = "example-model"
+model_reasoning_effort = "high"
+approvals_reviewer = "user"
+
+[agents]
+max_concurrent_threads_per_session = 4
+
+[projects."/Users/example"]
+trust_level = "trusted"
+
+[projects."/Users/example/Dev/repos/example"]
+trust_level = "trusted"
+
+[marketplaces.codex-warp]
+source_type = "git"
+source = "https://example.invalid/warp.git"
+
+[marketplaces.example-skills]
+source_type = "git"
+source = "https://example.invalid/skills.git"
+
+[plugins."warp@codex-warp"]
+enabled = true
+# a comment the sync must keep
+sandbox_mode = "workspace-write"
+approval_policy = "on-request"
+approvals_reviewer = "user"
+default_permissions = "migration-pilot"
+
+[plugins."example@example-skills"]
+enabled = true
+
+[hooks.state]
+
+[hooks.state."warp@codex-warp:hooks/hooks.json:session_start:0:0"]
+trusted_hash = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+
+[hooks.state."/Users/example/.codex/hooks.json:pre_tool_use:0:0"]
+trusted_hash = "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+
+[mcp_servers.example]
+url = "https://example.invalid/mcp"
+bearer_token_env_var = "EXAMPLE"
+headers = { Authorization = "Bearer ***" }
+
+[mcp_servers.other]
+url = "https://example.invalid/other"
+
+[notice]
+hide_rate_limit_model_nudge = true
+
+[tui]
+screen_reader_detection_done = true
+
+[features]
+hooks = true
+
+[permissions.migration-pilot]
+extends = ":workspace"
+
+[permissions.migration-pilot.filesystem]
+glob_scan_max_depth = 12
+"~/.ssh" = "deny"
+
+[permissions.migration-pilot.filesystem.":workspace_roots"]
+".env" = "deny"
+
+[permissions.migration-pilot.network]
+enabled = false

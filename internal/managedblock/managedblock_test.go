@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -414,4 +415,44 @@ func TestUpsert_DryRunMalformedStillErrors(t *testing.T) {
 	assert.Contains(t, err.Error(), "found BeginMarker without EndMarker")
 	assert.Empty(t, rep.fileChangeCalls)
 	assert.Empty(t, rep.fileNoOpCalls)
+}
+
+// TestManagedblock_PositionTop checks that PositionTop puts a new
+// block above the existing content, that a rerun is a no-op with the
+// mtime kept, that a payload change rewrites the block where it is,
+// and that the zero-value Position still appends.
+func TestManagedblock_PositionTop(t *testing.T) {
+	tmp := t.TempDir()
+	path := filepath.Join(tmp, "config.toml")
+	require.NoError(t, os.WriteFile(path, []byte("\n\n[table]\nkey = 1\n"), 0o600))
+	opts := UpsertOpts{Reporter: dryrun.NewNullReporter(), Position: PositionTop}
+
+	require.NoError(t, Upsert(path, "top = 1", nil, opts))
+
+	want := BeginMarker + "\n" + noticeLine + "\ntop = 1\n" + EndMarker + "\n\n[table]\nkey = 1\n"
+	got, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, want, string(got))
+	info, err := os.Stat(path)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm(), "perm carried over")
+
+	past := info.ModTime().Add(-time.Hour)
+	require.NoError(t, os.Chtimes(path, past, past))
+	require.NoError(t, Upsert(path, "top = 1", nil, opts))
+	info, err = os.Stat(path)
+	require.NoError(t, err)
+	assert.True(t, info.ModTime().Equal(past), "a rerun does not write")
+
+	require.NoError(t, Upsert(path, "top = 2", nil, opts))
+	got, err = os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, BeginMarker+"\n"+noticeLine+"\ntop = 2\n"+EndMarker+"\n\n[table]\nkey = 1\n", string(got))
+
+	bottom := filepath.Join(tmp, "bottom")
+	require.NoError(t, os.WriteFile(bottom, []byte("a\n"), 0o644))
+	require.NoError(t, Upsert(bottom, "b", nil, UpsertOpts{Reporter: dryrun.NewNullReporter()}))
+	got, err = os.ReadFile(bottom)
+	require.NoError(t, err)
+	assert.Equal(t, "a\n"+wrap("b"), string(got), "the zero value appends")
 }

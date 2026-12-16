@@ -253,6 +253,28 @@ jobs:
       - name: Run hook-adapters test
         run: bash tests/hook_adapters_test.sh
 
+  hooks-codex:
+    name: hooks Codex payload test
+    runs-on: macos-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Run hooks-codex test
+        run: bash tests/hooks_codex_test.sh
+
+  hooks-gemini:
+    name: hooks Gemini payload test
+    runs-on: macos-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Run hooks-gemini test
+        run: bash tests/hooks_gemini_test.sh
+
   # ubuntu, unlike the hook tests above. This one is bash plus tr and grep with
   # no zsh, no brew and no darwin build tag, so it behaves identically and
   # Linux minutes bill at a tenth the rate.

@@ -45,8 +45,9 @@ func CodexTarget(configDir, home string) Target {
 	return target.Codex(configDir, home)
 }
 
-// GeminiTarget returns the Gemini target. It has no items yet, so Sync
-// refuses it. See target.Gemini.
+// GeminiTarget returns the Gemini target, synced into the
+// melvin-dev-kit plugin dir under <home>/.gemini/config/plugins, with
+// every backup in its StateDir. See target.Gemini.
 func GeminiTarget(configDir, home string) Target {
 	return target.Gemini(configDir, home)
 }

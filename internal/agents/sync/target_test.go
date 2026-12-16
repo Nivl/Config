@@ -118,14 +118,28 @@ func wantProtected() []string {
 	return []string{"auth.json", ".credentials*", "**/mcp_oauth_tokens.json*", "**/mcp_config.json"}
 }
 
-// TestGeminiTarget_RefusedUntilItemsExist runs the stub target and
-// expects ErrInvalidTarget rather than a silent empty sync.
-func TestGeminiTarget_RefusedUntilItemsExist(t *testing.T) {
+// TestGeminiTarget_Items pins the Gemini items, the plugin dir, the
+// state dir and the flags that keep every backup out of plugins/.
+func TestGeminiTarget_Items(t *testing.T) {
 	tg := GeminiTarget("/u/.melvin/config", "/u")
-	assert.Equal(t, "/u/.gemini", tg.HomeDir)
+	assert.Equal(t, []Item{
+		{HomeRel: "plugin.json", RepoRel: "shared_config/.gemini/plugin.json", LegacyRepoRel: "", Kind: KindFile},
+		{HomeRel: "hooks.json", RepoRel: "shared_config/.gemini/hooks.json", LegacyRepoRel: "", Kind: KindFile},
+		{HomeRel: "rules/AGENTS.md", RepoRel: "shared_config/.gemini/rules/AGENTS.md", LegacyRepoRel: "", Kind: KindFile},
+		{HomeRel: "skills", RepoRel: "shared_config/.agents/skills", LegacyRepoRel: "", Kind: KindLinkedDir},
+	}, tg.Items)
+	assert.Equal(t, "gemini", tg.Name)
+	assert.Equal(t, "/u/.gemini/config/plugins/melvin-dev-kit", tg.HomeDir)
 	assert.Equal(t, "/u/.melvin/config/shared_config/.sync-state/gemini", tg.StateDir)
+	assert.Empty(t, tg.LegacyStateDir)
 	assert.Equal(t, wantProtected(), tg.Protected)
-	require.ErrorIs(t, tg.Validate(), ErrInvalidTarget)
+	assert.True(t, tg.LinkEntries)
+	assert.True(t, tg.BackupFirstSync)
+	assert.True(t, tg.BackupInStateDir)
+	assert.False(t, CodexTarget("/c", "/u").BackupInStateDir)
+	assert.False(t, ClaudeTarget("/c", "/u").BackupInStateDir)
+	assert.False(t, ClaudeLegacyTarget("/c", "/u").BackupInStateDir)
+	require.NoError(t, tg.Validate())
 }
 
 // TestCodexTarget_HomeRelClimbsToHomeAgents resolves the one item that

@@ -191,7 +191,8 @@ func unlinkRepoDirLink(paths state.Paths, localDir string, out io.Writer,
 }
 
 // backupCollision moves target, an entry about to be replaced by a
-// repo link, to <StateDir>/backup/<stamp>/<target relative to Home>.
+// repo link, to paths.StateBackupPath, which is
+// <StateDir>/backup/<stamp>/<target relative to Home>.
 // A missing target, or a symlink into the config repo, is left for
 // the replace.
 func backupCollision(paths state.Paths, target string, now time.Time, out io.Writer,
@@ -205,13 +206,10 @@ func backupCollision(paths state.Paths, target string, now time.Time, out io.Wri
 	if _, repoOwned, err := repoLinkTarget(paths, target); err != nil || repoOwned {
 		return err
 	}
-	// The path under $HOME rather than the item's HomeRel, which can
-	// hold ".." and would climb out of the stamp dir.
-	underHome, err := filepath.Rel(paths.Target.Home, target)
+	base, err := paths.StateBackupPath(target, now)
 	if err != nil {
-		return fmt.Errorf("place backup of %s: %w", target, err)
+		return fmt.Errorf("place backup: %w", err)
 	}
-	base := filepath.Join(paths.StateDir, "backup", now.Format("20060102150405"), underHome)
 	if installOpts.DryRun {
 		dest, err := freeBackupPath(base)
 		if err != nil {

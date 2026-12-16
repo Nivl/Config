@@ -90,6 +90,12 @@ type Target struct {
 	// last-sync-commit in StateDir, instead of deleting it. Such an
 	// entry may be the user's own, not the repo's older content.
 	BackupFirstSync bool
+	// BackupInStateDir sends every backup of a home path to
+	// <StateDir>/backup/<YYYYMMDDHHMMSS>/<path under Home>, never to a
+	// "<name>.<stamp>.bkp" sibling. Set it when something scans the
+	// home dir's parent and would load a sibling backup as a real
+	// entry, as Antigravity does with a .bkp dir under plugins/.
+	BackupInStateDir bool
 }
 
 // DefaultProtected returns the patterns every target protects: agent
@@ -143,8 +149,9 @@ func ClaudeLegacy(configDir, home string) Target {
 		// Both stay off so the legacy sync keeps its behavior: a
 		// whole-dir skills link in symlink mode, and a colliding
 		// linked-dir entry deleted.
-		LinkEntries:     false,
-		BackupFirstSync: false,
+		LinkEntries:      false,
+		BackupFirstSync:  false,
+		BackupInStateDir: false,
 	}
 }
 
@@ -156,16 +163,17 @@ const stateRoot = "shared_config/.sync-state"
 // whose home dir is <home>/<homeSubdir>.
 func newTarget(name, configDir, home, homeSubdir string, items []Item) Target {
 	return Target{
-		Name:            name,
-		ConfigDir:       configDir,
-		Home:            home,
-		HomeDir:         filepath.Join(home, homeSubdir),
-		StateDir:        filepath.Join(configDir, filepath.FromSlash(stateRoot), name),
-		LegacyStateDir:  "",
-		Items:           items,
-		Protected:       DefaultProtected(),
-		LinkEntries:     true,
-		BackupFirstSync: true,
+		Name:             name,
+		ConfigDir:        configDir,
+		Home:             home,
+		HomeDir:          filepath.Join(home, homeSubdir),
+		StateDir:         filepath.Join(configDir, filepath.FromSlash(stateRoot), name),
+		LegacyStateDir:   "",
+		Items:            items,
+		Protected:        DefaultProtected(),
+		LinkEntries:      true,
+		BackupFirstSync:  true,
+		BackupInStateDir: false,
 	}
 }
 
@@ -183,11 +191,24 @@ func Codex(configDir, home string) Target {
 	})
 }
 
-// Gemini returns the Gemini target, synced into <home>/.gemini. It has
-// no items yet, so Sync refuses it with ErrInvalidTarget until its
-// items are defined.
+// geminiPluginDir is the melvin-dev-kit plugin dir under $HOME.
+const geminiPluginDir = ".gemini/config/plugins/melvin-dev-kit"
+
+// Gemini returns the Gemini target, synced into the melvin-dev-kit
+// plugin dir under <home>/.gemini/config/plugins. The skills are
+// linked per entry. Antigravity loads every dir under plugins/ as a
+// plugin, a .bkp one included, so every backup goes to StateDir. The
+// settings file is not an item. See GeminiSettings in the sync
+// package.
 func Gemini(configDir, home string) Target {
-	return newTarget("gemini", configDir, home, ".gemini", nil)
+	t := newTarget("gemini", configDir, home, filepath.FromSlash(geminiPluginDir), []Item{
+		{HomeRel: "plugin.json", RepoRel: "shared_config/.gemini/plugin.json", LegacyRepoRel: "", Kind: KindFile},
+		{HomeRel: "hooks.json", RepoRel: "shared_config/.gemini/hooks.json", LegacyRepoRel: "", Kind: KindFile},
+		{HomeRel: "rules/AGENTS.md", RepoRel: "shared_config/.gemini/rules/AGENTS.md", LegacyRepoRel: "", Kind: KindFile},
+		{HomeRel: "skills", RepoRel: "shared_config/.agents/skills", LegacyRepoRel: "", Kind: KindLinkedDir},
+	})
+	t.BackupInStateDir = true
+	return t
 }
 
 // Claude returns the Claude target in the new layout: the generated

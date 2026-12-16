@@ -52,9 +52,9 @@ type Options struct {
 //
 // Backup-and-mutate sequence:
 //   - ActionNoop:               no I/O.
-//   - ActionCopyRemoteToLocal:  if L existed, state.BackupFile(L);
+//   - ActionCopyRemoteToLocal:  if L existed, state.BackupLocal(L);
 //     os.MkdirAll(filepath.Dir(L)); WriteFile(L, R).
-//   - ActionRemoveLocal:        state.BackupFile(L); os.Remove(L).
+//   - ActionRemoveLocal:        state.BackupLocal(L); os.Remove(L).
 //   - ActionConflict:           invoke opts.Prompter.Resolve via
 //     fileConflictRenderer; dispatch on
 //     Choice. keep-local: no backup, no
@@ -98,13 +98,13 @@ func MergeFile(ctx context.Context, paths state.Paths, git state.Git,
 	case ActionNoop:
 		return FileResult{Decision: d}, nil
 	case ActionCopyRemoteToLocal:
-		wrote, err := copyRemoteToLocal(localPath, remotePath, remoteBytes, localBytes, hasLocal, opts.DryRun, reporter)
+		wrote, err := copyRemoteToLocal(paths, localPath, remotePath, remoteBytes, localBytes, hasLocal, opts.DryRun, reporter)
 		if err != nil {
 			return FileResult{Decision: d}, fmt.Errorf("copy remote to local: %w", err)
 		}
 		return FileResult{Decision: d, Wrote: wrote}, nil
 	case ActionRemoveLocal:
-		wrote, err := removeLocal(localPath, localBytes, opts.DryRun, reporter)
+		wrote, err := removeLocal(paths, localPath, localBytes, opts.DryRun, reporter)
 		if err != nil {
 			return FileResult{Decision: d}, fmt.Errorf("remove local: %w", err)
 		}
@@ -152,14 +152,14 @@ func readBase(ctx context.Context, git state.Git, rel string) (data []byte, exis
 // Returns (true, nil) when the write succeeds. Returns (false, nil)
 // when dryRun is true (write suppressed). reporter.FileChange is
 // called unconditionally so dry-run output is complete.
-func copyRemoteToLocal(localPath, remotePath string, remoteBytes, localBytes []byte,
+func copyRemoteToLocal(paths state.Paths, localPath, remotePath string, remoteBytes, localBytes []byte,
 	hasLocal, dryRun bool, reporter dryrun.Reporter) (bool, error) {
 	reporter.FileChange(localPath, localBytes, remoteBytes, "copy remote to local")
 	if dryRun {
 		return false, nil
 	}
 	if hasLocal {
-		if err := state.BackupFile(localPath); err != nil {
+		if err := state.BackupLocal(paths, localPath); err != nil {
 			return false, fmt.Errorf("backup before copy: %w", err)
 		}
 	}
@@ -194,12 +194,12 @@ func copyRemoteToLocal(localPath, remotePath string, remoteBytes, localBytes []b
 // Returns (true, nil) when the remove succeeds. Returns (false, nil)
 // when dryRun is true (remove suppressed). reporter.FileChange is
 // called unconditionally with nil after-bytes to signal deletion.
-func removeLocal(localPath string, localBytes []byte, dryRun bool, reporter dryrun.Reporter) (bool, error) {
+func removeLocal(paths state.Paths, localPath string, localBytes []byte, dryRun bool, reporter dryrun.Reporter) (bool, error) {
 	reporter.FileChange(localPath, localBytes, nil, "remove local (deleted in remote)")
 	if dryRun {
 		return false, nil
 	}
-	if err := state.BackupFile(localPath); err != nil {
+	if err := state.BackupLocal(paths, localPath); err != nil {
 		return false, fmt.Errorf("backup before remove: %w", err)
 	}
 	if err := os.Remove(localPath); err != nil {
@@ -231,14 +231,14 @@ func resolveConflict(ctx context.Context, paths state.Paths,
 		return FileResult{Decision: d}, nil
 	case prompt.ChoiceTakeRemote:
 		if hasRemote {
-			wrote, err := copyRemoteToLocal(localPath, remotePath, remoteBytes, localBytes, p.HasLocal, opts.DryRun, reporter)
+			wrote, err := copyRemoteToLocal(paths, localPath, remotePath, remoteBytes, localBytes, p.HasLocal, opts.DryRun, reporter)
 			if err != nil {
 				return FileResult{Decision: d}, fmt.Errorf("copy remote to local: %w", err)
 			}
 			return FileResult{Decision: d, Wrote: wrote}, nil
 		}
 		// delete-modify resolved toward delete.
-		wrote, err := removeLocal(localPath, localBytes, opts.DryRun, reporter)
+		wrote, err := removeLocal(paths, localPath, localBytes, opts.DryRun, reporter)
 		if err != nil {
 			return FileResult{Decision: d}, fmt.Errorf("remove local: %w", err)
 		}

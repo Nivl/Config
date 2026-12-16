@@ -540,7 +540,16 @@ func checkParses(content, path string) error {
 // O_EXCL claims the name, so it never replaces an earlier backup. It
 // returns the backup's path.
 func backupConfig(path string, content []byte, now time.Time) (string, error) {
-	stem := path + "." + now.Format("20060102150405")
+	return writeNewPrivate(path, content, now)
+}
+
+// writeNewPrivate writes content to a new file named
+// <stem>.<YYYYMMDDHHMMSS>.bkp, with a -N suffix before .bkp when that
+// name is taken, mode 0600. O_EXCL claims the name, so it never
+// replaces an earlier backup. It returns the file's path.
+func writeNewPrivate(stem string, content []byte, now time.Time) (string, error) {
+	path := stem
+	stem += "." + now.Format("20060102150405")
 	for n := range maxBackupSuffix {
 		dest := withSuffix(stem, n) + ".bkp"
 		f, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // dest is built from the caller's path

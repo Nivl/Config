@@ -169,7 +169,7 @@ func Merge(ctx context.Context, paths state.Paths, git state.Git, rel string, op
 	}
 
 	// Backup before destructive change.
-	if err := state.BackupFile(localPath); err != nil {
+	if err := state.BackupLocal(paths, localPath); err != nil {
 		return Result{}, fmt.Errorf("backup local: %w", err)
 	}
 

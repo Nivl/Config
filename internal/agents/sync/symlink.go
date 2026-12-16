@@ -25,7 +25,10 @@ import (
 //   - Otherwise delegated to symlinkfs.Install: an already-correct
 //     symlink is a no-op, anything else (regular file, directory,
 //     wrong/broken symlink) gets renamed to
-//     <target>.<YYYYMMDDHHmmSS>.bkp before relinking.
+//     <target>.<YYYYMMDDHHmmSS>.bkp before relinking. On a target with
+//     BackupInStateDir set it is moved to paths.StateBackupPath
+//     instead, and a link into the config repo is replaced with no
+//     backup.
 //
 // Does NOT advance last-sync-commit, does NOT touch decisions.json --
 // the caller doesn't call EnsureStateDir or AdvanceLastSyncCommit in
@@ -66,7 +69,17 @@ func InstallSymlinks(_ context.Context, paths state.Paths, out io.Writer, instal
 			}
 		}
 
-		if err := symlinkfs.Install(source, target, now, installOpts); err != nil {
+		opts := installOpts
+		if paths.Target.BackupInStateDir {
+			// The backup goes to StateDir first, so Install never
+			// writes a sibling .bkp. What is left to replace is a link
+			// into the config repo, which is the repo's own.
+			if err := backupCollision(paths, target, now, out, installOpts); err != nil {
+				return err
+			}
+			opts.Replace = true
+		}
+		if err := symlinkfs.Install(source, target, now, opts); err != nil {
 			return fmt.Errorf("install symlink %s: %w", item.HomeRel, err)
 		}
 		if !installOpts.DryRun {

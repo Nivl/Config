@@ -1,5 +1,8 @@
 {
   "permissions": {
-    "allow": []
+    "allow": [
+      "read_file(/Users/melvin/.melvin/config/shared_config/.agents)",
+      "read_file(/Users/melvin/.melvin/config/shared_config/.gemini)"
+    ]
   }
 }

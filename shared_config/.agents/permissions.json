@@ -326,7 +326,10 @@
       ]
     },
     "gemini": {
-      "allow": [],
+      "allow": [
+        "Read(/Users/melvin/.melvin/config/shared_config/.agents)",
+        "Read(/Users/melvin/.melvin/config/shared_config/.gemini)"
+      ],
       "ask": [],
       "deny": []
     }

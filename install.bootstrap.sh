@@ -33,7 +33,7 @@
 #                                file writes and side-effecting shellouts
 #   MELVIN_AGENTS              - propagated through re-exec; consumed by
 #                                Go's internal/cmd/setup.go to pick the
-#                                agents setup syncs (default claude)
+#                                agents setup syncs (default claude,gemini,codex)
 #   _MELVIN_REEXECED           - internal; set by the re-exec branch
 
 set -e

@@ -81,6 +81,15 @@ type Target struct {
 	// matches a path component at any depth. "**" matches zero or more
 	// components.
 	Protected []string
+	// LinkEntries makes symlink mode link each linked dir per entry,
+	// as copy mode does, instead of linking the whole dir. A whole-dir
+	// link would move aside the entries the repo does not own.
+	LinkEntries bool
+	// BackupFirstSync moves a linked-dir entry that collides with a
+	// repo name into <StateDir>/backup on a sync with no
+	// last-sync-commit in StateDir, instead of deleting it. Such an
+	// entry may be the user's own, not the repo's older content.
+	BackupFirstSync bool
 }
 
 // DefaultProtected returns the patterns every target protects: agent
@@ -131,6 +140,11 @@ func ClaudeLegacy(configDir, home string) Target {
 		LegacyStateDir: "",
 		Items:          items,
 		Protected:      DefaultProtected(),
+		// Both stay off so the legacy sync keeps its behavior: a
+		// whole-dir skills link in symlink mode, and a colliding
+		// linked-dir entry deleted.
+		LinkEntries:     false,
+		BackupFirstSync: false,
 	}
 }
 
@@ -142,14 +156,16 @@ const stateRoot = "shared_config/.sync-state"
 // whose home dir is <home>/<homeSubdir>.
 func newTarget(name, configDir, home, homeSubdir string, items []Item) Target {
 	return Target{
-		Name:           name,
-		ConfigDir:      configDir,
-		Home:           home,
-		HomeDir:        filepath.Join(home, homeSubdir),
-		StateDir:       filepath.Join(configDir, filepath.FromSlash(stateRoot), name),
-		LegacyStateDir: "",
-		Items:          items,
-		Protected:      DefaultProtected(),
+		Name:            name,
+		ConfigDir:       configDir,
+		Home:            home,
+		HomeDir:         filepath.Join(home, homeSubdir),
+		StateDir:        filepath.Join(configDir, filepath.FromSlash(stateRoot), name),
+		LegacyStateDir:  "",
+		Items:           items,
+		Protected:       DefaultProtected(),
+		LinkEntries:     true,
+		BackupFirstSync: true,
 	}
 }
 
@@ -206,9 +222,11 @@ func Claude(configDir, home string) Target {
 
 // Validate returns an error wrapping ErrInvalidTarget when t cannot be
 // run. That is a target with no items, or an empty ConfigDir, Home,
-// HomeDir or StateDir, which covers the zero value. It is also an item
-// with an empty or absolute path, a repo path that leaves ConfigDir,
-// or a home path that does not resolve strictly inside Home.
+// HomeDir or StateDir, which covers the zero value. It is also a
+// StateDir or LegacyStateDir that is not an absolute path strictly
+// inside ConfigDir. It is also an item with an empty or absolute
+// path, a repo path that leaves ConfigDir, or a home path that does
+// not resolve strictly inside Home or that resolves to HomeDir itself.
 func (t Target) Validate() error {
 	var problem string
 	switch {
@@ -222,8 +240,12 @@ func (t Target) Validate() error {
 		problem = "empty StateDir"
 	case len(t.Items) == 0:
 		problem = "no items"
-	case !insideHome(t.Home, t.HomeDir):
+	case !insideDir(t.Home, t.HomeDir):
 		problem = "HomeDir " + t.HomeDir + " is not inside " + t.Home
+	case !filepath.IsAbs(t.StateDir) || !insideDir(t.ConfigDir, t.StateDir):
+		problem = "StateDir " + t.StateDir + " is not an absolute path inside " + t.ConfigDir
+	case t.LegacyStateDir != "" && (!filepath.IsAbs(t.LegacyStateDir) || !insideDir(t.ConfigDir, t.LegacyStateDir)):
+		problem = "LegacyStateDir " + t.LegacyStateDir + " is not an absolute path inside " + t.ConfigDir
 	default:
 		problem = t.itemProblem()
 	}
@@ -240,8 +262,10 @@ func (t Target) itemProblem() string {
 		switch {
 		case it.HomeRel == "" || path.IsAbs(it.HomeRel) || filepath.IsAbs(it.HomeRel):
 			return fmt.Sprintf("item %q: HomeRel must be a relative path", it.HomeRel)
-		case !insideHome(t.Home, filepath.Join(t.HomeDir, filepath.FromSlash(it.HomeRel))):
+		case !insideDir(t.Home, filepath.Join(t.HomeDir, filepath.FromSlash(it.HomeRel))):
 			return fmt.Sprintf("item %q: resolves outside %s", it.HomeRel, t.Home)
+		case filepath.Join(t.HomeDir, filepath.FromSlash(it.HomeRel)) == filepath.Clean(t.HomeDir):
+			return fmt.Sprintf("item %q: resolves to HomeDir itself", it.HomeRel)
 		case !filepath.IsLocal(filepath.FromSlash(it.RepoRel)):
 			return fmt.Sprintf("item %q: RepoRel %q must stay inside ConfigDir", it.HomeRel, it.RepoRel)
 		case it.LegacyRepoRel != "" && !filepath.IsLocal(filepath.FromSlash(it.LegacyRepoRel)):
@@ -251,11 +275,11 @@ func (t Target) itemProblem() string {
 	return ""
 }
 
-// insideHome reports whether p is strictly below home, comparing the
-// cleaned paths. Home itself is not inside. The check is lexical, so a
-// symlink under home that points elsewhere is not detected.
-func insideHome(home, p string) bool {
-	rel, err := filepath.Rel(filepath.Clean(home), filepath.Clean(p))
+// insideDir reports whether p is strictly below dir, comparing the
+// cleaned paths. dir itself is not inside. The check is lexical, so a
+// symlink under dir that points elsewhere is not detected.
+func insideDir(dir, p string) bool {
+	rel, err := filepath.Rel(filepath.Clean(dir), filepath.Clean(p))
 	return err == nil && rel != "." && filepath.IsLocal(rel)
 }
 

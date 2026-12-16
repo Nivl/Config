@@ -383,7 +383,10 @@ func assertFile(t *testing.T, path, body string) {
 // homes, one with the legacy target and one with the new target, from
 // repos that carry the same content in both layouts. Both runs must
 // leave the same home tree, link targets aside. The cases are a first
-// sync and a home the legacy target synced at sha1, in both modes.
+// sync and a home the legacy target synced at sha1, in both modes. In
+// symlink mode the one intended difference is the linked dirs, which
+// the new target links per entry and the legacy one whole. Those lines
+// are compared apart.
 func TestClaudeTarget_ParityOnFixtureHome(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -408,10 +411,33 @@ func TestClaudeTarget_ParityOnFixtureHome(t *testing.T) {
 				trees = append(trees, dumpHome(t, home))
 				skips = append(skips, summary.HadSkips)
 			}
-			assert.Equal(t, trees[0], trees[1])
 			assert.Equal(t, skips[0], skips[1])
+			if tc.mode == ModeCopy {
+				assert.Equal(t, trees[0], trees[1])
+				return
+			}
+			legacyRest, legacyLinked := splitLinkedDirs(trees[0])
+			newRest, newLinked := splitLinkedDirs(trees[1])
+			assert.Equal(t, legacyRest, newRest)
+			assert.Equal(t, "l skills\nl workflows\n", legacyLinked)
+			assert.Equal(t, "d skills\nl skills/alpha\nl skills/beta\nd workflows\nl workflows/w1.js\n", newLinked)
 		})
 	}
+}
+
+// splitLinkedDirs splits a dumpHome tree into the lines outside the
+// skills and workflows dirs and the lines for those two dirs.
+func splitLinkedDirs(tree string) (rest, linked string) {
+	var restB, linkedB strings.Builder
+	for _, line := range strings.SplitAfter(tree, "\n") {
+		_, name, _ := strings.Cut(line, " ")
+		if strings.HasPrefix(name, "skills") || strings.HasPrefix(name, "workflows") {
+			linkedB.WriteString(line)
+		} else {
+			restB.WriteString(line)
+		}
+	}
+	return restB.String(), linkedB.String()
 }
 
 // backupStampRE matches the timestamp in a "<name>.<stamp>.bkp" backup.
@@ -448,4 +474,157 @@ func dumpHome(t *testing.T, home string) string {
 	})
 	require.NoError(t, err)
 	return backupStampRE.ReplaceAllString(b.String(), ".<STAMP>.bkp")
+}
+
+// TestCodexSymlinkSync_KeepsForeignEntries runs Codex in symlink mode
+// over a home holding a real ~/.agents/skills/mlflow-onboarding dir, a
+// user-owned ~/.codex/agents/mine.toml and a dangling link the repo
+// once owned. The linked dirs are linked per entry, so the user's
+// entries stay, fix-pr becomes a link into the repo, and the dangling
+// link is pruned.
+func TestCodexSymlinkSync_KeepsForeignEntries(t *testing.T) {
+	tg, home := newCodexFixture(t)
+	skills := filepath.Join(home, ".agents", "skills")
+	mlflow := filepath.Join(skills, "mlflow-onboarding", "SKILL.md")
+	writeProtected(t, mlflow, "mlflow\n")
+	mine := filepath.Join(home, ".codex", "agents", "mine.toml")
+	writeProtected(t, mine, "name = \"mine\"\n")
+	repoSkills := filepath.Join(tg.ConfigDir, "shared_config", ".agents", "skills")
+	require.NoError(t, os.Symlink(filepath.Join(repoSkills, "gone"), filepath.Join(skills, "gone")))
+
+	runSync(t, tg, ModeSymlink, "")
+
+	assertUntouched(t, mlflow, "mlflow\n")
+	assertUntouched(t, mine, "name = \"mine\"\n")
+	link, err := os.Readlink(filepath.Join(skills, "fix-pr"))
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(repoSkills, "fix-pr"), link)
+	link, err = os.Readlink(filepath.Join(home, ".codex", "agents", "reviewer.toml"))
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(tg.ConfigDir, "shared_config", ".codex", "agents", "reviewer.toml"), link)
+	_, err = os.Lstat(filepath.Join(skills, "gone"))
+	assert.True(t, os.IsNotExist(err), "a dangling repo-owned link is pruned")
+	info, err := os.Lstat(skills)
+	require.NoError(t, err)
+	assert.True(t, info.IsDir(), "~/.agents/skills stays a real dir")
+}
+
+// TestCodexSymlinkSync_ReplacesWholeDirRepoLink covers a home whose
+// ~/.agents/skills is a whole-dir link into the repo. The link is
+// swapped for a real dir before the entry links go in, so nothing is
+// written inside the repo.
+func TestCodexSymlinkSync_ReplacesWholeDirRepoLink(t *testing.T) {
+	tg, home := newCodexFixture(t)
+	repoSkills := filepath.Join(tg.ConfigDir, "shared_config", ".agents", "skills")
+	skills := filepath.Join(home, ".agents", "skills")
+	require.NoError(t, os.MkdirAll(filepath.Dir(skills), 0o755))
+	require.NoError(t, os.Symlink(repoSkills, skills))
+
+	_, out := runSync(t, tg, ModeSymlink, "")
+
+	info, err := os.Lstat(skills)
+	require.NoError(t, err)
+	assert.True(t, info.IsDir(), "the whole-dir link is replaced by a dir")
+	assertFile(t, filepath.Join(repoSkills, "fix-pr", "SKILL.md"), "fix-pr\n")
+	info, err = os.Lstat(filepath.Join(repoSkills, "fix-pr"))
+	require.NoError(t, err)
+	assert.True(t, info.IsDir(), "the repo's own entry is untouched")
+	assert.Contains(t, out, "codex: replaced whole-dir link "+skills+" -> "+repoSkills+" with a dir\n")
+}
+
+// TestCodexFirstSync_BacksUpCollision checks that on a first sync a
+// real dir sharing a repo entry's name is moved under the state dir,
+// not deleted, and the move is reported.
+func TestCodexFirstSync_BacksUpCollision(t *testing.T) {
+	tg, home := newCodexFixture(t)
+	collision := filepath.Join(home, ".agents", "skills", "fix-pr")
+	writeFiles(t, collision, map[string]string{"SKILL.md": "my fix-pr\n"})
+
+	_, out := runSync(t, tg, ModeCopy, "")
+
+	backups, err := filepath.Glob(filepath.Join(tg.StateDir, "backup", "*", ".agents", "skills", "fix-pr", "SKILL.md"))
+	require.NoError(t, err)
+	require.Len(t, backups, 1)
+	assertFile(t, backups[0], "my fix-pr\n")
+	assert.Contains(t, out, "codex: backed up "+collision+" to "+filepath.Dir(backups[0])+"\n")
+	_, err = os.Readlink(collision)
+	require.NoError(t, err, "the repo link takes the name")
+	assert.Regexp(t, `/backup/\d{14}/`, backups[0])
+}
+
+// TestCodexSync_ReplacesCollisionOnceSynced checks that with a
+// last-sync-commit in place a colliding entry is replaced as before,
+// with no backup, since it is the repo's own older content by then.
+func TestCodexSync_ReplacesCollisionOnceSynced(t *testing.T) {
+	tg, home := newCodexFixture(t)
+	p := state.PathsFor(tg)
+	require.NoError(t, state.EnsureStateDir(p))
+	require.NoError(t, state.WriteLastSyncSHA(p, headSHA(t, tg.ConfigDir)))
+	collision := filepath.Join(home, ".agents", "skills", "fix-pr")
+	writeFiles(t, collision, map[string]string{"SKILL.md": "older repo copy\n"})
+
+	_, out := runSync(t, tg, ModeCopy, "")
+
+	_, err := os.Readlink(collision)
+	require.NoError(t, err)
+	_, err = os.Stat(filepath.Join(tg.StateDir, "backup"))
+	assert.True(t, os.IsNotExist(err), "no backup once last-sync-commit exists")
+	assert.NotContains(t, out, "backed up")
+}
+
+// TestClaudeLegacy_CollisionStillDeleted pins the legacy target to its
+// replace-without-backup behavior on a first sync.
+func TestClaudeLegacy_CollisionStillDeleted(t *testing.T) {
+	config, home, _ := newClaudeFixture(t)
+	tg := ClaudeLegacyTarget(config, home)
+	collision := filepath.Join(home, ".claude", "skills", "alpha")
+	writeFiles(t, collision, map[string]string{"SKILL.md": "mine\n"})
+
+	_, out := runSync(t, tg, ModeCopy, "keep-local")
+
+	_, err := os.Readlink(collision)
+	require.NoError(t, err)
+	_, err = os.Stat(filepath.Join(tg.StateDir, "backup"))
+	assert.True(t, os.IsNotExist(err))
+	assert.NotContains(t, out, "backed up")
+}
+
+// TestMergeDir_NeverOpensProtectedDir puts an unreadable dir with a
+// protected name in a merged dir. The walk must not descend into it,
+// so the merge succeeds and reports the dir as skipped.
+func TestMergeDir_NeverOpensProtectedDir(t *testing.T) {
+	config, home, _ := newClaudeFixture(t)
+	tg := ClaudeTarget(config, home)
+	locked := filepath.Join(home, ".claude", "agents", ".credentials")
+	writeFiles(t, locked, map[string]string{"key": "secret\n"})
+	require.NoError(t, os.Chmod(locked, 0o000))
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+
+	_, out := runSync(t, tg, ModeCopy, "keep-local")
+
+	assert.Contains(t, out, "claude: skipped protected agents/.credentials\n")
+	require.NoError(t, os.Chmod(locked, 0o755))
+	assertFile(t, filepath.Join(locked, "key"), "secret\n")
+}
+
+// TestTarget_RejectsBadStateDirs refuses a HomeRel that lands on
+// HomeDir itself, and state dirs that are relative or outside
+// ConfigDir.
+func TestTarget_RejectsBadStateDirs(t *testing.T) {
+	for _, homeRel := range []string{"../.codex", ".", "agents/.."} {
+		tg := CodexTarget("/u/.melvin/config", "/u")
+		tg.Items = append(tg.Items, Item{HomeRel: homeRel, RepoRel: "shared_config/x", LegacyRepoRel: "", Kind: KindLinkedDir})
+		require.ErrorIs(t, tg.Validate(), ErrInvalidTarget, homeRel)
+	}
+	for name, edit := range map[string]func(*Target){
+		"relative state":       func(tg *Target) { tg.StateDir = "shared_config/.sync-state/codex" },
+		"state outside":        func(tg *Target) { tg.StateDir = "/u/.codex/state" },
+		"state is config":      func(tg *Target) { tg.StateDir = tg.ConfigDir },
+		"legacy state outside": func(tg *Target) { tg.LegacyStateDir = "/tmp/state" },
+		"legacy state rel":     func(tg *Target) { tg.LegacyStateDir = "state" },
+	} {
+		tg := ClaudeTarget("/u/.melvin/config", "/u")
+		edit(&tg)
+		require.ErrorIs(t, tg.Validate(), ErrInvalidTarget, name)
+	}
 }

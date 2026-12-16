@@ -27,14 +27,24 @@ import (
 // ones and hand-made links into other repos. They are left exactly as
 // they are, matched by name. Only names the repo carries get replaced.
 //
-// A colliding entry is deleted rather than backed up. Claude Code
-// reads every subdirectory of skills/ as a skill, so a
+// A colliding entry is deleted rather than backed up as a sibling.
+// Claude Code reads every subdirectory of skills/ as a skill, so a
 // "<name>.<timestamp>.bkp" sibling would come back as a duplicate.
 // The bytes being dropped are the repo's own content at an older
-// commit, recoverable from git.
+// commit, recoverable from git. The exception is a target with
+// BackupFirstSync set and no last-sync-commit in its StateDir. There
+// the collision may be the user's own, so it is moved to
+// <StateDir>/backup/<YYYYMMDDHHMMSS>/<path under $HOME>, unless it is
+// a symlink into the config repo, which is the repo's own.
+//
+// On a target with LinkEntries set, a home dir that is itself a
+// symlink into the config repo is left over from a whole-dir link. It
+// is removed and made a real dir first, so the entry links never land
+// inside the repo.
 //
 // out receives a "Linked <target>" line per entry that actually
-// changed; dry-run output is the reporter's job.
+// changed, and a line naming each backup; dry-run output is the
+// reporter's job.
 //
 // Every entry installs with Replace set, whatever installOpts carried
 // in. Deleting the collision is the point of linking per entry, so it
@@ -44,6 +54,20 @@ func LinkDirEntries(paths state.Paths, dirName string, out io.Writer,
 ) error {
 	localDir := paths.HomePath(dirName)
 	remoteDir := paths.RepoPath(dirName)
+
+	if paths.Target.LinkEntries {
+		if err := unlinkRepoDirLink(paths, localDir, out, installOpts); err != nil {
+			return err
+		}
+	}
+	backup := false
+	if paths.Target.BackupFirstSync {
+		sha, err := state.ReadLastSyncSHA(paths)
+		if err != nil {
+			return fmt.Errorf("read last-sync sha: %w", err)
+		}
+		backup = sha == ""
+	}
 
 	// MkdirAll is a no-op on an existing dir; report it as one so the
 	// dry-run preview doesn't count an already-present dir as a change.
@@ -96,6 +120,11 @@ func LinkDirEntries(paths state.Paths, dirName string, out io.Writer,
 		if err != nil {
 			return fmt.Errorf("inspect target %s: %w", target, err)
 		}
+		if backup && !linked {
+			if err := backupCollision(paths, target, now, out, installOpts); err != nil {
+				return err
+			}
+		}
 		opts := installOpts
 		opts.Replace = true // see the doc comment. Not the caller's choice.
 		if err := symlinkfs.Install(source, target, now, opts); err != nil {
@@ -109,6 +138,88 @@ func LinkDirEntries(paths state.Paths, dirName string, out io.Writer,
 	if err := pruneDanglingLinks(localDir, remoteDir, skipProtected, installOpts); err != nil {
 		return fmt.Errorf("prune %s: %w", localDir, err)
 	}
+	return nil
+}
+
+// repoLinkTarget returns the absolute target of p when p is a symlink
+// that points inside the config repo. ok is false for anything else,
+// a missing p included.
+func repoLinkTarget(paths state.Paths, p string) (link string, ok bool, err error) {
+	info, err := os.Lstat(p)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("lstat %s: %w", p, err)
+	}
+	if info.Mode()&os.ModeSymlink == 0 {
+		return "", false, nil
+	}
+	link, err = os.Readlink(p)
+	if err != nil {
+		return "", false, fmt.Errorf("readlink %s: %w", p, err)
+	}
+	if !filepath.IsAbs(link) {
+		link = filepath.Join(filepath.Dir(p), link)
+	}
+	rel, err := filepath.Rel(filepath.Clean(paths.ConfigDir), filepath.Clean(link))
+	return link, err == nil && filepath.IsLocal(rel), nil
+}
+
+// unlinkRepoDirLink removes localDir when it is a symlink into the
+// config repo, so the caller's MkdirAll makes a real dir in its place.
+// Only the link goes. What it pointed at is the repo's own tree.
+func unlinkRepoDirLink(paths state.Paths, localDir string, out io.Writer,
+	installOpts symlinkfs.InstallOpts,
+) error {
+	link, ok, err := repoLinkTarget(paths, localDir)
+	if err != nil || !ok {
+		return err
+	}
+	if installOpts.DryRun {
+		installOpts.Reporter.FileChange(localDir, nil, nil, "would replace whole-dir link to "+link+" with a dir")
+		return nil
+	}
+	if err := os.Remove(localDir); err != nil {
+		return fmt.Errorf("remove whole-dir link %s: %w", localDir, err)
+	}
+	_, _ = fmt.Fprintf(out, "%s: replaced whole-dir link %s -> %s with a dir\n", paths.Target.Name, localDir, link)
+	return nil
+}
+
+// backupCollision moves target, an entry about to be replaced by a
+// repo link, to <StateDir>/backup/<stamp>/<target relative to Home>.
+// A missing target, or a symlink into the config repo, is left for
+// the replace.
+func backupCollision(paths state.Paths, target string, now time.Time, out io.Writer,
+	installOpts symlinkfs.InstallOpts,
+) error {
+	if _, err := os.Lstat(target); errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return fmt.Errorf("lstat %s: %w", target, err)
+	}
+	if _, repoOwned, err := repoLinkTarget(paths, target); err != nil || repoOwned {
+		return err
+	}
+	// The path under $HOME rather than the item's HomeRel, which can
+	// hold ".." and would climb out of the stamp dir.
+	underHome, err := filepath.Rel(paths.Target.Home, target)
+	if err != nil {
+		return fmt.Errorf("place backup of %s: %w", target, err)
+	}
+	dest := filepath.Join(paths.StateDir, "backup", now.Format("20060102150405"), underHome)
+	if installOpts.DryRun {
+		installOpts.Reporter.FileChange(target, nil, nil, "would move to "+dest)
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil { //nolint:gosec // 0755 conventional mkdir -p default
+		return fmt.Errorf("mkdir backup dir: %w", err)
+	}
+	if err := os.Rename(target, dest); err != nil {
+		return fmt.Errorf("move %s to backup: %w", target, err)
+	}
+	_, _ = fmt.Fprintf(out, "%s: backed up %s to %s\n", paths.Target.Name, target, dest)
 	return nil
 }
 

@@ -50,7 +50,7 @@ func Sync(ctx context.Context, paths state.Paths, opts Options) (Summary, error)
 // isZeroTarget reports whether t has no field set.
 func isZeroTarget(t agentsync.Target) bool {
 	return t.Name == "" && t.ConfigDir == "" && t.Home == "" && t.HomeDir == "" &&
-		t.StateDir == "" && t.LegacyStateDir == "" && len(t.Items) == 0 && len(t.Protected) == 0
+		t.StateDir == "" && t.LegacyStateDir == "" && len(t.Items) == 0 && len(t.Protected) == 0 && !t.LinkEntries && !t.BackupFirstSync
 }
 
 // linkedDirs names the legacy target's per-entry linked directories,

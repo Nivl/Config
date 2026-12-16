@@ -60,10 +60,11 @@ func MergeDir(ctx context.Context, paths state.Paths, git state.Git,
 	}
 
 	seen := map[string]struct{}{}
-	if err := collectDirFiles(remoteDir, seen); err != nil {
+	protected := func(rel string) bool { return paths.Target.IsProtected(dirName + "/" + rel) }
+	if err := collectDirFiles(remoteDir, seen, protected); err != nil {
 		return DirResult{}, fmt.Errorf("scan remote %s: %w", remoteDir, err)
 	}
-	if err := collectDirFiles(localDir, seen); err != nil {
+	if err := collectDirFiles(localDir, seen, protected); err != nil {
 		return DirResult{}, fmt.Errorf("scan local %s: %w", localDir, err)
 	}
 	baseEntries, err := git.ListTree(ctx, dirName)
@@ -113,8 +114,10 @@ func MergeDir(ctx context.Context, paths state.Paths, git state.Git,
 // collectDirFiles walks root and adds every REGULAR file (relative
 // to root, with .gitkeep filtered) into seen. Non-regular entries
 // (directories, symlinks, FIFOs) are silently skipped. Missing root
-// is a no-op.
-func collectDirFiles(root string, seen map[string]struct{}) error {
+// is a no-op. A directory below root for which protected returns true
+// is added to seen itself and never opened, so the caller reports it
+// as skipped.
+func collectDirFiles(root string, seen map[string]struct{}, protected func(rel string) bool) error {
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			if os.IsNotExist(walkErr) {
@@ -122,12 +125,16 @@ func collectDirFiles(root string, seen map[string]struct{}) error {
 			}
 			return walkErr
 		}
-		if !d.Type().IsRegular() {
-			return nil
-		}
 		rel, err := filepath.Rel(root, path)
 		if err != nil {
 			return fmt.Errorf("relative path: %w", err)
+		}
+		if d.IsDir() && rel != "." && protected(filepath.ToSlash(rel)) {
+			seen[filepath.ToSlash(rel)] = struct{}{}
+			return fs.SkipDir
+		}
+		if !d.Type().IsRegular() {
+			return nil
 		}
 		if rel == ".gitkeep" || strings.HasSuffix(rel, "/.gitkeep") {
 			return nil

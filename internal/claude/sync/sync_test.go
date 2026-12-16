@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -250,4 +251,87 @@ func TestSync_CopyModeSkipsAdvanceOnHadSkips(t *testing.T) {
 	_, err = os.Stat(p.LastSyncFile)
 	assert.True(t, os.IsNotExist(err),
 		"last-sync-commit must be unchanged when HadSkips=true")
+}
+
+// commitLegacyFixture commits everything in the config repo that
+// newSyncEnv made, so copy mode can read HEAD.
+func commitLegacyFixture(t *testing.T, configDir string) {
+	t.Helper()
+	for _, args := range [][]string{
+		{"add", "-A"},
+		{"-c", "user.name=test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false",
+			"commit", "-q", "--allow-empty", "-m", "fixture"},
+	} {
+		out, err := exec.CommandContext(context.Background(), "git", append([]string{"-C", configDir}, args...)...).CombinedOutput()
+		require.NoError(t, err, "git %v: %s", args, out)
+	}
+}
+
+// writeFixed writes body at path with a fixed mtime and returns that
+// mtime.
+func writeFixed(t *testing.T, path, body string) time.Time {
+	t.Helper()
+	stamp := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	require.NoError(t, os.WriteFile(path, []byte(body), 0o600))
+	require.NoError(t, os.Chtimes(path, stamp, stamp))
+	return stamp
+}
+
+// assertSame checks path still holds body with mtime stamp.
+func assertSame(t *testing.T, path, body string, stamp time.Time) {
+	t.Helper()
+	got, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, body, string(got))
+	info, err := os.Stat(path)
+	require.NoError(t, err)
+	assert.True(t, info.ModTime().Equal(stamp), "mtime changed on %s", path)
+}
+
+// TestSync_LegacyProtectsAnyCaseAndParents pins two protections the
+// legacy target gained beyond its golden: a protected name matches in
+// any case, and a file under a protected dir is protected too.
+func TestSync_LegacyProtectsAnyCaseAndParents(t *testing.T) {
+	p := newSyncEnv(t)
+	writeFixed(t, filepath.Join(p.RepoDir, "agents", "ok.md"), "ok\n")
+	commitLegacyFixture(t, p.ConfigDir)
+	upper := filepath.Join(p.HomeDir, "agents", "nested", "MCP_Config.json")
+	upperStamp := writeFixed(t, upper, "upper")
+	nested := filepath.Join(p.HomeDir, "agents", ".credentials", "key")
+	nestedStamp := writeFixed(t, nested, "key")
+
+	var out bytes.Buffer
+	_, err := Sync(context.Background(), p, Options{
+		Mode: ModeCopy, Out: &out, Prompter: prompttest.NewFakePrompter(),
+		Reporter: dryrun.NewNullReporter(),
+	})
+	require.NoError(t, err)
+	assertSame(t, upper, "upper", upperStamp)
+	assertSame(t, nested, "key", nestedStamp)
+	assert.Contains(t, out.String(), "claude: skipped protected agents/nested/MCP_Config.json\n")
+	assert.Contains(t, out.String(), "claude: skipped protected agents/.credentials\n")
+}
+
+// TestSync_LegacySkipsProtectedEntryAndContinues pins the other legacy
+// change: a protected entry inside a linked dir is skipped and the run
+// goes on, where it used to abort.
+func TestSync_LegacySkipsProtectedEntryAndContinues(t *testing.T) {
+	p := newSyncEnv(t)
+	writeFixed(t, filepath.Join(p.RepoDir, "skills", "alpha", "SKILL.md"), "alpha\n")
+	commitLegacyFixture(t, p.ConfigDir)
+	auth := filepath.Join(p.HomeDir, "skills", "auth.json")
+	stamp := writeFixed(t, auth, "secret")
+
+	var out bytes.Buffer
+	summary, err := Sync(context.Background(), p, Options{
+		Mode: ModeCopy, Out: &out, Prompter: prompttest.NewFakePrompter(),
+		Reporter: dryrun.NewNullReporter(),
+	})
+	require.NoError(t, err)
+	assert.False(t, summary.HadSkips)
+	assertSame(t, auth, "secret", stamp)
+	assert.Contains(t, out.String(), "claude: skipped protected skills/auth.json\n")
+	_, err = os.Readlink(filepath.Join(p.HomeDir, "skills", "alpha"))
+	require.NoError(t, err, "the run went on and linked alpha")
 }

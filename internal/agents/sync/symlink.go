@@ -19,6 +19,8 @@ import (
 //
 // Behavior:
 //   - Protected item -> ErrProtectedPath before the item is touched.
+//   - Linked dir on a target with LinkEntries set -> LinkDirEntries,
+//     as in copy mode, so entries the repo does not own stay.
 //   - Source missing -> silent skip.
 //   - Otherwise delegated to symlinkfs.Install: an already-correct
 //     symlink is a no-op, anything else (regular file, directory,
@@ -35,6 +37,12 @@ func InstallSymlinks(_ context.Context, paths state.Paths, out io.Writer, instal
 	for _, item := range paths.Target.Items {
 		if err := paths.Target.CheckProtected(item.HomeRel); err != nil {
 			return fmt.Errorf("check item: %w", err)
+		}
+		if item.Kind == KindLinkedDir && paths.Target.LinkEntries {
+			if err := LinkDirEntries(paths, item.HomeRel, out, installOpts); err != nil {
+				return fmt.Errorf("link dir %s: %w", item.HomeRel, err)
+			}
+			continue
 		}
 		source := paths.RepoPath(item.HomeRel)
 		target := paths.HomePath(item.HomeRel)

@@ -27,6 +27,7 @@ import sys
 
 try:
     sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+    from hooklib.markers import marker_path
     from hooklib.model import Decision, Request
     from hooklib.run import main
 except Exception:
@@ -34,7 +35,6 @@ except Exception:
     sys.exit(0)
 
 HOOK_DIR = os.path.dirname(os.path.realpath(__file__))
-MARKER_DIR = os.path.expanduser("~/.melvin/config/logs/review-and-fix")
 DELETERS = {"rm", "unlink", "mv", "trash"}
 REPORT_SECTIONS = ("### Coverage", "### Spend", "### Severity", "### Outcome")
 SEVERITY_NUMS = re.compile(r"=(\d+)")
@@ -233,19 +233,18 @@ def _missing(text, transcript=None):
 
 
 def decide(req: Request) -> Decision:
-    data = req.raw
-    cmd = (data.get("tool_input") or {}).get("command") or ""
-    sid = data.get("session_id") or ""
+    cmd = req.command
+    sid = req.session_id
     if not sid or not _deletes_marker(cmd, sid):
         return Decision("none")
     if re.search(r"(^|[\s;&|])RUN_LOG_OK=", cmd):
         return Decision("none")
-    marker = os.path.join(MARKER_DIR, f".active-{sid}")
+    marker = marker_path(req.agent, sid)
     with open(marker) as fh:
         run_log = fh.read().strip()
     with open(run_log, errors="replace") as fh:
         text = fh.read()
-    missing = _missing(text, data.get("transcript_path") if req.has("transcript") else None)
+    missing = _missing(text, req.transcript_path if req.has("transcript") else None)
     if not missing:
         return Decision("none")
     reason = (

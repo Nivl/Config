@@ -46,13 +46,13 @@ import sys
 
 try:
     sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+    from hooklib.markers import marker_path
     from hooklib.model import Decision, Request
     from hooklib.run import main
 except Exception:
     # The import is outside main(), so it has its own guard. No library, no check.
     sys.exit(0)
 
-MARKER_DIR = os.path.expanduser("~/.melvin/config/logs/review-and-fix")
 KNOWN_GIT_PATHS = {"git", "/usr/bin/git", "/opt/homebrew/bin/git", "/usr/local/bin/git", "/opt/local/bin/git"}
 VALUE_OPTS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix"}
 ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
@@ -216,13 +216,12 @@ def _t_fix_problem(log_text, it, transcript):
 
 
 def decide(req: Request) -> Decision:
-    data = req.raw
-    cmd = (data.get("tool_input") or {}).get("command") or ""
+    cmd = req.command
     if not _is_git_commit(cmd):
         return Decision("none")
     if any(t.startswith("CASE_LIST_OK=") for t in _tokens(cmd)):
         return Decision("none")
-    marker = os.path.join(MARKER_DIR, f".active-{data.get('session_id', '')}")
+    marker = marker_path(req.agent, req.session_id)
     try:
         with open(marker) as fh:
             run_log = fh.read().strip()
@@ -257,7 +256,7 @@ def decide(req: Request) -> Decision:
     else:
         problem = "cases"
     unasked = _unasked_reopens(log_text, it)
-    cwd = data.get("cwd") or os.getcwd()
+    cwd = req.cwd or os.getcwd()
     diff = _staged_diff(cwd)
     # Every fix commit needs this iteration's findings scored, prose and
     # test commits included, since unscored findings reach those too. Inside
@@ -265,7 +264,7 @@ def decide(req: Request) -> Decision:
     # asked for it, and the reason below says how to pass that one.
     unscored = not _scored(log_text, it) and bool(diff.strip())
     try:
-        stamp = _t_fix_problem(log_text, it, data.get("transcript_path") if req.has("transcript") else None) if diff.strip() else None
+        stamp = _t_fix_problem(log_text, it, req.transcript_path if req.has("transcript") else None) if diff.strip() else None
     except Exception:
         stamp = None
     if not problem and not unasked and not unscored and not stamp:

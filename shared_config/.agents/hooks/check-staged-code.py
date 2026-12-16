@@ -202,14 +202,13 @@ def _double_casts(lines):
 
 
 def decide(req: Request) -> Decision:
-    data = req.raw
-    cmd = (data.get("tool_input") or {}).get("command") or ""
+    cmd = req.command
     tokens = pc._tokens(cmd)
     if not tokens or not pc._is_git_commit(cmd):
         return Decision("none")
     if any(t.startswith("CODE_CHECKS_OK=") for t in tokens):
         return Decision("none")
-    top = pc._toplevel(data.get("cwd") or os.getcwd())
+    top = pc._toplevel(req.cwd or os.getcwd())
     if not top:
         return Decision("none")
     lines = list(_diff_lines(pc._staged_diff(top)))

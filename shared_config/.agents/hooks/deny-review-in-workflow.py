@@ -226,7 +226,7 @@ def deny(target):
 
 def decide(req: Request) -> Decision:
     data = req.raw
-    tool_input = data.get("tool_input") or {}
+    tool_input = req.workflow or data.get("tool_input") or {}
     if not isinstance(tool_input, dict):
         return Decision("none")
     texts = candidate_texts(tool_input, data)

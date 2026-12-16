@@ -370,14 +370,13 @@ def _ident_hits(text, code_idents):
 
 
 def decide(req: Request) -> Decision:
-    data = req.raw
-    cmd = (data.get("tool_input") or {}).get("command") or ""
+    cmd = req.command
     tokens = _tokens(cmd)
     if not tokens or not _is_git_commit(cmd):
         return Decision("none")
     if any(t.startswith("PROSE_CLAIMS_OK=") for t in tokens):
         return Decision("none")
-    cwd = data.get("cwd") or os.getcwd()
+    cwd = req.cwd or os.getcwd()
     top = _toplevel(cwd)
     if not top:
         return Decision("none")

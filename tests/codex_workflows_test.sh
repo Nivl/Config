@@ -154,6 +154,7 @@ sys.exit(3)
 FAKE
 chmod +x "$WORK/fake_leaf.py"
 export MELVIN_WORKFLOW_FAKE_LEAF="$WORK/fake_leaf.py"
+export MELVIN_WORKFLOW_TEST=1
 export FAKE_TIMES="$WORK/times.jsonl"
 export FAKE_HELPERS="$WORK/helpers.txt"
 : >"$FAKE_TIMES"
@@ -482,6 +483,15 @@ for f in $(codex_rows '.[].argv as $a | $a[($a | index("--output-schema")) + 1]'
   if [[ -e "$(dirname "$f")" ]]; then left="$left $f"; fi
 done
 assert_eq "real_leaf_dirs_removed" "" "$left"
+
+# The fake seam is ignored without MELVIN_WORKFLOW_TEST=1, so the real launcher runs.
+FAKE_CODEX_LOG="$WORK/codex_b.jsonl"
+: >"$FAKE_CODEX_LOG"
+FAKE_CODEX_LOG="$FAKE_CODEX_LOG" MELVIN_WORKFLOW_TEST='' PATH="$WORK/bin:$PATH" node "$RUN" review-roles --args "$WORK/rr9.json" --out "$WORK/rr9b.out.json" 2>"$WORK/rr9b.err.txt"
+assert_contains "fake_needs_test_flag" "MELVIN_WORKFLOW_FAKE_LEAF is set without MELVIN_WORKFLOW_TEST=1, ignoring it" "$(cat "$WORK/rr9b.err.txt")"
+assert_eq "fake_ignored_without_test_flag" "0" "$(grep -c 'leaves are faked' "$WORK/rr9b.err.txt" || true)"
+assert_eq "fake_ignored_real_launches" "4" "$(codex_rows 'length')"
+FAKE_CODEX_LOG="$WORK/codex.jsonl"
 
 # A runner killed mid-batch kills each live leaf group and removes each leaf dir.
 cat >"$WORK/rr10.json" <<'ARGS'

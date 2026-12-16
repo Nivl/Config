@@ -13,7 +13,7 @@ What differs from Claude's engine, per the Gemini references pages:
 - args.diff_file, when set, adds a line that points the role at a pre-exported diff.
 - A role with no entry in args.role_prompts is recorded as missing without a launch.
 
-MELVIN_WORKFLOW_FAKE_LEAF is the test seam. When it names an executable, each leaf runs it with
+MELVIN_WORKFLOW_FAKE_LEAF is the test seam, honored only with MELVIN_WORKFLOW_TEST=1 also set. When it names an executable, each leaf runs it with
 the label, leaf type and model as arguments and the prompt on stdin, and parses what it prints.
 Real and faked results both go through the same schema check.
 """
@@ -169,6 +169,9 @@ async def _fake_leaf(command, prompt, label, leaf_type, model):
 
 
 FAKE_LEAF = os.environ.get("MELVIN_WORKFLOW_FAKE_LEAF")
+if FAKE_LEAF and os.environ.get("MELVIN_WORKFLOW_TEST") != "1":
+    log("MELVIN_WORKFLOW_FAKE_LEAF is set without MELVIN_WORKFLOW_TEST=1, ignoring it")
+    FAKE_LEAF = None
 if FAKE_LEAF:
     log("MELVIN_WORKFLOW_FAKE_LEAF is set, leaves are faked")
 

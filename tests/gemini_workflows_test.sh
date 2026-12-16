@@ -122,6 +122,7 @@ sys.exit(3)
 FAKE
 chmod +x "$WORK/fake_leaf.py"
 export MELVIN_WORKFLOW_FAKE_LEAF="$WORK/fake_leaf.py"
+export MELVIN_WORKFLOW_TEST=1
 
 # run_engine <engine> <args json file> <name> runs one engine alone and keeps its stdout, stderr
 # and leaf log under WORK.
@@ -258,6 +259,12 @@ assert_eq "rr_real_path_bad_role_null" "null" "$(out rr6 '.results[] | select(.r
 assert_contains "rr_real_path_schema_logged" "inst1:role2 returned output that fails its schema" "$(cat "$WORK/rr6.err.txt")"
 assert_eq "rr_real_path_not_faked" "0" "$(grep -c 'leaves are faked' "$WORK/rr6.err.txt" || true)"
 
+# The fake seam is ignored without MELVIN_WORKFLOW_TEST=1, so the real agent() path runs.
+MELVIN_WORKFLOW_TEST='' GEMINI_RUNTIME_AGENT_REPLIES="$WORK/rr6.replies.json" python3 -I "$RUNTIME" "$RR" "$WORK/rr6.json" >"$WORK/rr6b.out.json" 2>"$WORK/rr6b.err.txt"
+assert_contains "rr_fake_needs_test_flag" "MELVIN_WORKFLOW_FAKE_LEAF is set without MELVIN_WORKFLOW_TEST=1, ignoring it" "$(cat "$WORK/rr6b.err.txt")"
+assert_eq "rr_fake_ignored_without_test_flag" "0" "$(grep -c 'leaves are faked' "$WORK/rr6b.err.txt" || true)"
+assert_eq "rr_fake_ignored_real_path_ran" "[]" "$(out rr6b '.results[] | select(.role == 1) | .findings | tojson')"
+
 # Role 6 returns role_agreement as 2.0, which JavaScript reads as an integer. A role_timeout_s that
 # is not a number falls back to the default with a log line, and the run goes on.
 cat >"$WORK/rr7.json" <<'ARGS'
@@ -276,6 +283,9 @@ cat >"$WORK/wv1.json" <<'ARGS'
  "telemetry": {"datadog": true}, "kind": "bug", "kind_because": "says bug"}
 ARGS
 run_engine "$WV" "$WORK/wv1.json" wv1
+MELVIN_WORKFLOW_TEST='' python3 -I "$RUNTIME" "$WV" "$WORK/wv1.json" >"$WORK/wv1b.out.json" 2>"$WORK/wv1b.err.txt" || true
+assert_contains "wv_fake_needs_test_flag" "MELVIN_WORKFLOW_FAKE_LEAF is set without MELVIN_WORKFLOW_TEST=1, ignoring it" "$(cat "$WORK/wv1b.err.txt")"
+assert_eq "wv_fake_ignored_without_test_flag" "0" "$(grep -c 'leaves are faked' "$WORK/wv1b.err.txt" || true)"
 
 assert_eq "wv_verdict" "valid" "$(out wv1 '.verdict.verdict')"
 assert_eq "wv_probes_missing" '["lens:open-pr-overlap"]' "$(out wv1 '.probes_missing | tojson')"

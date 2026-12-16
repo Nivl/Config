@@ -2,7 +2,7 @@
 // check, the concurrency cap and the timeout. shared_config/.agents/workflows/CONTRACT.md is the
 // contract both engines answer to.
 //
-// MELVIN_WORKFLOW_FAKE_LEAF is the test seam. When it names an executable, each leaf runs it with
+// MELVIN_WORKFLOW_FAKE_LEAF is the test seam, honored only with MELVIN_WORKFLOW_TEST=1 also set. When it names an executable, each leaf runs it with
 // the label, leaf type, model and effort as arguments and the prompt on stdin, and parses what it
 // prints. Real and faked results both go through the same schema check, timeout and cap.
 
@@ -415,7 +415,11 @@ async function runFakeLeaf(command, prompt, { label, leafType, model, effort, ti
  * usage lines.
  */
 export function createLeafRunner({ log, timeoutS, cwd = process.cwd(), limit = MAX_CONCURRENT_LEAVES }) {
-  const fake = process.env.MELVIN_WORKFLOW_FAKE_LEAF
+  let fake = process.env.MELVIN_WORKFLOW_FAKE_LEAF
+  if (fake && process.env.MELVIN_WORKFLOW_TEST !== '1') {
+    log('MELVIN_WORKFLOW_FAKE_LEAF is set without MELVIN_WORKFLOW_TEST=1, ignoring it')
+    fake = ''
+  }
   if (fake) log('MELVIN_WORKFLOW_FAKE_LEAF is set, leaves are faked')
   installCleanup()
   const limited = createLimiter(limit)

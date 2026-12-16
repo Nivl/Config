@@ -11,7 +11,7 @@ What differs from Claude's engine, per the Gemini references page:
 - Each leaf has a time limit, args.agent_timeout_s (900 by default). A timeout is a dead agent.
 - A refute pass with nothing to attack starts no skeptics. CONTRACT.md allows it.
 
-MELVIN_WORKFLOW_FAKE_LEAF is the test seam. When it names an executable, each leaf runs it with
+MELVIN_WORKFLOW_FAKE_LEAF is the test seam, honored only with MELVIN_WORKFLOW_TEST=1 also set. When it names an executable, each leaf runs it with
 the label, leaf type and model as arguments and the prompt on stdin, and parses what it prints.
 Real and faked results both go through the same schema check.
 """
@@ -183,6 +183,9 @@ async def _fake_leaf(command, prompt, label, model):
 
 
 FAKE_LEAF = os.environ.get("MELVIN_WORKFLOW_FAKE_LEAF")
+if FAKE_LEAF and os.environ.get("MELVIN_WORKFLOW_TEST") != "1":
+    log("MELVIN_WORKFLOW_FAKE_LEAF is set without MELVIN_WORKFLOW_TEST=1, ignoring it")
+    FAKE_LEAF = None
 if FAKE_LEAF:
     log("MELVIN_WORKFLOW_FAKE_LEAF is set, leaves are faked")
 AGENT_TIMEOUT_S = _timeout_arg("agent_timeout_s", DEFAULT_AGENT_TIMEOUT_S)

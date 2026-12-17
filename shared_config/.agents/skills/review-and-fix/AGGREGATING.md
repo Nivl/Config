@@ -260,6 +260,16 @@ reached (up to 3 active; fewer when the iteration is pruned):
    shows it was launched. Two runs logged `by=orchestrator` in every iteration and dropped nothing
    below 50 across all of them.
 
+   **Then append one `merged` line per merged finding**, right after the `scored` line, in exactly
+   this shape:
+   `merged iter=<N> id=<id> score=<score> severity=<severity> raised=<inst>:<role>,... members=<raw id>,...`.
+   `raised` names every member's instance and role, `2:9` for role 9 on instance 2 and `3:gh` for
+   gh-style, with a repeat kept when two members share both. `members` lists the role output ids
+   the merge folded in. Write the line for a dropped finding too, since the score filter is what
+   it measures. A per-role yield across 127 iterations could be rebuilt for only 29 of them,
+   because the merged lists lived in `/tmp` files that were gone or named a role count with no
+   roles. This line keeps that in the log.
+
 5. **Apply the orchestrator's confidence threshold: discard everything with `confidence < 50`.**
    This is the review-and-fix-specific threshold, lower than each sub-skill's default of 70
    because cross-instance triangulation across the active passes raises our confidence in

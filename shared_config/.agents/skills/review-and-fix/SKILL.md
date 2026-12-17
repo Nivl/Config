@@ -124,6 +124,7 @@ Iteration N:
 - [ ] After the last group, sub-step 5: commit lines read back, each class spot-checked against the diff's files and corrected in place when wrong, a commit with no line given one, accumulators set
 - [ ] t2 appended, then the stamps: line
 - [ ] One `usage kind=` line per role agent confirmed in the log, by the route the references page names
+- [ ] One `merged iter=` line per merged finding, kept or dropped, right after the `scored` line
 - [ ] One `attribution iter=` line per instance appended, after merge and threshold
 - [ ] One line appended in exactly this shape, all twelve buckets present: `severity iter=<N> kept: critical=<a> major=<b> minor=<c> suggestion=<d> | dropped: critical=<a> major=<b> minor=<c> suggestion=<d> | fixed: critical=<a> major=<b> minor=<c> suggestion=<d>`
 - [ ] Row picked, next active set computed (union, then subtract)

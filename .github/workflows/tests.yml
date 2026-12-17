@@ -137,6 +137,9 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
+      - name: Install sd
+        run: brew install sd
+
       - name: Run require-case-list test
         run: bash tests/require_case_list_test.sh
 
@@ -306,6 +309,11 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+
+      # The container runs as root over a checkout owned by the runner user,
+      # so git refuses the repo as dubious ownership without this.
+      - name: Trust the checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
       - name: Run go vet
         run: go vet ./...

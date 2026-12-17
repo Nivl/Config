@@ -281,7 +281,8 @@ func TestSyncStateDir_IsGitignored(t *testing.T) {
 	cmd := exec.CommandContext(t.Context(), "git", "check-ignore", "-q", "--no-index",
 		"shared_config/.sync-state/codex/last-sync-commit")
 	cmd.Dir = root
-	require.NoError(t, cmd.Run(), "shared_config/.sync-state/ must be gitignored")
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, "shared_config/.sync-state/ must be gitignored: %s", out)
 }
 
 // TestCodexConfig_DryRunOnFixture is the dry run of the fixture: the

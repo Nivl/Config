@@ -74,6 +74,8 @@ def _deletes_marker(cmd, sid):
     return False
 
 
+# A resumed run can tag its launches with a prefix, as in `tag=r2iter3`.
+TAG_PREFIX = "[A-Za-z0-9]*"
 STAMP_TIME = re.compile(r"\b(?:t0|t_fix|t1|t2)=(\d{4}-\d\d-\d\dT\d\d:\d\d:(\d\d)(?:\.\d+)?Z)")
 
 
@@ -145,6 +147,15 @@ def _stamp_problems(text, transcript):
     if len(times) >= 4 and all(sec == "00" for _, sec in times):
         out.append("every `stamps:` time is on the minute, which a typed stamp looks like. Take each "
                    "stamp from `date -u +%Y-%m-%dT%H:%M:%SZ` when it happens")
+    # A stamp left as a word rather than a time says the clock was not read.
+    # Only the stamp lines are read, since `unstamped` is also a domain word
+    # that `cases` lines use.
+    stamp_lines = lines + re.findall(r"^(?:t0 iter=|arrival ).*$", text, re.M)
+    blank = [m.group(0) for ln in stamp_lines
+             for m in re.finditer(r"\S*(?:\bunstamped\b|\bnot-stamped\b|\(late\))\S*", ln)]
+    if blank:
+        out.append(f"stamps left without a clock time: {', '.join(blank[:3])}. Take each stamp from "
+                   "`date -u +%Y-%m-%dT%H:%M:%SZ` when it happens")
     typed_first = _typed_times(transcript) if transcript else set()
     typed = sorted({t for t, _ in times if t[:19] in typed_first})
     if typed:
@@ -203,8 +214,8 @@ def _missing(text, transcript=None, agent=None):
         # nor the fixed bucket is read as a finding the scorer had to see.
         scored_part = sev.group(0).split("kept:", 1)[1].split("| fixed:", 1)[0] if sev else ""
         found_any = sev is None or any(int(n) for n in SEVERITY_NUMS.findall(scored_part))
-        scored = re.search(rf"^scored iter={i}\b.*\bby=(?:scorer|scorer-retry|inline-fallback|mixed)\b", text, re.M) or re.search(
-            rf"^usage kind=review-scorer\b.*\btag=iter{i}\b", text, re.M)
+        scored = re.search(rf"^scored iter={i}\b.*\bby=(?:scorer|scorer-retry|review-scorer|inline-fallback|mixed)\b", text, re.M) or re.search(
+            rf"^usage kind=review-scorer\b.*\btag={TAG_PREFIX}iter{i}\b", text, re.M)
         if found_any and not scored:
             need.append(f"a scoring record (`scored iter={i} by=...` or the scorer's usage line)")
         # A kept finding is either fixed or named on a `not-fixed` line, so one
@@ -223,7 +234,7 @@ def _missing(text, transcript=None, agent=None):
                          f"`## Review and Fix Report`)") if late else ""
                 need.append(f"{kept - fixed - unfixed} kept finding(s) neither fixed nor on a "
                             f"`not-fixed iter={i} finding=<id> reason=\"...\"` line{where}")
-        if not re.search(rf"^usage kind=review-roles\b.*\btag=iter{i}\b", text, re.M) and not re.search(
+        if not re.search(rf"^usage kind=review-roles\b.*\btag={TAG_PREFIX}iter{i}\b", text, re.M) and not re.search(
                 rf"^roles iter={i} none\b", text, re.M):
             need.append(f"`usage kind=review-roles ... tag=iter{i}` lines")
         if need:

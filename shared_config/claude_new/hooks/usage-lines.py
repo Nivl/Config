@@ -102,6 +102,17 @@ def _read_marker(session_id):
     return marker, run_log if run_log and os.path.isfile(run_log) else None
 
 
+def _since_marker(files, marker):
+    # A session can hold an earlier run's agents. Their transcripts stopped
+    # changing before this run's marker was written, so their lines are not
+    # this run's to log.
+    try:
+        start = os.stat(marker).st_mtime
+    except OSError:
+        return files
+    return [f for f in files if os.stat(f).st_mtime >= start]
+
+
 def _merge_into_log(run_log, lines):
     # Returns (appended, replaced, already_complete). Raises OSError.
     with open(run_log) as fh:
@@ -158,7 +169,7 @@ def _after_bash(data):
     transcript = data.get("transcript_path") or ""
     if not transcript.endswith(".jsonl"):
         return Decision("none")
-    files = _transcripts(transcript[: -len(".jsonl")])
+    files = _since_marker(_transcripts(transcript[: -len(".jsonl")]), marker)
     if not files:
         return Decision("none")
     # Size and mtime together, because an append inside one mtime tick
@@ -214,11 +225,14 @@ def decide(req: Request) -> Decision:
         return Decision("none")
     session_dir = transcript[: -len(".jsonl")]
 
-    lines = [ln for ln in _usage_lines(_transcripts(session_dir)) if f" tag={tag} " in ln + " "]
+    marker, run_log = _read_marker(data.get("session_id", ""))
+    files = _transcripts(session_dir)
+    if run_log:
+        files = _since_marker(files, marker)
+    lines = [ln for ln in _usage_lines(files) if f" tag={tag} " in ln + " "]
     if not lines:
         return Decision("none")
 
-    _, run_log = _read_marker(data.get("session_id", ""))
     if run_log:
         try:
             added, replaced, complete = _merge_into_log(run_log, lines)

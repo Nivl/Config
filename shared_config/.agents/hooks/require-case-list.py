@@ -175,7 +175,7 @@ def _unasked_reopens(log_text, it):
     return out
 
 
-SCORED_BY = r"(?:scorer|scorer-retry|inline-fallback|mixed)"
+SCORED_BY = r"(?:scorer|scorer-retry|review-scorer|inline-fallback|mixed)"
 
 
 def _scored(log_text, it):
@@ -183,7 +183,7 @@ def _scored(log_text, it):
     # before any fallback. A `scored` line counts only with a by= value the
     # skill defines, so "kept by reviewer agreement" is not a score.
     return bool(
-        re.search(rf"^usage kind=review-scorer\b.*\btag=iter{it}\b", log_text, re.M)
+        re.search(rf"^usage kind=review-scorer\b.*\btag=[A-Za-z0-9]*iter{it}\b", log_text, re.M)
         or re.search(rf"^scored iter={it}\b.*\bby={SCORED_BY}\b", log_text, re.M)
     )
 

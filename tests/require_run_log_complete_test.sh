@@ -199,6 +199,37 @@ stopped, resumed below
 ## Iteration 2" "$LOG"
 assert_eq "silent_two_reports" "silent" "$(decision "$RM")"
 
+# ---- A stamp left as a word instead of a time ----
+complete_log
+sd 't1=c t2=d' 't1=unstamped t2=d' "$LOG"
+assert_contains "reason_names_unstamped" "stamps left without a clock time: t1=unstamped" "$(reason "$RM")"
+complete_log
+sd '^t0 iter=2 .*$' 't0 iter=2 not-stamped range=2' "$LOG"
+assert_contains "reason_names_not_stamped_t0" "stamps left without a clock time: not-stamped" "$(reason "$RM")"
+complete_log
+printf 'arrival iter=1 instance=1 at=unstamped\n' >>"$LOG"
+assert_eq "deny_unstamped_arrival" "deny" "$(decision "$RM")"
+complete_log
+sd 't_fix=b' 't_fix=2026-11-13T01:50:26Z(late)' "$LOG"
+assert_contains "reason_names_late" "(late)" "$(reason "$RM")"
+# A `cases` line may name an unstamped row in the code under review.
+complete_log
+sd '^scored iter=1 ' 'cases iter=1 findings=F1 reaches="the unstamped row"\nscored iter=1 ' "$LOG"
+assert_eq "silent_unstamped_in_cases" "silent" "$(decision "$RM")"
+
+# The scorer agent's own name is a scorer.
+complete_log
+sd '^scored iter=1 by=scorer' 'scored iter=1 by=review-scorer' "$LOG"
+assert_eq "silent_by_review_scorer" "silent" "$(decision "$RM")"
+
+# ---- A resumed run's tag prefix still counts ----
+complete_log
+sd 'tag=iter1 ' 'tag=r2iter1 ' "$LOG"
+assert_eq "silent_prefixed_tag" "silent" "$(decision "$RM")"
+complete_log
+sd 'tag=iter1 ' 'tag=iter11 ' "$LOG"
+assert_contains "reason_iter11_is_not_iter1" "iteration 1: \`usage kind=review-roles" "$(reason "$RM")"
+
 printf '# review-and-fix run log\nREVIEW_UNAVAILABLE_NO_FANOUT: no Agent tool\n' >"$LOG"
 assert_eq "silent_row0_abort" "silent" "$(decision "$RM")"
 

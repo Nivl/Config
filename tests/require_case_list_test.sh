@@ -213,6 +213,14 @@ EOF
 stage src/a.ts 'export const e = 5'
 assert_eq "silent_scorer_usage_line" "silent" "$(decision 'git commit -m x')"
 unstage_all
+sd 'tag=iter1 ' 'tag=r2iter1 ' "$LOG"
+stage src/a.ts 'export const e = 6'
+assert_eq "silent_prefixed_scorer_tag" "silent" "$(decision 'git commit -m x')"
+unstage_all
+sd '^usage kind=review-scorer .*$' 'scored iter=1 by=review-scorer A=80' "$LOG"
+stage src/a.ts 'export const e = 7'
+assert_eq "silent_by_review_scorer" "silent" "$(decision 'git commit -m x')"
+unstage_all
 
 # ---- A fix commit needs a t_fix stamp taken from the clock ----
 TR="$FIX/session.jsonl"

@@ -144,11 +144,18 @@ mkdir -p "$MARKER_DIR"
 LOG="$FIX/run.md"
 printf '# run log\ncomment id=aaaa1111 on the ticket, not a usage line\n' >"$LOG"
 printf '%s' "$LOG" >"$MARKER_DIR/.active-$SESSION"
+# The fixtures above are this run's agents, so the marker predates them.
+touch -t 202001010000 "$MARKER_DIR/.active-$SESSION"
 trap 'rm -f "$MARKER_DIR/.active-$SESSION"; rm -rf "$FIX"' EXIT
+# An earlier run's agent in the same session, last written before the marker.
+STALE="$FIX/$SESSION/subagents/workflows/wf1/agent-01d0000aaaa0.jsonl"
+mk "$STALE" "<!-- review-roles inst=1 role=7 attempt=1 tag=iter1 target=15 -->"
+touch -t 201901010000 "$STALE"
 
 OUT="$(run Workflow iter1 | ctx)"
 assert_contains "marker_appended_three" "appended 3 usage line(s)" "$OUT"
 assert_eq "log_has_three" "3" "$(grep -c '^usage kind=' "$LOG")"
+assert_eq "earlier_run_agent_skipped" "0" "$(grep -c 'id=01d0000a' "$LOG")"
 OUT="$(run Workflow iter1 | ctx)"
 assert_contains "marker_second_firing_zero" "appended 0 usage line(s)" "$OUT"
 assert_eq "log_still_three" "3" "$(grep -c '^usage kind=' "$LOG")"
@@ -191,6 +198,7 @@ OUT="$(run Bash '' | ctx)"
 assert_contains "bash_sweep_appended_four" "appended 4 usage line(s)" "$OUT"
 assert_eq "bash_sweep_log_four" "4" "$(grep -c '^usage kind=' "$LOG")"
 assert_eq "bash_sweep_has_iter2" "1" "$(grep -c 'tag=iter2' "$LOG")"
+assert_eq "bash_sweep_skips_earlier_run" "0" "$(grep -c 'id=01d0000a' "$LOG")"
 assert_eq "bash_sweep_seen_written" "yes" "$([[ -s "$MARKER_DIR/.active-$SESSION.seen" ]] && echo yes || echo no)"
 assert_eq "bash_sweep_unchanged_silent" "" "$(run Bash '')"
 # No sleep: an append inside the same mtime tick must still be seen, through the size.

@@ -12,7 +12,7 @@
 #
 # Roots (env overrides):
 #   ENGINES_ROOT    the Gemini engines (default shared_config/.gemini/workflows)
-#   WORKFLOWS_ROOT  the Claude scripts (default shared_config/claude_new/workflows)
+#   WORKFLOWS_ROOT  the Claude scripts (default shared_config/.claude/workflows)
 #   DATA_ROOT       the neutral data (default shared_config/.agents/workflows)
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -20,7 +20,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 source "$SCRIPT_DIR/tests/test_helpers.sh"
 
 ENGINES_ROOT="${ENGINES_ROOT:-$SCRIPT_DIR/shared_config/.gemini/workflows}"
-WORKFLOWS_ROOT="${WORKFLOWS_ROOT:-$SCRIPT_DIR/shared_config/claude_new/workflows}"
+WORKFLOWS_ROOT="${WORKFLOWS_ROOT:-$SCRIPT_DIR/shared_config/.claude/workflows}"
 DATA_ROOT="${DATA_ROOT:-$SCRIPT_DIR/shared_config/.agents/workflows}"
 RUNTIME="$SCRIPT_DIR/tests/gemini_workflow_runtime.py"
 # mktemp, because this directory holds the fake leaf the engines execute. A fixed path could be

@@ -8,12 +8,12 @@
   },
   {
     "hook": "write-under-roots",
-    "file": "claude_new/hooks/write-under-roots.py",
+    "file": ".claude/hooks/write-under-roots.py",
     "claude": {"event": "PreToolUse", "matcher": "Write|Edit|NotebookEdit"}
   },
   {
     "hook": "read-guard",
-    "file": "claude_new/hooks/read-guard.py",
+    "file": ".claude/hooks/read-guard.py",
     "claude": {"event": "PreToolUse", "matcher": "Read"}
   },
   {
@@ -59,7 +59,7 @@
   },
   {
     "hook": "usage-lines",
-    "file": "claude_new/hooks/usage-lines.py",
+    "file": ".claude/hooks/usage-lines.py",
     "claude": {"event": "PostToolUse", "matcher": "Workflow|Bash"}
   },
   {

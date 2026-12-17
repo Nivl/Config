@@ -20,8 +20,8 @@ var agentSourceFiles = []string{
 	"shared_config/.agents/AGENTS.md",
 	"shared_config/.agents/permissions.json",
 	"shared_config/.agents/hooks/registry.json",
-	"shared_config/claude_new/settings.base.json",
-	"shared_config/claude_new/AGENTS.fragment.md",
+	"shared_config/.claude/settings.base.json",
+	"shared_config/.claude/AGENTS.fragment.md",
 	"shared_config/.codex/AGENTS.fragment.md",
 	"shared_config/.gemini/AGENTS.fragment.md",
 }
@@ -60,9 +60,9 @@ func setupAgentsTestRepo(t *testing.T) (string, *appConfig, *bytes.Buffer) {
 
 // wantGeneratedFiles are generated paths that must exist after a run, relative to the config dir.
 var wantGeneratedFiles = []string{
-	"shared_config/claude_new/settings.json",
-	"shared_config/claude_new/AGENTS.md",
-	"shared_config/claude_new/agents/review-scorer.md",
+	"shared_config/.claude/settings.json",
+	"shared_config/.claude/AGENTS.md",
+	"shared_config/.claude/agents/review-scorer.md",
 	"shared_config/.codex/AGENTS.md",
 	"shared_config/.codex/agents/review-scorer.toml",
 	"shared_config/.codex/rules/melvin.rules",
@@ -97,15 +97,15 @@ func TestAgentsGenerate_CheckMissingFileIsStale(t *testing.T) {
 	dir, cfg, stderr := setupAgentsTestRepo(t)
 	err := agentsGenerate(t.Context(), cfg, agentsGenerateParams{Check: true})
 	require.ErrorIs(t, err, errGeneratedStale)
-	assert.Contains(t, stderr.String(), filepath.Join(dir, "shared_config", "claude_new", "settings.json"))
-	_, statErr := os.Stat(filepath.Join(dir, "shared_config", "claude_new", "settings.json"))
+	assert.Contains(t, stderr.String(), filepath.Join(dir, "shared_config", ".claude", "settings.json"))
+	_, statErr := os.Stat(filepath.Join(dir, "shared_config", ".claude", "settings.json"))
 	assert.ErrorIs(t, statErr, os.ErrNotExist, "check must not write")
 }
 
 func TestAgentsGenerate_CheckDetectsHandEdit(t *testing.T) {
 	dir, cfg, stderr := setupAgentsTestRepo(t)
 	require.NoError(t, agentsGenerate(t.Context(), cfg, agentsGenerateParams{Check: false}))
-	path := filepath.Join(dir, "shared_config", "claude_new", "settings.json")
+	path := filepath.Join(dir, "shared_config", ".claude", "settings.json")
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o644)
 	require.NoError(t, err)
 	_, err = f.WriteString(" ")

@@ -21,4 +21,12 @@ once="$(run '{"a":["c","b","a","b"]}')"
 twice="$(run "$once")"
 assert_eq "idempotent" "$once" "$twice"
 
+# The pre-commit hook rewrites staged JSON under shared_config/.claude/.
+# These files must already be canonical, or a commit would change a
+# generated file behind agents generate --check.
+for f in settings.json settings.base.json; do
+  path="$SCRIPT_DIR/shared_config/.claude/$f"
+  assert_eq "committed_${f}_canonical" "$(jq -c . "$path")" "$(jq -cf "$FILTER" "$path")"
+done
+
 echo "canonicalize.jq: all tests passed"

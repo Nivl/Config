@@ -64,7 +64,7 @@ func protectedTarget(t *testing.T, extra ...Item) Target {
 // left as it was.
 func TestSync_RefusesProtectedPath(t *testing.T) {
 	for _, mode := range []Mode{ModeCopy, ModeSymlink} {
-		tg := protectedTarget(t, Item{HomeRel: "auth.json", RepoRel: statetest.FlatRepoRel + "/auth.json", LegacyRepoRel: "", Kind: KindFile})
+		tg := protectedTarget(t, Item{HomeRel: "auth.json", RepoRel: statetest.FlatRepoRel + "/auth.json", LegacyRepoRel: "", PriorRepoRel: "", Kind: KindFile})
 		home := filepath.Join(tg.HomeDir, "auth.json")
 		writeProtected(t, home, "secret")
 		writeProtected(t, filepath.Join(tg.ConfigDir, filepath.FromSlash(statetest.FlatRepoRel), "auth.json"), "repo")
@@ -106,8 +106,8 @@ func TestSync_GatesOnEachItemRepoDir(t *testing.T) {
 	config := filepath.Join(tmp, "config")
 	tg := ClaudeTarget(config, filepath.Join(tmp, "home"))
 	tg.Items = []Item{
-		{HomeRel: "AGENTS.md", RepoRel: "a/AGENTS.md", LegacyRepoRel: "", Kind: KindFile},
-		{HomeRel: "CLAUDE.md", RepoRel: "b/CLAUDE.md", LegacyRepoRel: "", Kind: KindFile},
+		{HomeRel: "AGENTS.md", RepoRel: "a/AGENTS.md", LegacyRepoRel: "", PriorRepoRel: "", Kind: KindFile},
+		{HomeRel: "CLAUDE.md", RepoRel: "b/CLAUDE.md", LegacyRepoRel: "", PriorRepoRel: "", Kind: KindFile},
 	}
 	writeProtected(t, filepath.Join(config, "a", "AGENTS.md"), "a")
 	require.Equal(t, config, state.PathsFor(tg).RepoDir)

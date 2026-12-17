@@ -53,6 +53,11 @@ type Item struct {
 	// before this item moved. It is read only when this target has no
 	// last-sync-commit and Target.LegacyStateDir holds one.
 	LegacyRepoRel string
+	// PriorRepoRel is optional. It names where the item lived in the
+	// repo before a rename. When the base SHA still has that path, the
+	// merge base is read there, since that is what the home copy was
+	// synced from.
+	PriorRepoRel string
 	// Kind selects the sync strategy.
 	Kind ItemKind
 }
@@ -114,11 +119,15 @@ func DefaultProtected() []string {
 	return []string{"auth.json", ".credentials*", "**/mcp_oauth_tokens.json*", "**/mcp_config.json"}
 }
 
-// legacyClaudeRepoSubdir is where the Claude items lived in the config
-// repo before the shared layout, relative to the repo root. The tree
-// is gone from HEAD. Git still reads it at an older commit, which is
-// how a first sync finds its merge base.
+// legacyClaudeRepoSubdir is where the Claude items live in the config
+// repo, relative to the repo root. The pre-migration tree sat at the same
+// path, and git reads it at an older commit, which is how a first sync
+// from the legacy state finds its merge base.
 const legacyClaudeRepoSubdir = "shared_config/.claude"
+
+// priorClaudeRepoSubdir is where the shared-layout Claude items lived
+// before they moved to legacyClaudeRepoSubdir.
+const priorClaudeRepoSubdir = "shared_config/claude_new"
 
 // stateRoot holds the state dir of each target, one subdir per target
 // name, relative to the repo root.
@@ -149,11 +158,11 @@ func newTarget(name, configDir, home, homeSubdir string, items []Item) Target {
 // because the user's copies hold content the repo does not own.
 func Codex(configDir, home string) Target {
 	return newTarget("codex", configDir, home, ".codex", []Item{
-		{HomeRel: "AGENTS.md", RepoRel: "shared_config/.codex/AGENTS.md", LegacyRepoRel: "", Kind: KindFile},
-		{HomeRel: "agents", RepoRel: "shared_config/.codex/agents", LegacyRepoRel: "", Kind: KindLinkedDir},
-		{HomeRel: "workflows", RepoRel: "shared_config/.codex/workflows", LegacyRepoRel: "", Kind: KindLinkedDir},
-		{HomeRel: "rules/melvin.rules", RepoRel: "shared_config/.codex/rules/melvin.rules", LegacyRepoRel: "", Kind: KindFile},
-		{HomeRel: "../.agents/skills", RepoRel: "shared_config/.agents/skills", LegacyRepoRel: "", Kind: KindLinkedDir},
+		{HomeRel: "AGENTS.md", RepoRel: "shared_config/.codex/AGENTS.md", LegacyRepoRel: "", PriorRepoRel: "", Kind: KindFile},
+		{HomeRel: "agents", RepoRel: "shared_config/.codex/agents", LegacyRepoRel: "", PriorRepoRel: "", Kind: KindLinkedDir},
+		{HomeRel: "workflows", RepoRel: "shared_config/.codex/workflows", LegacyRepoRel: "", PriorRepoRel: "", Kind: KindLinkedDir},
+		{HomeRel: "rules/melvin.rules", RepoRel: "shared_config/.codex/rules/melvin.rules", LegacyRepoRel: "", PriorRepoRel: "", Kind: KindFile},
+		{HomeRel: "../.agents/skills", RepoRel: "shared_config/.agents/skills", LegacyRepoRel: "", PriorRepoRel: "", Kind: KindLinkedDir},
 	})
 }
 
@@ -173,31 +182,32 @@ const geminiPluginsDir = ".gemini/config/plugins"
 // package.
 func Gemini(configDir, home string) Target {
 	t := newTarget("gemini", configDir, home, filepath.FromSlash(geminiPluginsDir), []Item{
-		{HomeRel: "melvin", RepoRel: "shared_config/.gemini/plugins/melvin", LegacyRepoRel: "", Kind: KindDirLink},
-		{HomeRel: "../../../.agents/skills", RepoRel: "shared_config/.agents/skills", LegacyRepoRel: "", Kind: KindLinkedDir},
+		{HomeRel: "melvin", RepoRel: "shared_config/.gemini/plugins/melvin", LegacyRepoRel: "", PriorRepoRel: "", Kind: KindDirLink},
+		{HomeRel: "../../../.agents/skills", RepoRel: "shared_config/.agents/skills", LegacyRepoRel: "", PriorRepoRel: "", Kind: KindLinkedDir},
 	})
 	t.BackupInStateDir = true
 	t.Retired = []string{"melvin-dev-kit"}
 	return t
 }
 
-// Claude returns the Claude target in the new layout: the generated
-// files under shared_config/claude_new and the shared skills under
-// shared_config/.agents/skills, synced into <home>/.claude. Every item
-// except the linked dirs names its old path under
-// legacyClaudeRepoSubdir. A machine whose last Claude sync ran before
-// the shared layout still has its last-sync-commit in the old state
-// dir, an ignored dir git does not remove. Its first sync with this
-// target takes the base SHA from there and reads the base at the old
-// path. There is no hooks item, because settings.json calls each hook
-// by its repo path.
+// Claude returns the Claude target: the generated files under
+// shared_config/.claude and the shared skills under
+// shared_config/.agents/skills, synced into <home>/.claude. The
+// pre-migration tree sat at the same repo path, and a machine whose last
+// Claude sync ran before the shared layout still has its
+// last-sync-commit in the old state dir, an ignored dir git does not
+// remove. Its first sync with this target takes the base SHA from there.
+// Every item except the linked dirs also names priorClaudeRepoSubdir,
+// where the shared layout lived before it moved to this path. There is
+// no hooks item, because settings.json calls each hook by its repo path.
 func Claude(configDir, home string) Target {
-	const repo = "shared_config/claude_new"
+	const repo = legacyClaudeRepoSubdir
 	item := func(name string, kind ItemKind) Item {
 		return Item{
 			HomeRel:       name,
 			RepoRel:       repo + "/" + name,
 			LegacyRepoRel: legacyClaudeRepoSubdir + "/" + name,
+			PriorRepoRel:  priorClaudeRepoSubdir + "/" + name,
 			Kind:          kind,
 		}
 	}
@@ -205,8 +215,8 @@ func Claude(configDir, home string) Target {
 		item("settings.json", KindSettings),
 		item("CLAUDE.md", KindFile),
 		item("AGENTS.md", KindFile),
-		{HomeRel: "skills", RepoRel: "shared_config/.agents/skills", LegacyRepoRel: "", Kind: KindLinkedDir},
-		{HomeRel: "workflows", RepoRel: repo + "/workflows", LegacyRepoRel: "", Kind: KindLinkedDir},
+		{HomeRel: "skills", RepoRel: "shared_config/.agents/skills", LegacyRepoRel: "", PriorRepoRel: "", Kind: KindLinkedDir},
+		{HomeRel: "workflows", RepoRel: repo + "/workflows", LegacyRepoRel: "", PriorRepoRel: "", Kind: KindLinkedDir},
 		item("agents", KindMergedDir),
 		item("commands", KindMergedDir),
 	})
@@ -302,7 +312,7 @@ func (t Target) ItemFor(rel string) (item Item, rest string, ok bool) {
 			return it, r, true
 		}
 	}
-	return Item{HomeRel: "", RepoRel: "", LegacyRepoRel: "", Kind: KindFile}, "", false
+	return Item{HomeRel: "", RepoRel: "", LegacyRepoRel: "", PriorRepoRel: "", Kind: KindFile}, "", false
 }
 
 // IsProtected reports whether rel, a path under HomeDir, or any of its

@@ -21,7 +21,7 @@ Your agent name is `codex`, so this page is `codex.md`, and per-skill pages are 
 Treat the working directory as not persisting. Use absolute paths, or pass the working directory argument on each command.
 
 A Codex 0.177.4 session ran `cd /tmp` and then `pwd` as two calls on 2026-12-16, and `pwd` printed the session's start directory.
-That check is listed in `future/08-cutover.md`, Phase 8 Task 2 Step 1a.
+That check is listed in `docs/superpowers/plans/2026-12-16-generic-agent-config/08-cutover.md`, Phase 8 Task 2 Step 1a.
 After it runs, update this section with the answer.
 
 ## Registered hooks

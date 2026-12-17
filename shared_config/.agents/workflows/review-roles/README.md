@@ -1,7 +1,7 @@
 # review-roles data
 
 The agent-neutral data of the `review-roles` batch, extracted from Claude's engine
-`shared_config/claude_new/workflows/review-roles.js`. That script stays a byte copy of the baseline,
+`shared_config/.claude/workflows/review-roles.js`. That script stays a byte copy of the baseline,
 so it is the source. `tests/workflow_data_parity_test.sh` fails when this folder and the script
 disagree. [CONTRACT.md](../CONTRACT.md) states what an engine does with it.
 

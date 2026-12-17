@@ -99,7 +99,7 @@ func TestItemFor(t *testing.T) {
 	tg := Claude("/c", "/h")
 	item, rest, ok := tg.ItemFor("agents/x/y.md")
 	assert.True(t, ok)
-	assert.Equal(t, "shared_config/claude_new/agents", item.RepoRel)
+	assert.Equal(t, "shared_config/.claude/agents", item.RepoRel)
 	assert.Equal(t, "x/y.md", rest)
 
 	item, rest, ok = tg.ItemFor("settings.json")

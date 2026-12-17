@@ -74,6 +74,27 @@ func (p Paths) LegacyRepoRelPath(rel string) (string, bool) {
 	return item.LegacyRepoRel + "/" + rest, true
 }
 
+// priorPath is where an item lived before a rename. root is the item's
+// own prior path, and path is rel's place under it.
+type priorPath struct {
+	root string
+	path string
+}
+
+// priorRepoRelPath maps rel, a slash-separated path under HomeDir, to
+// its place under its item's PriorRepoRel. ok is false when no item
+// owns rel or the item has no PriorRepoRel.
+func (p Paths) priorRepoRelPath(rel string) (priorPath, bool) {
+	item, rest, ok := p.Target.ItemFor(rel)
+	if !ok || item.PriorRepoRel == "" {
+		return priorPath{root: "", path: ""}, false
+	}
+	if rest == "" {
+		return priorPath{root: item.PriorRepoRel, path: item.PriorRepoRel}, true
+	}
+	return priorPath{root: item.PriorRepoRel, path: item.PriorRepoRel + "/" + rest}, true
+}
+
 // commonRepoParent returns the slash-separated parent dir every item's
 // RepoRel shares, or "" when there are no items or they differ.
 func commonRepoParent(items []target.Item) string {

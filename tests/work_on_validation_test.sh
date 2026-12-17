@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Exercises the tallyVotes() reducer inside the work-on-validate workflow script, the saved Claude
 # workflow WORKFLOWS_ROOT/work-on-validate.js. WORKFLOWS_ROOT defaults to
-# shared_config/claude_new/workflows and SKILLS_ROOT to shared_config/.agents/skills.
+# shared_config/.claude/workflows and SKILLS_ROOT to shared_config/.agents/skills.
 #
 # That reducer decides whether a verdict-critical finding survives its skeptic panel, and a wrong
 # answer silently changes a Jira ticket's verdict. The panel members are agents, so any of them can
@@ -21,7 +21,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 # SCRIPT_FILE is the workflow script. SKILL_MD is set below, once WORK exists, to SKILL.md plus the
 # step pages the skill is split into.
 WORK_ON_DIR="${SKILLS_ROOT:-$SCRIPT_DIR/shared_config/.agents/skills}/work-on"
-SCRIPT_FILE="${WORKFLOWS_ROOT:-$SCRIPT_DIR/shared_config/claude_new/workflows}/work-on-validate.js"
+SCRIPT_FILE="${WORKFLOWS_ROOT:-$SCRIPT_DIR/shared_config/.claude/workflows}/work-on-validate.js"
 
 . "$(cd "$(dirname "$0")" && pwd)/test_helpers.sh"
 

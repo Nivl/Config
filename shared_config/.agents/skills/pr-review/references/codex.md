@@ -43,10 +43,10 @@ prepend it yourself as well. Start the gh-style spawn in the same turn as the ru
 
 The runner spawns roles 4 and 10 as `in-depth-review-role` and the rest as
 `in-depth-review-role-lite`, from `~/.codex/agents/`. Both run on `gpt-6.2-sol` at medium reasoning
-effort, the user's choice in row U1 of `future/AUDIT.md`. Pass no `model` and no `effort`.
+effort, the user's choice in row U1 of `docs/superpowers/plans/2026-12-16-generic-agent-config/AUDIT.md`. Pass no `model` and no `effort`.
 
 **Network for roles 4 and 10.** No leaf has network or a credential read (row C108 of
-`future/AUDIT.md`). Fill a fresh `prefetch_dir` and pass it in `args`, as the "Network for roles 4
+`docs/superpowers/plans/2026-12-16-generic-agent-config/AUDIT.md`). Fill a fresh `prefetch_dir` and pass it in `args`, as the "Network for roles 4
 and 10" paragraph of `in-depth-review/references/codex.md` says. Without it the runner records both
 roles as missing without a launch, and coverage counts them missing.
 
@@ -81,7 +81,7 @@ on `gpt-6.2-sol` (U1). The judge is the higher effort, as APPROACH.md requires. 
 file is missing, fall back to a plain Codex subagent on `gpt-6.2-sol` with that role's prompt, and
 say so in the Step 4 report.
 
-A Codex agent file has no tool allowlist (row C80 of `future/AUDIT.md`). The pair's read-only rule
+A Codex agent file has no tool allowlist (row C80 of `docs/superpowers/plans/2026-12-16-generic-agent-config/AUDIT.md`). The pair's read-only rule
 is a prose line in its body and the forbidden-write lines in its prompt, not an enforced
 restriction. Watch for a write and abort the orchestration if either appears about to make one.
 

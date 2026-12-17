@@ -21,7 +21,7 @@ Step 0 says. `acli` is not a fallback here either.
 ## Atlassian MCP call shapes
 
 Gemini's Atlassian MCP takes a different schema from the one CREATE-FIELDS.md shows (row G26 of
-`future/AUDIT.md`). The field ids, the two never-write ids, the per-type split into two calls and
+`docs/superpowers/plans/2026-12-16-generic-agent-config/AUDIT.md`). The field ids, the two never-write ids, the per-type split into two calls and
 every rule in CREATE-FIELDS.md still hold. Only the call shape changes.
 
 - **Create.** `createJiraIssue` takes `issueType` in place of `issueTypeName`, `assignee` as

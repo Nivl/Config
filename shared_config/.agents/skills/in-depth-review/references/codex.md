@@ -51,7 +51,7 @@ The runner runs roles 4 and 10 as `in-depth-review-role` and the rest as
 `in-depth-review-role-lite`. `codex exec` has no named agent types, so the runner puts the
 `developer_instructions` of `shared_config/.codex/agents/<type>.toml` on the line after each
 prompt's stamp, and runs the leaf on that file's model and effort. Both are `gpt-6.2-sol` at medium
-reasoning effort, the user's choice in row U1 of `future/AUDIT.md`. Pass no `model` and no
+reasoning effort, the user's choice in row U1 of `docs/superpowers/plans/2026-12-16-generic-agent-config/AUDIT.md`. Pass no `model` and no
 `effort`.
 
 A Codex agent file has no tool allowlist. The lite agent's read-only rule is a prose line in its
@@ -62,7 +62,7 @@ If an agent file is missing from `shared_config/.codex/agents/`, every role that
 back `null`. Report it as SKILL.md's "If either role agent type does not resolve" paragraph says.
 
 **Network for roles 4 and 10.** No leaf gets network or a credential read. Roles 4 and 10 read PR
-and ticket text that anyone can write, and row C108 of `future/AUDIT.md` keeps that text away from
+and ticket text that anyone can write, and row C108 of `docs/superpowers/plans/2026-12-16-generic-agent-config/AUDIT.md` keeps that text away from
 a leaf that could send something out. You fetch it instead, with this session's own gh and Jira
 access, into a fresh directory made with `mktemp -d /tmp/codex/prefetch.XXXXXX`, and pass that
 path as `prefetch_dir` in `args`. Write these files there:

@@ -1,7 +1,7 @@
 # work-on-validate data
 
 The agent-neutral data of the `work-on-validate` batch, extracted from Claude's engine
-`shared_config/claude_new/workflows/work-on-validate.js`. That script stays a byte copy of the
+`shared_config/.claude/workflows/work-on-validate.js`. That script stays a byte copy of the
 baseline, so it is the source. `tests/workflow_data_parity_test.sh` fails when this folder and the
 script disagree. [CONTRACT.md](../CONTRACT.md) states the stages, caps and output an engine
 builds from it.

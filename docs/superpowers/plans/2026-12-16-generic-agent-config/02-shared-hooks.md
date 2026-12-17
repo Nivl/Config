@@ -1,6 +1,6 @@
 # Phase 2: Shared hook cores and per-agent adapters
 
-Read `future/README.md` (Global Constraints, Review Focus 3) and the `adapt` and `fix` rows for hooks in `future/AUDIT.md`.
+Read `docs/superpowers/plans/2026-12-16-generic-agent-config/README.md` (Global Constraints, Review Focus 3) and the `adapt` and `fix` rows for hooks in `docs/superpowers/plans/2026-12-16-generic-agent-config/AUDIT.md`.
 
 The shape: each hook's decision logic is a pure function over a normalized request. Thin adapters translate each agent's stdin payload into that request, and translate the decision back into the agent's stdout format. The old hooks in `shared_config/.claude/hooks/` stay registered for Claude until Phase 8.
 

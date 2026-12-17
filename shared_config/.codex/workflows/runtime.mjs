@@ -14,7 +14,7 @@ import { dirname, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 
-// Row U1 of future/AUDIT.md runs every Codex agent on this model.
+// Row U1 of docs/superpowers/plans/2026-12-16-generic-agent-config/AUDIT.md runs every Codex agent on this model.
 export const CODEX_MODEL = 'gpt-6.2-sol'
 
 // The Codex limit on concurrent workers. More than this and launches queue or fail.

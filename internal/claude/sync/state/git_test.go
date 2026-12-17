@@ -47,7 +47,7 @@ func TestGit_ShowBase_NoAnchor(t *testing.T) {
 // exec.Command path: git is invoked with the right args; stdout is returned.
 func TestGit_ShowBase_HappyPath_FakeBinarySubprocess(t *testing.T) {
 	body := `case "$*" in
-"-C /repo show abcdef:shared_config/claude_new/settings.json") echo '{"model":"opus"}'; exit 0 ;;
+"-C /repo show abcdef:shared_config/.claude/settings.json") echo '{"model":"opus"}'; exit 0 ;;
 *) echo "unexpected: $*" >&2; exit 99 ;;
 esac`
 	dir := fakeGit(t, body)
@@ -79,7 +79,7 @@ func TestGit_ShowBase_UnreachableSHA(t *testing.T) {
 // TestGit_BaseHas_HappyPath returns true when git cat-file exits 0.
 func TestGit_BaseHas_HappyPath(t *testing.T) {
 	body := `case "$*" in
-"-C /repo cat-file -e abcdef:shared_config/claude_new/settings.json") exit 0 ;;
+"-C /repo cat-file -e abcdef:shared_config/.claude/settings.json") exit 0 ;;
 *) exit 1 ;;
 esac`
 	dir := fakeGit(t, body)
@@ -115,8 +115,8 @@ func TestGit_ListTree_NoAnchor(t *testing.T) {
 // repo <dir>/ prefix is stripped from each line.
 func TestGit_ListTree_HappyPath_FakeBinarySubprocess(t *testing.T) {
 	body := `case "$*" in
-"-C /repo ls-tree -r --name-only abcdef -- shared_config/claude_new/skills")
-  printf 'shared_config/claude_new/skills/a.md\nshared_config/claude_new/skills/sub/b.md\nshared_config/claude_new/skills/.gitkeep\n'
+"-C /repo ls-tree -r --name-only abcdef -- shared_config/.claude/skills")
+  printf 'shared_config/.claude/skills/a.md\nshared_config/.claude/skills/sub/b.md\nshared_config/.claude/skills/.gitkeep\n'
   exit 0 ;;
 *) echo "unexpected: $*" >&2; exit 99 ;;
 esac`

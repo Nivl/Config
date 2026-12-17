@@ -6,7 +6,7 @@ import (
 )
 
 // FlatRepoRel is the repo dir FlatPaths puts every item under.
-const FlatRepoRel = "shared_config/claude_new"
+const FlatRepoRel = "shared_config/.claude"
 
 // FlatPaths returns the Paths of the Claude target with every item's
 // repo copy moved to FlatRepoRel/<HomeRel>. The items then share one

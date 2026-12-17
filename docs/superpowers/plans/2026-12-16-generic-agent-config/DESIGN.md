@@ -1,6 +1,6 @@
 # Multi-agent config: design
 
-Status: approved by the user on 2026-12-15. The step-by-step plan comes after this is approved, in `future/`.
+Status: approved by the user on 2026-12-15. The step-by-step plan comes after this is approved, in `docs/superpowers/plans/2026-12-16-generic-agent-config/`.
 
 ## Intent
 
@@ -124,7 +124,7 @@ shared_config/.gemini/            # Gemini-only: plugin.json, run_workflow scrip
   - the existing `tests/*.sh` hook tests run against the new hook cores through the Claude adapter
   - a content check that every section of each original skill still appears in the split version
 - Cutover per agent, Claude last: point the agent's home at the new tree, run it, and keep the old tree for rollback until the user says it can go.
-- Per-agent rollback is a single command, documented in `future/`.
+- Per-agent rollback is a single command, documented in `docs/superpowers/plans/2026-12-16-generic-agent-config/`.
 
 ## Calls made after the builder check (Claude's, open to correction)
 
@@ -145,6 +145,6 @@ shared_config/.gemini/            # Gemini-only: plugin.json, run_workflow scrip
 
 ## Decisions by the user
 
-- **`shared_config/.claude` is frozen** during the migration. The baseline is this branch's head when the plan's first step starts, recorded by SHA in `future/`. Nothing gets carried forward.
+- **`shared_config/.claude` is frozen** during the migration. The baseline is this branch's head when the plan's first step starts, recorded by SHA in `docs/superpowers/plans/2026-12-16-generic-agent-config/`. Nothing gets carried forward.
 - **`require-review-ask.py` is adopted for every agent**, on the condition that it's better. Claude's call is that it is, on this repo's own record: the Step 3 ask is already required by `review-and-fix`, and AGENTS.md documents repeated runs where a reading instruction was skipped and a hook was not. To keep the Claude parity check clean, it's added as its own step after Claude parity is proven. It gets its own tests, and its Claude matcher is the `Workflow` call for `review-roles`.
 - **Codex `config.toml` (Claude's pick, as the user asked):** keep the top-level `approval_policy = "on-request"` and `default_permissions = "migration-pilot"`. Move `sandbox_mode = "workspace-write"` to the top level. Delete the three misplaced keys from `[plugins."warp@codex-warp"]`.

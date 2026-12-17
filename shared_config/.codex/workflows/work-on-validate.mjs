@@ -12,7 +12,7 @@
 // - Each leaf has a time limit, args.agent_timeout_s (900 by default). A timeout is a dead agent.
 // - A refute pass with nothing to attack starts no skeptics. CONTRACT.md allows it.
 // - Network stays off for every leaf, so a telemetry probe reports Datadog or Amplitude as
-//   unavailable. Row U2 of future/AUDIT.md gave the network to review roles 4 and 10 only.
+//   unavailable. Row U2 of docs/superpowers/plans/2026-12-16-generic-agent-config/AUDIT.md gave the network to review roles 4 and 10 only.
 
 import { join } from 'node:path'
 import { CODEX_MODEL, configRoot, createLeafRunner, fill, parallel, readJson, readTemplate, timeoutArg } from './runtime.mjs'

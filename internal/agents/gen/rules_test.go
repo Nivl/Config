@@ -91,7 +91,7 @@ func TestRules_PortedAgents(t *testing.T) {
 // If the baseline ever grows past it, report that instead of editing the baseline.
 func TestRules_ClaudeSize(t *testing.T) {
 	core := readFile(t, sharedConfig, ".agents", "AGENTS.md")
-	frag := readFile(t, sharedConfig, "claude_new", "AGENTS.fragment.md")
+	frag := readFile(t, sharedConfig, ".claude", "AGENTS.fragment.md")
 	got, err := Rules(core, frag)
 	require.NoError(t, err)
 	t.Logf("claude AGENTS.md bytes: %d (limit %d)", len(got), maxRulesBytes)

@@ -38,7 +38,7 @@ func newClaudeSyncCmd(cfg *appConfig) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "sync",
 		Short: "Sync Claude Code config from the repo to ~/.claude",
-		Long:  `Syncs shared_config/claude_new and shared_config/.agents/skills into ~/.claude.`,
+		Long:  `Syncs shared_config/.claude and shared_config/.agents/skills into ~/.claude.`,
 		Args:  cobra.NoArgs,
 	}
 	personal := cmd.Flags().Bool("personal", false, "Force symlink mode (overrides PERSONAL_COMPUTER env)")

@@ -1,6 +1,6 @@
 # Phase 4: Agent-neutral skills within Gemini's limits
 
-Read `future/README.md` (Global Constraints) and the skill rows of `future/AUDIT.md`.
+Read `docs/superpowers/plans/2026-12-16-generic-agent-config/README.md` (Global Constraints) and the skill rows of `docs/superpowers/plans/2026-12-16-generic-agent-config/AUDIT.md`.
 
 The source for every skill is the frozen baseline in `shared_config/.claude/skills/<name>/`. The Gemini port's split is the starting layout where it exists. Its wording changes are kept only where `AUDIT.md` marks them `adapt` or `fix`.
 
@@ -27,7 +27,7 @@ The source for every skill is the frozen baseline in `shared_config/.claude/skil
 - `tests/skills_coverage_test.sh <skill>` compares the baseline skill directory to `shared_config/.agents/skills/<skill>/`:
   1. Every `#`-heading text in the baseline appears as a heading in the new directory. Fail lists the missing ones.
   2. Every fenced code block in the baseline appears verbatim in the new directory, unless it's listed in the new skill's `references/claude-code.md` under `## Moved to the Claude workflow`.
-  3. It writes `future/audit/skills-coverage-<skill>.txt`, listing the baseline sentences with no exact match in the new directory. The reviewer reads this file, and it doesn't fail the test.
+  3. It writes `docs/superpowers/plans/2026-12-16-generic-agent-config/audit/skills-coverage-<skill>.txt`, listing the baseline sentences with no exact match in the new directory. The reviewer reads this file, and it doesn't fail the test.
 
 - [ ] **Step 1:** Write the three vocabulary pages.
 - [ ] **Step 2:** Write the coverage test. Fixture cases under `/tmp/claude`: a dropped heading fails, a dropped code block fails, and a reworded sentence passes and appears in the report.
@@ -57,7 +57,7 @@ Use the same steps for each group. A group is done when its rows pass `tests/age
 - [ ] **Step 2:** Run `bash tests/skills_coverage_test.sh <skill>`. Expected: PASS (identical copy). Run `bash tests/agents_limits_test.sh`. Expected: FAIL for any oversized file.
 - [ ] **Step 3:** Replace each tool name with its verb from Task 1. Agent names are `Agent`, `Workflow`, `AskUserQuestion`, `TodoWrite`, `EnterWorktree`, `Skill`, and Claude-only paths such as `~/.claude/workflows`. Find them with `rg -n 'Agent tool|Workflow|AskUserQuestion|TodoWrite|EnterWorktree|subagent_type|~/.claude' shared_config/.agents/skills/<skill>`. Add the vocabulary line after the frontmatter.
 - [ ] **Step 4:** Split oversized files along the starting point in the table. `SKILL.md` keeps the step list and names the page each step reads. Apply the `fix` and `regression` rows from `AUDIT.md` for this skill. Then fill the per-agent `references/` pages from the `adapt` rows.
-- [ ] **Step 5:** Run the limits test, `tests/skills_coverage_test.sh <skill>`, and every existing suite with `SKILLS_ROOT` pointed at the new tree. Expected: PASS. Then read `future/audit/skills-coverage-<skill>.txt` and confirm that each unmatched sentence is a verb replacement, a moved sentence, or an `AUDIT.md` row.
+- [ ] **Step 5:** Run the limits test, `tests/skills_coverage_test.sh <skill>`, and every existing suite with `SKILLS_ROOT` pointed at the new tree. Expected: PASS. Then read `docs/superpowers/plans/2026-12-16-generic-agent-config/audit/skills-coverage-<skill>.txt` and confirm that each unmatched sentence is a verb replacement, a moved sentence, or an `AUDIT.md` row.
 - [ ] **Step 6:** Commit: `feat(agents,skills): port <skill> to the shared tree`.
 
 ### Task 10: Point tests at both trees in CI

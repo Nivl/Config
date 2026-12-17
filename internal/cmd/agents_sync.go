@@ -78,7 +78,7 @@ the melvin plugin link under ~/.gemini. The agents come from --agent, or
 else --agents, or else MELVIN_AGENTS, or else "claude,gemini,codex". An agent other than
 claude whose home dir is missing is skipped with a note.
 
-claude syncs shared_config/claude_new and shared_config/.agents/skills.`,
+claude syncs shared_config/.claude and shared_config/.agents/skills.`,
 		Args: cobra.NoArgs,
 	}
 	agentFlag := cmd.Flags().StringArray("agent", nil, "an agent to sync: claude|codex|gemini (repeatable, overrides --agents)")

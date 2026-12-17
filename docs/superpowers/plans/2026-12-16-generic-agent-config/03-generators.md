@@ -1,6 +1,6 @@
 # Phase 3: Generators for rules, custom agents, permissions and hook registration
 
-Read `future/README.md` (Global Constraints, Review Focus 5).
+Read `docs/superpowers/plans/2026-12-16-generic-agent-config/README.md` (Global Constraints, Review Focus 5).
 
 Everything this phase writes is committed under `shared_config/{claude_new,.codex,.gemini}`. Nothing is installed into a home dir yet.
 

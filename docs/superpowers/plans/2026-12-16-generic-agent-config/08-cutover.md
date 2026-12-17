@@ -1,8 +1,8 @@
 # Phase 8: Cutover, the shared gate, cleanup
 
-Read `future/README.md` (Rollback, Global Constraints).
+Read `docs/superpowers/plans/2026-12-16-generic-agent-config/README.md` (Rollback, Global Constraints).
 
-Each agent switches on its own. Claude goes last. Before each switch, write that agent's undo commands into `future/ROLLBACK.md` and show them to the user. Each switch runs on this machine with the user present, `--dry-run` first, and the dry-run diff is read together before the real run.
+Each agent switches on its own. Claude goes last. Before each switch, write that agent's undo commands into `docs/superpowers/plans/2026-12-16-generic-agent-config/ROLLBACK.md` and show them to the user. Each switch runs on this machine with the user present, `--dry-run` first, and the dry-run diff is read together before the real run.
 
 ### Task 1: Gemini
 

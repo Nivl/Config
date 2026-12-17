@@ -27,8 +27,8 @@ __pycache__
 # review-and-fix run logs (Step 0 writes here when this repo is present)
 /logs/
 
-# Raw port diffs from the multi-agent audit (future/AUDIT.md is the record)
-/future/audit/
+# Raw port diffs from the multi-agent audit (docs/superpowers/plans/2026-12-16-generic-agent-config/AUDIT.md is the record)
+/docs/superpowers/plans/2026-12-16-generic-agent-config/audit/
 
 # Sync state for the agent targets, one dir per target name
 shared_config/.sync-state/

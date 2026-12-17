@@ -10,7 +10,7 @@
 #                  baseline tree is no longer in the repo. A worktree of commit
 #                  c39c05c2 has it under shared_config/.claude/skills.
 #   NEW_ROOT       holds the ported skills (default shared_config/.agents/skills)
-#   REPORT_DIR     where the sentence report goes (default future/audit)
+#   REPORT_DIR     where the sentence report goes (default docs/superpowers/plans/2026-12-16-generic-agent-config/audit)
 #   REGISTRY       hook registry (default shared_config/.agents/hooks/registry.json)
 #   TOOLS_DIR      vocabulary pages (default shared_config/.agents/agent-tools)
 #   REPO_ROOT      resolves "File: " entries (default the repo root)
@@ -39,7 +39,7 @@
 # A block whose body moved into a file of its own is declared in the same
 # section by a "File: " entry. The entry is one line, starting at column 1,
 # that reads "File: " and then one repo-relative path with no spaces, as in
-#   File: shared_config/claude_new/workflows/work-on-validate.js
+#   File: shared_config/.claude/workflows/work-on-validate.js
 # A line inside a fenced block is not an entry. Each entry excuses at most one
 # baseline block whose body, meaning the lines between its two fence lines,
 # equals the file's whole content. A trailing newline at the end of the file
@@ -73,7 +73,7 @@ source "$SCRIPT_DIR/tests/test_helpers.sh"
 SELF="$SCRIPT_DIR/tests/skills_coverage_test.sh"
 BASELINE_ROOT="${BASELINE_ROOT:-}"
 NEW_ROOT="${NEW_ROOT:-$SCRIPT_DIR/shared_config/.agents/skills}"
-REPORT_DIR="${REPORT_DIR:-$SCRIPT_DIR/future/audit}"
+REPORT_DIR="${REPORT_DIR:-$SCRIPT_DIR/docs/superpowers/plans/2026-12-16-generic-agent-config/audit}"
 REGISTRY="${REGISTRY:-$SCRIPT_DIR/shared_config/.agents/hooks/registry.json}"
 TOOLS_DIR="${TOOLS_DIR:-$SCRIPT_DIR/shared_config/.agents/agent-tools}"
 REPO_ROOT="${REPO_ROOT:-$SCRIPT_DIR}"

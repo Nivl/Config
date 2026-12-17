@@ -31,7 +31,7 @@ Codex reads `/work-on WMP-837 --ab-model <slug>`.
 
 ## Step 0 item 5: moving the session into the worktree
 
-Codex has no tool that moves a session (row C58 of `future/AUDIT.md`). After `wt <target>`, read the
+Codex has no tool that moves a session (row C58 of `docs/superpowers/plans/2026-12-16-generic-agent-config/AUDIT.md`). After `wt <target>`, read the
 worktree's path from `git worktree list --porcelain` and use it for the rest of the run:
 
 - as the working directory argument of every command, or an absolute path in it,
@@ -64,7 +64,7 @@ agent. A refute pass with nothing to attack starts no skeptics. When the runner 
 or Node is missing, you cannot run the batch, so take PREFLIGHT-AND-VALIDATE.md's fallback: one
 spawned Codex subagent per lens, then the refute and synthesize passes the same way.
 
-Every stage runs on `gpt-6.2-sol` (row U1 of `future/AUDIT.md`). Keep the effort split VALIDATION.md
+Every stage runs on `gpt-6.2-sol` (row U1 of `docs/superpowers/plans/2026-12-16-generic-agent-config/AUDIT.md`). Keep the effort split VALIDATION.md
 gives each stage: lenses medium, probes low, triage agents and the critic high, skeptics medium,
 the synthesizer xhigh.
 
@@ -74,7 +74,7 @@ Delegation is spawning a Codex subagent. Spawn the probes and the triage agents 
 with the full prompt PREFLIGHT-AND-VALIDATE.md lists: the brief, its rules function, the context
 block and its schema.
 
-Codex workers run with network off unless their agent grants it (row U2 of `future/AUDIT.md`), so a
+Codex workers run with network off unless their agent grants it (row U2 of `docs/superpowers/plans/2026-12-16-generic-agent-config/AUDIT.md`), so a
 probe may not reach Datadog or Amplitude. Such a probe returns `available: false` with its reason,
 and every production claim it covered stays unverified, as "Datadog and Amplitude go to subagents"
 says. Do not query either source from the primary session instead. That section's ban holds here.

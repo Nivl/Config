@@ -1,6 +1,6 @@
 # Phase 6: One sync engine, three targets
 
-Read `future/README.md` (Global Constraints, Review Focus 1 and 2) and `AGENTS.md` "Claude Code config sync".
+Read `docs/superpowers/plans/2026-12-16-generic-agent-config/README.md` (Global Constraints, Review Focus 1 and 2) and `AGENTS.md` "Claude Code config sync".
 
 The setup flow keeps calling today's Claude sync until Phase 8 Task 3. This phase adds Codex and Gemini as new targets, and defines the Claude target without wiring it in.
 
@@ -123,7 +123,7 @@ The setup flow keeps calling today's Claude sync until Phase 8 Task 3. This phas
 ### Task 4: Gemini spike, then target
 
 **Files:**
-- Create: `future/GEMINI-SPIKE.md` (findings)
+- Create: `docs/superpowers/plans/2026-12-16-generic-agent-config/GEMINI-SPIKE.md` (findings)
 - Modify: `internal/agents/sync/target.go` (`GeminiTarget`)
 - Create: `internal/agents/sync/geminisettings.go`, `geminisettings_test.go`
 - Create: `shared_config/.gemini/plugin.json` (`{"name": "melvin-dev-kit"}`)

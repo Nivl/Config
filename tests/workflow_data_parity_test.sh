@@ -13,14 +13,14 @@
 # and compares the two as strings.
 #
 # Roots (env overrides):
-#   WORKFLOWS_ROOT  the Claude scripts (default shared_config/claude_new/workflows)
+#   WORKFLOWS_ROOT  the Claude scripts (default shared_config/.claude/workflows)
 #   DATA_ROOT       the extracted data (default shared_config/.agents/workflows)
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=tests/test_helpers.sh
 source "$SCRIPT_DIR/tests/test_helpers.sh"
 
-WORKFLOWS_ROOT="${WORKFLOWS_ROOT:-$SCRIPT_DIR/shared_config/claude_new/workflows}"
+WORKFLOWS_ROOT="${WORKFLOWS_ROOT:-$SCRIPT_DIR/shared_config/.claude/workflows}"
 DATA_ROOT="${DATA_ROOT:-$SCRIPT_DIR/shared_config/.agents/workflows}"
 export DATA_ROOT
 # mktemp, because node imports the extracted modules from this directory. A fixed path could be

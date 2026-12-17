@@ -18,7 +18,7 @@ the loop ends the run as the user-directed stop, and the Final Report names the 
 
 ## Step 0 item 3b: the orchestrator model
 
-The accepted orchestrator model on Codex is `gpt-6.2-sol`, per row U1 of `future/AUDIT.md`. The
+The accepted orchestrator model on Codex is `gpt-6.2-sol`, per row U1 of `docs/superpowers/plans/2026-12-16-generic-agent-config/AUDIT.md`. The
 ask for a session resumed from an earlier day holds on Codex too. Write the Step 0 line as
 `orchestrator agent=codex model=<id>`.
 
@@ -78,10 +78,10 @@ is what "structured data, not a string holding JSON" means here.
 
 The runner spawns roles 4 and 10 as `in-depth-review-role` and the rest as
 `in-depth-review-role-lite`, from `~/.codex/agents/`. Both run on `gpt-6.2-sol` at medium reasoning
-effort, the user's choice in row U1 of `future/AUDIT.md`. Pass no `model` and no `effort`.
+effort, the user's choice in row U1 of `docs/superpowers/plans/2026-12-16-generic-agent-config/AUDIT.md`. Pass no `model` and no `effort`.
 
 **Network for roles 4 and 10.** No leaf has network or a credential read (row C108 of
-`future/AUDIT.md`). Before each run of the runner, fill a fresh `prefetch_dir` and pass it in
+`docs/superpowers/plans/2026-12-16-generic-agent-config/AUDIT.md`). Before each run of the runner, fill a fresh `prefetch_dir` and pass it in
 `args`, as the "Network for roles 4 and 10" paragraph of `in-depth-review/references/codex.md`
 says. Without it the runner records both roles as missing without a launch, and coverage counts
 them missing.
@@ -89,7 +89,7 @@ them missing.
 **`--ab-model`.** The value is a Codex model slug. Iteration 1 then runs instance 2 on that slug
 and instance 1 on the agents' `gpt-6.2-sol`.
 
-A Codex agent file has no tool allowlist (row C80 of `future/AUDIT.md`). The lite roles' read-only
+A Codex agent file has no tool allowlist (row C80 of `docs/superpowers/plans/2026-12-16-generic-agent-config/AUDIT.md`). The lite roles' read-only
 rule is a prose line in their body, not an enforced restriction. The working-tree policy in
 SKILL.md is what keeps a role from editing the checkout.
 

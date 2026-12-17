@@ -12,13 +12,13 @@
 
 **Tech Stack:** Go (cobra, existing `internal/` packages), Python 3 hooks, bash test suites under `tests/`, Node for the Claude and Codex workflow scripts, Python for the Gemini `run_workflow` scripts.
 
-**Spec:** `future/DESIGN.md`
+**Spec:** `docs/superpowers/plans/2026-12-16-generic-agent-config/DESIGN.md`
 
 ## Phases
 
 | File | Phase | Ships |
 |---|---|---|
-| `01-baseline-and-audit.md` | Freeze, port audit, guard tests | Baseline SHA, `future/AUDIT.md`, secret-scan and size-limit tests |
+| `01-baseline-and-audit.md` | Freeze, port audit, guard tests | Baseline SHA, `docs/superpowers/plans/2026-12-16-generic-agent-config/AUDIT.md`, secret-scan and size-limit tests |
 | `02-shared-hooks.md` | Hook cores + adapters | `.agents/hooks` passing every existing hook suite through the Claude adapter, plus Codex and Gemini suites |
 | `03-generators.md` | Rules, agents, permissions generators | `melvin-config agents generate`, committed generated files, Claude parity tests |
 | `04-skills.md` | Neutral, split skills | `.agents/skills` within Gemini limits, with coverage tests |
@@ -29,7 +29,7 @@
 
 ## Baseline
 
-- Baseline commit: recorded in `future/BASELINE` by Phase 1 Task 1. At the time of planning, HEAD was `602da03377187077f7248903afa548e882b76197` on `ml/generic-agent`.
+- Baseline commit: recorded in `docs/superpowers/plans/2026-12-16-generic-agent-config/BASELINE` by Phase 1 Task 1. At the time of planning, HEAD was `602da03377187077f7248903afa548e882b76197` on `ml/generic-agent`.
 - `shared_config/.claude/` is frozen until Phase 8 removes it. No edits land there, including through `melvin-config claude perms` (it's retargeted in Phase 7). A test added in Phase 1 fails if the tree differs from the baseline.
 
 ## Global Constraints
@@ -65,4 +65,4 @@ These are inputs and conditions the spec implies but no single task's happy path
 ## Rollback
 
 - Phases 1 to 7 add new trees and commands only. To roll back, revert the phase's commits. Claude never read the new trees.
-- Phase 8 is one task per agent. Each records the exact undo command in `future/ROLLBACK.md` before switching.
+- Phase 8 is one task per agent. Each records the exact undo command in `docs/superpowers/plans/2026-12-16-generic-agent-config/ROLLBACK.md` before switching.

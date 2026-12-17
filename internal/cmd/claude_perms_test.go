@@ -22,7 +22,7 @@ import (
 )
 
 // claudeNewSettingsRelPath is the generated Claude settings file.
-const claudeNewSettingsRelPath = "shared_config/claude_new/settings.json"
+const claudeNewSettingsRelPath = "shared_config/.claude/settings.json"
 
 // setupPermsTestRepo builds the agents perms fixture repo. Nothing
 // reaches the real config dir or home.
@@ -47,7 +47,7 @@ func readPermsList(t *testing.T, configDir string, name perms.ListName) []string
 	eff := f.Effective(permset.Claude)
 	want := map[perms.ListName][]string{perms.ListAllow: eff.Allow, perms.ListAsk: eff.Ask, perms.ListDeny: eff.Deny}[name]
 	require.ElementsMatch(t, want, parsed.Permissions[name],
-		"claude_new/settings.json must match the effective Claude %s list", name)
+		".claude/settings.json must match the effective Claude %s list", name)
 	return parsed.Permissions[name]
 }
 

@@ -1,6 +1,6 @@
 # Phase 7: Permission commands for every agent
 
-Read `future/README.md` (Global Constraints) and `README.md` "Managing Claude permissions".
+Read `docs/superpowers/plans/2026-12-16-generic-agent-config/README.md` (Global Constraints) and `README.md` "Managing Claude permissions".
 
 ### Task 1: `melvin-config agents perms`
 

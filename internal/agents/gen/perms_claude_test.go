@@ -12,7 +12,7 @@ import (
 // TestClaudeSettings_RegistersReviewAsk checks the adopted require-review-ask
 // hook is the last Claude PreToolUse group, on Workflow.
 func TestClaudeSettings_RegistersReviewAsk(t *testing.T) {
-	base, err := os.ReadFile(repoPath("shared_config/claude_new/settings.base.json"))
+	base, err := os.ReadFile(repoPath("shared_config/.claude/settings.base.json"))
 	require.NoError(t, err)
 	got, err := ClaudeSettings(base, lists(nil, nil), nil, loadRegistry(t))
 	require.NoError(t, err)
@@ -52,7 +52,7 @@ func TestClaudeSettings_BadBaseErrors(t *testing.T) {
 // TestSettingsBase_HoldsNoAuth checks the base settings keep only model names
 // in env and define no MCP servers.
 func TestSettingsBase_HoldsNoAuth(t *testing.T) {
-	data, err := os.ReadFile(repoPath("shared_config/claude_new/settings.base.json"))
+	data, err := os.ReadFile(repoPath("shared_config/.claude/settings.base.json"))
 	require.NoError(t, err)
 	var m map[string]any
 	require.NoError(t, json.Unmarshal(data, &m))

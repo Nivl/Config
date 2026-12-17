@@ -210,8 +210,8 @@ assert_eq "deny_within_read_cap" "deny" \
 # denied name fail here instead of at run time.
 #
 # The scripts are saved workflows under WORKFLOWS_ROOT, which defaults to
-# shared_config/claude_new/workflows.
-WORKFLOWS_ROOT="${WORKFLOWS_ROOT:-$SCRIPT_DIR/shared_config/claude_new/workflows}"
+# shared_config/.claude/workflows.
+WORKFLOWS_ROOT="${WORKFLOWS_ROOT:-$SCRIPT_DIR/shared_config/.claude/workflows}"
 REAL_SCRIPT="$WORKFLOWS_ROOT/review-roles.js"
 [[ -f "$REAL_SCRIPT" ]] || {
   echo "FAIL: real script missing at $REAL_SCRIPT"

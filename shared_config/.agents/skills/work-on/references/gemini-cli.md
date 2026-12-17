@@ -27,12 +27,12 @@ report, per SKILL.md. Step 4's option (a) comment, the follow-up create, Step 5'
 ## `--ab-model` examples
 
 FLAGS.md's "Argument" on Gemini: `--ab-model flash` or `--ab-model=flash_lite` (row G08 of
-`future/AUDIT.md`). Its example line reads `/work-on WMP-837 --ab-model flash`.
+`docs/superpowers/plans/2026-12-16-generic-agent-config/AUDIT.md`). Its example line reads `/work-on WMP-837 --ab-model flash`.
 
 ## Step 0 item 5: moving the session into the worktree
 
 Gemini has no tool that moves a session, and each `run_command` starts in a fresh shell (row G40 of
-`future/AUDIT.md`). Record the path `git worktree list --porcelain` shows for `refs/heads/<target>`
+`docs/superpowers/plans/2026-12-16-generic-agent-config/AUDIT.md`). Record the path `git worktree list --porcelain` shows for `refs/heads/<target>`
 as `<WORKTREE_PATH>`, then for the rest of the run:
 
 - pass `Cwd="<WORKTREE_PATH>"` to every `run_command` and every `run_workflow`, or start the command
@@ -52,7 +52,7 @@ When none is available, use `acli` and `gh` as items 5 and 6 say.
 ## Atlassian MCP call shapes
 
 Gemini's Atlassian MCP takes a different schema from the one JIRA-FORMAT.md and Steps 1 and 5 show
-(row G26 of `future/AUDIT.md`). Use these shapes in their place. The `acli` path is unchanged.
+(row G26 of `docs/superpowers/plans/2026-12-16-generic-agent-config/AUDIT.md`). Use these shapes in their place. The `acli` path is unchanged.
 
 - **Step 1 read.** `getJiraIssue` with `responseContentFormat: "markdown"` and `view: "full"` (or
   `fields: ["*all"]`), plus `listJiraIssueComments` for the thread, since `getJiraIssue` reports only

@@ -33,7 +33,7 @@ type agentsGenerateParams struct {
 // per-agent definition files are fully owned by the generator. A file there
 // that no source produces is stale.
 var generatedAgentDirs = []struct{ dir, ext string }{
-	{"shared_config/claude_new/agents", ".md"},
+	{"shared_config/.claude/agents", ".md"},
 	{"shared_config/.codex/agents", ".toml"},
 	{"shared_config/.gemini/personas", ".md"},
 }
@@ -212,7 +212,7 @@ func buildAgentOutputsFrom(sharedDir string, perms *permset.File) (map[string][]
 		return nil, err
 	}
 	for rel, fragment := range map[string]string{
-		"shared_config/claude_new/AGENTS.md":                   "claude_new/AGENTS.fragment.md",
+		"shared_config/.claude/AGENTS.md":                      ".claude/AGENTS.fragment.md",
 		"shared_config/.codex/AGENTS.md":                       ".codex/AGENTS.fragment.md",
 		"shared_config/.gemini/plugins/melvin/rules/AGENTS.md": ".gemini/AGENTS.fragment.md",
 	} {
@@ -239,7 +239,7 @@ func buildAgentOutputsFrom(sharedDir string, perms *permset.File) (map[string][]
 	if err != nil {
 		return nil, fmt.Errorf("parse hook registry: %w", err)
 	}
-	base, err := readSource(sharedDir, "claude_new/settings.base.json")
+	base, err := readSource(sharedDir, ".claude/settings.base.json")
 	if err != nil {
 		return nil, err
 	}
@@ -247,7 +247,7 @@ func buildAgentOutputsFrom(sharedDir string, perms *permset.File) (map[string][]
 	if err != nil {
 		return nil, fmt.Errorf("render claude settings: %w", err)
 	}
-	out["shared_config/claude_new/settings.json"] = settings
+	out["shared_config/.claude/settings.json"] = settings
 
 	codexEff := perms.Effective(permset.Codex)
 	rules, ruleGaps := gen.CodexRules(codexEff)
@@ -293,7 +293,7 @@ func addAgentDefs(sharedDir string, out map[string][]byte) error {
 			return fmt.Errorf("parse agent %s: %w", e.Name(), err)
 		}
 		name := strings.TrimSuffix(e.Name(), ".md")
-		out["shared_config/claude_new/agents/"+name+".md"] = gen.ClaudeAgent(def)
+		out["shared_config/.claude/agents/"+name+".md"] = gen.ClaudeAgent(def)
 		out["shared_config/.codex/agents/"+name+".toml"] = gen.CodexAgent(def)
 		out["shared_config/.gemini/personas/"+name+".md"] = gen.GeminiPersona(def)
 	}

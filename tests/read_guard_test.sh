@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Exercises shared_config/claude_new/hooks/read-guard.py: feeds it PreToolUse
+# Exercises shared_config/.claude/hooks/read-guard.py: feeds it PreToolUse
 # Read payloads and asserts the permission decision.
 #   path under shared_config/.emacs.d/elpa -> deny (hard, any location)
 #   sensitive file (.env, *.pem, ...)      -> ask
@@ -7,7 +7,7 @@
 #   anything else                          -> silent (default prompt)
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-HOOK="${HOOK_ROOT:-$SCRIPT_DIR/shared_config/claude_new/hooks}/read-guard.py"
+HOOK="${HOOK_ROOT:-$SCRIPT_DIR/shared_config/.claude/hooks}/read-guard.py"
 
 . "$(cd "$(dirname "$0")" && pwd)/test_helpers.sh"
 

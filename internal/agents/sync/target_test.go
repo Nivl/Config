@@ -75,11 +75,11 @@ func newCodexFixture(t *testing.T) (tg Target, home string) {
 func TestCodexTarget_Items(t *testing.T) {
 	tg := CodexTarget("/u/.melvin/config", "/u")
 	assert.Equal(t, []Item{
-		{HomeRel: "AGENTS.md", RepoRel: "shared_config/.codex/AGENTS.md", LegacyRepoRel: "", Kind: KindFile},
-		{HomeRel: "agents", RepoRel: "shared_config/.codex/agents", LegacyRepoRel: "", Kind: KindLinkedDir},
-		{HomeRel: "workflows", RepoRel: "shared_config/.codex/workflows", LegacyRepoRel: "", Kind: KindLinkedDir},
-		{HomeRel: "rules/melvin.rules", RepoRel: "shared_config/.codex/rules/melvin.rules", LegacyRepoRel: "", Kind: KindFile},
-		{HomeRel: "../.agents/skills", RepoRel: "shared_config/.agents/skills", LegacyRepoRel: "", Kind: KindLinkedDir},
+		{HomeRel: "AGENTS.md", RepoRel: "shared_config/.codex/AGENTS.md", LegacyRepoRel: "", PriorRepoRel: "", Kind: KindFile},
+		{HomeRel: "agents", RepoRel: "shared_config/.codex/agents", LegacyRepoRel: "", PriorRepoRel: "", Kind: KindLinkedDir},
+		{HomeRel: "workflows", RepoRel: "shared_config/.codex/workflows", LegacyRepoRel: "", PriorRepoRel: "", Kind: KindLinkedDir},
+		{HomeRel: "rules/melvin.rules", RepoRel: "shared_config/.codex/rules/melvin.rules", LegacyRepoRel: "", PriorRepoRel: "", Kind: KindFile},
+		{HomeRel: "../.agents/skills", RepoRel: "shared_config/.agents/skills", LegacyRepoRel: "", PriorRepoRel: "", Kind: KindLinkedDir},
 	}, tg.Items)
 	assert.Equal(t, "codex", tg.Name)
 	assert.Equal(t, "/u/.codex", tg.HomeDir)
@@ -89,19 +89,19 @@ func TestCodexTarget_Items(t *testing.T) {
 	require.NoError(t, tg.Validate())
 }
 
-// TestClaudeTarget_Items pins the new-layout Claude items, each merged
-// one with its legacy path, and the state dirs.
+// TestClaudeTarget_Items pins the Claude items, each merged one with its
+// legacy and prior paths, and the state dirs.
 func TestClaudeTarget_Items(t *testing.T) {
 	tg := ClaudeTarget("/u/.melvin/config", "/u")
-	const n, l = "shared_config/claude_new/", "shared_config/.claude/"
+	const n, l, pr = "shared_config/.claude/", "shared_config/.claude/", "shared_config/claude_new/"
 	assert.Equal(t, []Item{
-		{HomeRel: "settings.json", RepoRel: n + "settings.json", LegacyRepoRel: l + "settings.json", Kind: KindSettings},
-		{HomeRel: "CLAUDE.md", RepoRel: n + "CLAUDE.md", LegacyRepoRel: l + "CLAUDE.md", Kind: KindFile},
-		{HomeRel: "AGENTS.md", RepoRel: n + "AGENTS.md", LegacyRepoRel: l + "AGENTS.md", Kind: KindFile},
-		{HomeRel: "skills", RepoRel: "shared_config/.agents/skills", LegacyRepoRel: "", Kind: KindLinkedDir},
-		{HomeRel: "workflows", RepoRel: n + "workflows", LegacyRepoRel: "", Kind: KindLinkedDir},
-		{HomeRel: "agents", RepoRel: n + "agents", LegacyRepoRel: l + "agents", Kind: KindMergedDir},
-		{HomeRel: "commands", RepoRel: n + "commands", LegacyRepoRel: l + "commands", Kind: KindMergedDir},
+		{HomeRel: "settings.json", RepoRel: n + "settings.json", LegacyRepoRel: l + "settings.json", PriorRepoRel: pr + "settings.json", Kind: KindSettings},
+		{HomeRel: "CLAUDE.md", RepoRel: n + "CLAUDE.md", LegacyRepoRel: l + "CLAUDE.md", PriorRepoRel: pr + "CLAUDE.md", Kind: KindFile},
+		{HomeRel: "AGENTS.md", RepoRel: n + "AGENTS.md", LegacyRepoRel: l + "AGENTS.md", PriorRepoRel: pr + "AGENTS.md", Kind: KindFile},
+		{HomeRel: "skills", RepoRel: "shared_config/.agents/skills", LegacyRepoRel: "", PriorRepoRel: "", Kind: KindLinkedDir},
+		{HomeRel: "workflows", RepoRel: n + "workflows", LegacyRepoRel: "", PriorRepoRel: "", Kind: KindLinkedDir},
+		{HomeRel: "agents", RepoRel: n + "agents", LegacyRepoRel: l + "agents", PriorRepoRel: pr + "agents", Kind: KindMergedDir},
+		{HomeRel: "commands", RepoRel: n + "commands", LegacyRepoRel: l + "commands", PriorRepoRel: pr + "commands", Kind: KindMergedDir},
 	}, tg.Items)
 	assert.Equal(t, "/u/.claude", tg.HomeDir)
 	assert.Equal(t, "/u/.melvin/config/shared_config/.sync-state/claude", tg.StateDir)
@@ -122,8 +122,8 @@ func wantProtected() []string {
 func TestGeminiTarget_Items(t *testing.T) {
 	tg := GeminiTarget("/u/.melvin/config", "/u")
 	assert.Equal(t, []Item{
-		{HomeRel: "melvin", RepoRel: "shared_config/.gemini/plugins/melvin", LegacyRepoRel: "", Kind: KindDirLink},
-		{HomeRel: "../../../.agents/skills", RepoRel: "shared_config/.agents/skills", LegacyRepoRel: "", Kind: KindLinkedDir},
+		{HomeRel: "melvin", RepoRel: "shared_config/.gemini/plugins/melvin", LegacyRepoRel: "", PriorRepoRel: "", Kind: KindDirLink},
+		{HomeRel: "../../../.agents/skills", RepoRel: "shared_config/.agents/skills", LegacyRepoRel: "", PriorRepoRel: "", Kind: KindLinkedDir},
 	}, tg.Items)
 	p := state.PathsFor(tg)
 	assert.Equal(t, "/u/.agents/skills/fix-pr", p.HomePath("../../../.agents/skills/fix-pr"))
@@ -163,17 +163,17 @@ func TestCodexTarget_HomeRelClimbsToHomeAgents(t *testing.T) {
 func TestTarget_RejectsHomeRelOutsideHome(t *testing.T) {
 	for _, homeRel := range []string{"../../etc", "../..", "..", "../../u2/.agents", "/etc/passwd", ""} {
 		tg := CodexTarget("/u/.melvin/config", "/u")
-		tg.Items = append(tg.Items, Item{HomeRel: homeRel, RepoRel: "shared_config/x", LegacyRepoRel: "", Kind: KindFile})
+		tg.Items = append(tg.Items, Item{HomeRel: homeRel, RepoRel: "shared_config/x", LegacyRepoRel: "", PriorRepoRel: "", Kind: KindFile})
 		require.ErrorIs(t, tg.Validate(), ErrInvalidTarget, homeRel)
 	}
 	for _, repoRel := range []string{"../outside", "/abs"} {
 		tg := CodexTarget("/u/.melvin/config", "/u")
-		tg.Items = append(tg.Items, Item{HomeRel: "x", RepoRel: repoRel, LegacyRepoRel: "", Kind: KindFile})
+		tg.Items = append(tg.Items, Item{HomeRel: "x", RepoRel: repoRel, LegacyRepoRel: "", PriorRepoRel: "", Kind: KindFile})
 		require.ErrorIs(t, tg.Validate(), ErrInvalidTarget, repoRel)
 	}
 
 	tg, home := newCodexFixture(t)
-	tg.Items = append(tg.Items, Item{HomeRel: "../../escape", RepoRel: "shared_config/.codex/AGENTS.md", LegacyRepoRel: "", Kind: KindFile})
+	tg.Items = append(tg.Items, Item{HomeRel: "../../escape", RepoRel: "shared_config/.codex/AGENTS.md", LegacyRepoRel: "", PriorRepoRel: "", Kind: KindFile})
 	var out bytes.Buffer
 	_, err := Sync(context.Background(), tg, Options{
 		Out:      &out,
@@ -253,7 +253,7 @@ func TestCodexSync_LeavesAuthJSONAlone(t *testing.T) {
 
 // newClaudeFixture builds a config repo in two commits. The first,
 // sha1, holds the same content in the legacy layout (shared_config/.claude)
-// and the new one (shared_config/claude_new plus
+// and the new one (shared_config/.claude plus
 // shared_config/.agents/skills). The second removes shared_config/.claude
 // and changes the new layout, so a legacy base can only come from sha1.
 func newClaudeFixture(t *testing.T) (config, home, sha1 string) {
@@ -265,12 +265,16 @@ func newClaudeFixture(t *testing.T) (config, home, sha1 string) {
 	for rel, content := range claudeBase() {
 		writeFiles(t, config, map[string]string{
 			"shared_config/.claude/" + rel: content,
-			newLayoutPath(rel):             content,
+			priorLayoutPath(rel):           content,
 		})
 	}
 	commitAll(t, config)
 	sha1 = headSHA(t, config)
 	require.NoError(t, os.RemoveAll(filepath.Join(config, "shared_config", ".claude")))
+	require.NoError(t, os.RemoveAll(filepath.Join(config, "shared_config", "claude_new")))
+	for rel, content := range claudeBase() {
+		writeFiles(t, config, map[string]string{newLayoutPath(rel): content})
+	}
 	writeNew := func(files map[string]string, gone ...string) {
 		for rel, content := range files {
 			writeFiles(t, config, map[string]string{newLayoutPath(rel): content})
@@ -306,11 +310,19 @@ func claudeBase() map[string]string {
 }
 
 // newLayoutPath maps a legacy item-relative path to the new layout.
-func newLayoutPath(rel string) string {
+func priorLayoutPath(rel string) string {
 	if strings.HasPrefix(rel, "skills/") {
 		return "shared_config/.agents/" + rel
 	}
 	return "shared_config/claude_new/" + rel
+}
+
+// newLayoutPath maps rel to its path in the layout at HEAD.
+func newLayoutPath(rel string) string {
+	if strings.HasPrefix(rel, "skills/") {
+		return "shared_config/.agents/" + rel
+	}
+	return "shared_config/.claude/" + rel
 }
 
 // headSHA returns the fixture repo's HEAD.
@@ -576,7 +588,7 @@ func TestMergeDir_NeverOpensProtectedDir(t *testing.T) {
 func TestTarget_RejectsBadStateDirs(t *testing.T) {
 	for _, homeRel := range []string{"../.codex", ".", "agents/.."} {
 		tg := CodexTarget("/u/.melvin/config", "/u")
-		tg.Items = append(tg.Items, Item{HomeRel: homeRel, RepoRel: "shared_config/x", LegacyRepoRel: "", Kind: KindLinkedDir})
+		tg.Items = append(tg.Items, Item{HomeRel: homeRel, RepoRel: "shared_config/x", LegacyRepoRel: "", PriorRepoRel: "", Kind: KindLinkedDir})
 		require.ErrorIs(t, tg.Validate(), ErrInvalidTarget, homeRel)
 	}
 	for name, edit := range map[string]func(*Target){

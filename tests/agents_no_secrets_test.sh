@@ -83,7 +83,7 @@ cd "$SCRIPT_DIR"
 if [[ -n "${AGENTS_ROOT:-}" ]]; then
   out="$(cd "$AGENTS_ROOT" && find . -type f | sed 's|^\./||' | scan_files "$AGENTS_ROOT")"
 else
-  out="$(git ls-files shared_config/.agents shared_config/.codex shared_config/.gemini shared_config/claude_new future | scan_files "$SCRIPT_DIR")"
+  out="$(git ls-files shared_config/.agents shared_config/.codex shared_config/.gemini shared_config/.claude docs/superpowers/plans/2026-12-16-generic-agent-config | scan_files "$SCRIPT_DIR")"
 fi
 if [[ -n "$out" ]]; then
   echo "$out" >&2

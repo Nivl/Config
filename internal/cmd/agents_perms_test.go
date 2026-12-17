@@ -87,8 +87,8 @@ func TestAgentsPerms_SharedAddRegeneratesAllThree(t *testing.T) {
 		List: perms.ListAllow, Scope: permset.ScopeShared, Ops: bashOp("ack *"), Remove: false, Force: false,
 	}))
 
-	assert.Contains(t, readFixture(t, dir, "shared_config/claude_new/settings.json"), `"Bash(ack *)"`)
-	assert.Contains(t, readFixture(t, dir, "shared_config/claude_new/settings.json"), `"Bash(/opt/homebrew/bin/ack *)"`)
+	assert.Contains(t, readFixture(t, dir, "shared_config/.claude/settings.json"), `"Bash(ack *)"`)
+	assert.Contains(t, readFixture(t, dir, "shared_config/.claude/settings.json"), `"Bash(/opt/homebrew/bin/ack *)"`)
 	assert.Contains(t, readFixture(t, dir, "shared_config/.codex/rules/melvin.rules"), `pattern=["ack"]`)
 	// Gemini grants no Bash allow outside geminiSafeBash, so the rule is
 	// recorded as a Gemini gap and the managed settings stay as they were.
@@ -97,7 +97,7 @@ func TestAgentsPerms_SharedAddRegeneratesAllThree(t *testing.T) {
 
 	files := headFiles(t, dir)
 	assert.Contains(t, files, agentsPermsRelPath)
-	assert.Contains(t, files, "shared_config/claude_new/settings.json")
+	assert.Contains(t, files, "shared_config/.claude/settings.json")
 	assert.Contains(t, files, "shared_config/.codex/rules/melvin.rules")
 	assert.Contains(t, files, "shared_config/.gemini/PERMISSION-GAPS.md")
 	assert.Equal(t, "feat(agents,perms): shared allow add 2 bash rules", gitLogSubject(t, dir))
@@ -116,7 +116,7 @@ func TestAgentsPerms_ClaudeScopeOnlyTouchesClaude(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, f.PerAgent[permset.Claude].Allow, "Bash(ack *)")
 	assert.NotContains(t, f.Shared.Allow, "Bash(ack *)")
-	assert.ElementsMatch(t, []string{agentsPermsRelPath, "shared_config/claude_new/settings.json"}, headFiles(t, dir))
+	assert.ElementsMatch(t, []string{agentsPermsRelPath, "shared_config/.claude/settings.json"}, headFiles(t, dir))
 	assert.Equal(t, "feat(agents,perms): claude allow add 2 bash rules", gitLogSubject(t, dir))
 	assertClean(t, dir)
 }
@@ -179,7 +179,7 @@ func TestAgentsPerms_GapPrinted(t *testing.T) {
 	assert.Contains(t, out, "Not expressible for codex: Bash(* --foo) (")
 	assert.Contains(t, out, "Not expressible for gemini: Bash(* --foo) (")
 	assert.NotContains(t, out, "Not expressible for claude")
-	assert.Contains(t, readFixture(t, dir, "shared_config/claude_new/settings.json"), `"Bash(* --foo)"`)
+	assert.Contains(t, readFixture(t, dir, "shared_config/.claude/settings.json"), `"Bash(* --foo)"`)
 	assert.Contains(t, readFixture(t, dir, "shared_config/.codex/PERMISSION-GAPS.md"), "`Bash(* --foo)`")
 	assert.Contains(t, readFixture(t, dir, "shared_config/.gemini/PERMISSION-GAPS.md"), "`Bash(* --foo)`")
 }
@@ -189,7 +189,7 @@ func TestAgentsPerms_FetchKeepsCodexNetworkOff(t *testing.T) {
 	require.NoError(t, runAgentsPerms(t.Context(), cfg, agentsPermsParams{
 		List: perms.ListAllow, Scope: permset.ScopeShared, Ops: []perms.Op{{Kind: perms.KindFetch, Value: "example.org"}}, Remove: false, Force: false,
 	}))
-	assert.Contains(t, readFixture(t, dir, "shared_config/claude_new/settings.json"), `"WebFetch(domain:example.org)"`)
+	assert.Contains(t, readFixture(t, dir, "shared_config/.claude/settings.json"), `"WebFetch(domain:example.org)"`)
 	assert.Contains(t, readFixture(t, dir, "shared_config/.gemini/settings.managed.json"), "read_url(example.org)")
 	profile := readFixture(t, dir, "shared_config/.codex/config.managed.toml")
 	assert.Contains(t, profile, "network.enabled = false")
@@ -213,7 +213,7 @@ func TestAgentsPerms_DryRunWritesNothing(t *testing.T) {
 	assertClean(t, dir)
 	out := stderr.String()
 	assert.Contains(t, out, "would add")
-	assert.Contains(t, out, filepath.Join(dir, "shared_config", "claude_new", "settings.json"))
+	assert.Contains(t, out, filepath.Join(dir, "shared_config", ".claude", "settings.json"))
 	assert.Contains(t, out, "feat(agents,perms): shared allow add 2 bash rules")
 	assert.NotContains(t, out, "cutover")
 }

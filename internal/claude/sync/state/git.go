@@ -75,16 +75,29 @@ type realGit struct {
 }
 
 // baseRef returns the SHA and the repo path that hold rel's merge
-// base. The target's own last-sync-commit wins. Without one, an item
+// base. The target's own last-sync-commit wins. An item with a
+// PriorRepoRel that still exists at that SHA is read there, since the
+// home copy was synced from it. Without a last-sync-commit, an item
 // with a LegacyRepoRel uses the legacy state dir's SHA at its legacy
 // path. git reads that path at that SHA, so the base resolves after
 // the path is gone from HEAD. sha is "" when rel has no base.
-func (g *realGit) baseRef(rel string) (sha, repoPath string, err error) {
+func (g *realGit) baseRef(ctx context.Context, rel string) (sha, repoPath string, err error) {
 	sha, err = ReadLastSyncSHA(g.paths)
 	if err != nil {
 		return "", "", fmt.Errorf("read last-sync sha: %w", err)
 	}
 	if sha != "" {
+		prior, ok := g.paths.priorRepoRelPath(rel)
+		if !ok {
+			return sha, g.paths.RepoRelPath(rel), nil
+		}
+		has, err := g.hasAt(ctx, sha, prior.root)
+		if err != nil {
+			return "", "", err
+		}
+		if has {
+			return sha, prior.path, nil
+		}
 		return sha, g.paths.RepoRelPath(rel), nil
 	}
 	legacyPath, ok := g.paths.LegacyRepoRelPath(rel)
@@ -100,7 +113,7 @@ func (g *realGit) baseRef(rel string) (sha, repoPath string, err error) {
 
 // ShowBase implements Git.
 func (g *realGit) ShowBase(ctx context.Context, rel string) ([]byte, error) {
-	sha, repoPath, err := g.baseRef(rel)
+	sha, repoPath, err := g.baseRef(ctx, rel)
 	if err != nil {
 		return nil, err
 	}
@@ -127,13 +140,18 @@ func (g *realGit) ShowBase(ctx context.Context, rel string) ([]byte, error) {
 
 // BaseHas implements Git.
 func (g *realGit) BaseHas(ctx context.Context, rel string) (bool, error) {
-	sha, repoPath, err := g.baseRef(rel)
+	sha, repoPath, err := g.baseRef(ctx, rel)
 	if err != nil {
 		return false, err
 	}
 	if sha == "" {
 		return false, nil
 	}
+	return g.hasAt(ctx, sha, repoPath)
+}
+
+// hasAt reports whether repoPath exists at sha.
+func (g *realGit) hasAt(ctx context.Context, sha, repoPath string) (bool, error) {
 	target := sha + ":" + repoPath
 	c := exec.CommandContext(ctx, "git", "-C", g.configDir, "cat-file", "-e", target) //nolint:gosec // configDir/rel are sync-managed local paths
 	if err := c.Run(); err != nil {
@@ -148,7 +166,7 @@ func (g *realGit) BaseHas(ctx context.Context, rel string) (bool, error) {
 
 // ListTree implements Git.
 func (g *realGit) ListTree(ctx context.Context, dir string) ([]string, error) {
-	sha, pathInRepo, err := g.baseRef(dir)
+	sha, pathInRepo, err := g.baseRef(ctx, dir)
 	if err != nil {
 		return nil, err
 	}

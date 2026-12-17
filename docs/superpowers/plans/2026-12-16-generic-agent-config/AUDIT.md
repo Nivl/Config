@@ -1,7 +1,7 @@
 # Port audit: Gemini and Codex against the baseline
 
-Baseline: `shared_config/.claude` at the SHA in `future/BASELINE` (`82dcc3dfff425a4fa3b3de6f37c95f2b6281e259`).
-Raw diffs: `future/audit/` (gitignored). Each row names the raw diff it comes from in the file column.
+Baseline: `shared_config/.claude` at the SHA in `docs/superpowers/plans/2026-12-16-generic-agent-config/BASELINE` (`82dcc3dfff425a4fa3b3de6f37c95f2b6281e259`).
+Raw diffs: `docs/superpowers/plans/2026-12-16-generic-agent-config/audit/` (gitignored). Each row names the raw diff it comes from in the file column.
 
 Classes:
 

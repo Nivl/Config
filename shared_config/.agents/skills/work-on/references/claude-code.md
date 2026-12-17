@@ -188,4 +188,4 @@ well is a workflow agent, which the hook keeps this skill out of.
 The baseline VALIDATION.md's `javascript` fence, the body of the `work-on-validate` workflow. Its
 body is this file, byte for byte.
 
-File: shared_config/claude_new/workflows/work-on-validate.js
+File: shared_config/.claude/workflows/work-on-validate.js

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Exercises shared_config/claude_new/hooks/usage-lines.py with fixture transcripts.
+# Exercises shared_config/.claude/hooks/usage-lines.py with fixture transcripts.
 #   not a Workflow, or a Workflow with no args.tag   -> silent
 #   tagged Workflow, no marker                      -> additionalContext carrying the lines
 #   tagged Workflow, marker -> run log              -> lines appended, second firing appends 0
@@ -8,13 +8,13 @@
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 SKILLS_ROOT="${SKILLS_ROOT:-$SCRIPT_DIR/shared_config/.agents/skills}"
-HOOK="${HOOK_ROOT:-$SCRIPT_DIR/shared_config/claude_new/hooks}/usage-lines.py"
+HOOK="${HOOK_ROOT:-$SCRIPT_DIR/shared_config/.claude/hooks}/usage-lines.py"
 
 . "$(cd "$(dirname "$0")" && pwd)/test_helpers.sh"
 
 # The hook must price with the shared skills tree. The old .claude tree is gone.
 case "$HOOK" in
-*/claude_new/hooks/*)
+*/.claude/hooks/*)
   assert_eq "new_hook_reads_shared_usage_jq" "1" "$(grep -c '"\.agents", "skills", "review-and-fix", "usage\.jq"' "$HOOK" || true)"
   assert_eq "new_hook_skips_frozen_usage_jq" "0" "$(grep -c '"\.claude", "skills"' "$HOOK" || true)"
   ;;

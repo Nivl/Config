@@ -107,7 +107,7 @@ func TestSync_RefusesHomeLinkedIntoRepo(t *testing.T) {
 		{"codex .agents in the repo", codex, ".agents", "shared_config/.agents"},
 		{"gemini config dir in the repo", gemini, ".gemini/config", "shared_config/.gemini"},
 		{"gemini plugins parent in the repo", gemini, ".gemini/config/plugins", "shared_config"},
-		{"claude home in the repo", claude, ".claude", "shared_config/claude_new"},
+		{"claude home in the repo", claude, ".claude", "shared_config/.claude"},
 	}
 	for _, c := range cases {
 		for _, mode := range []Mode{ModeCopy, ModeSymlink} {

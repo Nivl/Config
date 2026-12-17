@@ -37,7 +37,7 @@ The return has the shape Step 1 item 3 describes.
 Gemini has no named agent types. The script puts the `in-depth-review-role` persona on the line
 after the stamp for roles 4 and 10, and the `in-depth-review-role-lite` persona for the rest, so the
 stamp stays the first line. Roles run on `pro`, the Gemini
-split in row U1 of `future/AUDIT.md`. Pass no `model` and no `effort` in `args`, as SKILL.md
+split in row U1 of `docs/superpowers/plans/2026-12-16-generic-agent-config/AUDIT.md`. Pass no `model` and no `effort` in `args`, as SKILL.md
 Step 1 says.
 
 Gemini has no per-agent tool allowlist, so the lite roles keep write tools. The working-tree policy

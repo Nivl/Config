@@ -61,7 +61,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$HOME/.melvin/config/shared_config/claude_new/hooks/usage-lines.py"
+            "command": "$HOME/.melvin/config/shared_config/.claude/hooks/usage-lines.py"
           }
         ]
       }
@@ -81,7 +81,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$HOME/.melvin/config/shared_config/claude_new/hooks/write-under-roots.py"
+            "command": "$HOME/.melvin/config/shared_config/.claude/hooks/write-under-roots.py"
           }
         ]
       },
@@ -90,7 +90,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$HOME/.melvin/config/shared_config/claude_new/hooks/read-guard.py"
+            "command": "$HOME/.melvin/config/shared_config/.claude/hooks/read-guard.py"
           }
         ]
       },

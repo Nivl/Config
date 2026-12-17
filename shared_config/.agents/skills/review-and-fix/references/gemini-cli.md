@@ -19,7 +19,7 @@ ends the run as the user-directed stop, and the Final Report names the question.
 
 ## Step 0 item 3b: the orchestrator model
 
-Gemini accepts the model the user has set for the session, per row U1 of `future/AUDIT.md`, so the
+Gemini accepts the model the user has set for the session, per row U1 of `docs/superpowers/plans/2026-12-16-generic-agent-config/AUDIT.md`, so the
 model check does not ask on Gemini. Still write the `orchestrator agent=gemini model=<id>` line. The ask for a
 session resumed from an earlier day holds on Gemini too.
 
@@ -77,7 +77,7 @@ turn. `Args` as an object is what "structured data, not a string holding JSON" m
 
 The script puts the `in-depth-review-role` persona on the line after the stamp for roles 4 and 10,
 and the `in-depth-review-role-lite` persona for the rest. Roles run on `pro`, the Gemini split in row
-U1 of `future/AUDIT.md`. Pass no `model` and no `effort` in `args`. The script gives each role
+U1 of `docs/superpowers/plans/2026-12-16-generic-agent-config/AUDIT.md`. Pass no `model` and no `effort` in `args`. The script gives each role
 attempt a 600-second time limit and counts a timeout as a dead attempt, so a role that times out
 twice comes back `findings: null`. A role with no entry in `role_prompts` is not launched and
 comes back `findings: null` too.
@@ -86,7 +86,7 @@ comes back `findings: null` too.
 then runs instance 2 on it and instance 1 on `pro`.
 
 Gemini has no per-agent tool allowlist, so the lite roles keep write tools (row G18 of
-`future/AUDIT.md`). The working-tree policy in SKILL.md is what keeps a role from editing the
+`docs/superpowers/plans/2026-12-16-generic-agent-config/AUDIT.md`). The working-tree policy in SKILL.md is what keeps a role from editing the
 checkout.
 
 The shell working directory does not persist between `run_command` calls. Pass `Cwd` on each call.

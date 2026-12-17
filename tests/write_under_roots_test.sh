@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Exercises shared_config/claude_new/hooks/write-under-roots.py: feeds it
+# Exercises shared_config/.claude/hooks/write-under-roots.py: feeds it
 # PreToolUse Write payloads and asserts the permission decision.
 #   path under an allowed root              -> allow
 #   path traversing a .git segment           -> ask
@@ -8,7 +8,7 @@
 # without having to mutate environment variables.
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-HOOK="${HOOK_ROOT:-$SCRIPT_DIR/shared_config/claude_new/hooks}/write-under-roots.py"
+HOOK="${HOOK_ROOT:-$SCRIPT_DIR/shared_config/.claude/hooks}/write-under-roots.py"
 
 . "$(cd "$(dirname "$0")" && pwd)/test_helpers.sh"
 

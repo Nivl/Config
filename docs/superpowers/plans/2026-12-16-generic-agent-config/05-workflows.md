@@ -1,6 +1,6 @@
 # Phase 5: Per-agent workflow engines
 
-Read `future/README.md` (Global Constraints) and the workflow rows of `future/AUDIT.md`.
+Read `docs/superpowers/plans/2026-12-16-generic-agent-config/README.md` (Global Constraints) and the workflow rows of `docs/superpowers/plans/2026-12-16-generic-agent-config/AUDIT.md`.
 
 Each agent gets its own engine for the two batches the skills run, `review-roles` and `work-on-validate`. Engines are agent code and live in the agent's folder. They all honor one contract, so the skills stay neutral.
 

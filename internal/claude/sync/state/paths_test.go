@@ -9,13 +9,13 @@ import (
 )
 
 // testPaths returns the Paths of the Claude target with every item's
-// repo copy under shared_config/claude_new, so RepoDir is that one dir.
+// repo copy under shared_config/.claude, so RepoDir is that one dir.
 // statetest.FlatPaths builds the same Paths for tests outside this
 // package, which cannot import statetest here.
 func testPaths(configDir, homeDir string) Paths {
 	t := target.Claude(configDir, homeDir)
 	for i := range t.Items {
-		t.Items[i].RepoRel = "shared_config/claude_new/" + t.Items[i].HomeRel
+		t.Items[i].RepoRel = "shared_config/.claude/" + t.Items[i].HomeRel
 	}
 	return PathsFor(t)
 }

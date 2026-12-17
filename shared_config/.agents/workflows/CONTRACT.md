@@ -1,7 +1,7 @@
 # Workflow engine contract
 
 The skills run two batches by name, `review-roles` and `work-on-validate`. Each agent has its own
-engine for them. Claude's engines are the saved workflows in `shared_config/claude_new/workflows/`,
+engine for them. Claude's engines are the saved workflows in `shared_config/.claude/workflows/`,
 byte copies of the baseline (`tests/claude_workflows_parity_test.sh` checks this). This page states
 what any engine takes and returns, read off those two scripts. The Gemini and Codex engines are
 built against it. Gemini's are `shared_config/.gemini/workflows/review_roles.py` and

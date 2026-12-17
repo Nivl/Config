@@ -13,14 +13,14 @@
 #
 # Roots (env overrides):
 #   ENGINES_ROOT    the Codex engines (default shared_config/.codex/workflows)
-#   WORKFLOWS_ROOT  the Claude scripts (default shared_config/claude_new/workflows)
+#   WORKFLOWS_ROOT  the Claude scripts (default shared_config/.claude/workflows)
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=tests/test_helpers.sh
 source "$SCRIPT_DIR/tests/test_helpers.sh"
 
 ENGINES_ROOT="${ENGINES_ROOT:-$SCRIPT_DIR/shared_config/.codex/workflows}"
-WORKFLOWS_ROOT="${WORKFLOWS_ROOT:-$SCRIPT_DIR/shared_config/claude_new/workflows}"
+WORKFLOWS_ROOT="${WORKFLOWS_ROOT:-$SCRIPT_DIR/shared_config/.claude/workflows}"
 DATA_ROOT="$SCRIPT_DIR/shared_config/.agents/workflows"
 AGENTS_DIR="$SCRIPT_DIR/shared_config/.codex/agents"
 # mktemp, because this directory holds the fake leaf and the fake codex the engines execute. A fixed
